@@ -15,26 +15,45 @@ configurable certificate and key.
 | Crate / directory | Purpose |
 |---|---|
 | `crates/linauto-protocol` | Protocol core without I/O: framing, TLS over memory buffers, control channel, media, input and sensor channels; a simulated head unit for tests |
-| `crates/linauto-session` | Session daemon: transport (USB FunctionFS endpoints or TCP for development), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
-| `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it |
-| `crates/linauto-encode` | Video encoders (H.264 constrained baseline); software encoder based on OpenH264 |
-| `crates/linauto-ipc` | Messages between session and compositor |
-| `crates/linauto-hu-sim` | Simulated head unit listening on TCP, for development |
+| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, TCP for development), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
+| `crates/linauto-usbd` | System service: answers the accessory mode requests of the car in the USB gadget of the system, binds the accessory gadget and hands its endpoints to the session |
+| `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it; D-Bus interface `org.linauto.Car1` |
+| `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264 |
+| `crates/linauto-ipc` | Messages between session, compositor and gadget service |
+| `crates/linauto-hu-sim` | Simulated head unit on TCP or USB (host side of accessory mode), for development |
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
 | `shell/` | Car user interface (QML, Kirigami) |
 
 ## Building
 
     cargo build --release
+    cmake -S shell -B build-shell && cmake --build build-shell
 
-Requirements: Rust 1.85, OpenSSL, PipeWire and libxkbcommon development
-files, a C/C++ compiler (OpenH264 is built from source by the `openh264`
-crate). The shell needs Qt 6 (Quick, DBus), Kirigami and layer-shell-qt.
+Requirements: Rust 1.85, OpenSSL, PipeWire, pixman and libxkbcommon
+development files, a C/C++ compiler (OpenH264 is built from source by the
+`openh264` crate). The shell needs Qt 6 (Quick, DBus), Kirigami and
+layer-shell-qt. `debian/build.sh` builds the Debian packages in a container.
+
+Build option `moblix` (Cargo feature of `linauto-compositor`, CMake option
+`MOBLIX` of the shell): the compositor offers `kde_back_navigation_v1`, so
+that back from the car reaches applications that report where it has an
+effect.
+
+## System requirements
+
+- Kernel: configfs USB gadget with FunctionFS (`CONFIG_USB_CONFIGFS_F_FS`)
+  and a USB device controller; a configfs gadget of the system that
+  `linauto-usbd` can extend (it unbinds and binds it once at start).
+- Units: `linauto-usbd.service` (system), `linauto-session.service` (user,
+  graphical session).
 
 ## Configuration
 
 `linauto-session` reads `/etc/linauto/session.toml` and
 `~/.config/linauto/session.toml`; see `data/session.toml` for all keys.
+The phone identity is created on first start. `linauto-usbd` reads
+`/etc/linauto/usbd.toml` and `/etc/linauto/usbd.d/*.toml`; see
+`data/usbd.toml`.
 
 ## License
 

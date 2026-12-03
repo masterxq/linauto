@@ -95,6 +95,22 @@ pub async fn serve(
 trait LoginManager {
     fn get_session(&self, session_id: &str) -> zbus::Result<zbus::OwnedObjectPath>;
     fn get_user(&self, uid: u32) -> zbus::Result<zbus::OwnedObjectPath>;
+    fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<zbus::OwnedFd>;
+}
+
+/// Blocks system sleep while the returned descriptor is open (the screen
+/// of the phone may still turn off). `None` if logind refuses or is
+/// missing.
+pub async fn inhibit_sleep() -> Option<zbus::OwnedFd> {
+    let conn = Connection::system().await.ok()?;
+    let m = LoginManagerProxy::new(&conn).await.ok()?;
+    match m.inhibit("sleep", "linauto", "Projecting to the car", "block").await {
+        Ok(fd) => Some(fd),
+        Err(e) => {
+            log::warn!("sleep inhibitor refused: {e}");
+            None
+        }
+    }
 }
 
 #[proxy(interface = "org.freedesktop.login1.User", default_service = "org.freedesktop.login1")]

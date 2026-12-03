@@ -238,7 +238,10 @@ async fn session(
     mut wr: transport::Writer,
     usbd: Option<&transport::Usbd>,
 ) -> Result<()> {
+    // The connection to the car breaks if the phone suspends.
+    let inhibitor = bus::inhibit_sleep().await;
     let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd).await;
+    drop(inhibitor);
     sh.state_tx.send_modify(|s| *s = bus::State::default());
     r
 }

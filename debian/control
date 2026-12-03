@@ -3,7 +3,6 @@ Section: misc
 Priority: optional
 Maintainer: masterxq <masterxq@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
-               dh-sequence-installsystemduser,
                cargo,
                rustc (>= 1.85),
                pkgconf,

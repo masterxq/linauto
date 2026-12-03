@@ -98,7 +98,12 @@ pub fn key(state: &mut State, code: u32, down: bool) {
             }
             return;
         }
-        AKEY_BACK => KEY_ESC,
+        AKEY_BACK => {
+            if down {
+                back(state);
+            }
+            return;
+        }
         AKEY_DPAD_UP => KEY_UP,
         AKEY_DPAD_DOWN => KEY_DOWN,
         AKEY_DPAD_LEFT => KEY_LEFT,
@@ -128,7 +133,17 @@ pub fn relative(state: &mut State, code: u32, delta: i32) {
     }
 }
 
-/// "Back" for the active application.
+/// "Back" for the active application: the protocol event if the
+/// application reports where back has an effect (the home screen where it
+/// has none), else the Escape key.
 pub fn back(state: &mut State) {
-    tap(state, KEY_ESC);
+    let Some(surface) = state.active_surface() else { return };
+    match state.back_effect(&surface) {
+        Some(true) => {
+            #[cfg(feature = "moblix")]
+            crate::backnav::send_back(&surface);
+        }
+        Some(false) => state.show_home(),
+        None => tap(state, KEY_ESC),
+    }
 }

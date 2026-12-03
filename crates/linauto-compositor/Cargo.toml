@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# Integration with moblix: kde_back_navigation_v1 for applications.
+moblix = ["dep:wayland-scanner"]
+
 [dependencies]
 anyhow.workspace = true
 log.workspace = true
@@ -15,3 +19,13 @@ linauto-ipc.workspace = true
 linauto-encode.workspace = true
 tokio.workspace = true
 zbus.workspace = true
+wayland-scanner = { version = "0.31", optional = true }
+
+[dev-dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-scanner = "0.31"
+
+[[example]]
+name = "backnav-client"
+required-features = ["moblix"]

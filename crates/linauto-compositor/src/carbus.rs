@@ -17,6 +17,7 @@ pub enum Command {
 struct Windows {
     active: String,
     all: Vec<String>,
+    back: bool,
 }
 
 /// Publishes the window list; cheap to call from the compositor loop.
@@ -25,10 +26,10 @@ pub struct Publisher {
 }
 
 impl Publisher {
-    pub fn publish(&self, active: String, all: Vec<String>) {
+    pub fn publish(&self, active: String, all: Vec<String>, back: bool) {
         if let Some(tx) = &self.tx {
             tx.send_if_modified(|w| {
-                let new = Windows { active: active.clone(), all: all.clone() };
+                let new = Windows { active: active.clone(), all: all.clone(), back };
                 let changed = *w != new;
                 *w = new;
                 changed
@@ -72,6 +73,13 @@ impl CarIface {
     fn apps(&self) -> Vec<String> {
         self.windows.all.clone()
     }
+
+    /// Back has an effect in the active application (applications that
+    /// do not report it get a key and count as true).
+    #[zbus(property)]
+    fn back_available(&self) -> bool {
+        self.windows.back
+    }
 }
 
 /// Starts the D-Bus service in its own thread. Commands arrive on the
@@ -101,6 +109,9 @@ pub fn start() -> (Publisher, channel::Channel<Command>) {
                 }
                 if old.all != new.all {
                     let _ = i.apps_changed(iref.signal_emitter()).await;
+                }
+                if old.back != new.back {
+                    let _ = i.back_available_changed(iref.signal_emitter()).await;
                 }
             }
         });

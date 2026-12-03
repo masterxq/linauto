@@ -4,6 +4,8 @@
 //! encodes the result and passes it to the session over the socket in
 //! `LINAUTO_IPC_FD`. Input from the car arrives on the same socket.
 
+#[cfg(feature = "moblix")]
+mod backnav;
 mod carbus;
 mod input;
 mod render;
@@ -156,6 +158,8 @@ fn main() -> Result<()> {
         fractional_scale_state: FractionalScaleManagerState::new::<State>(&dh),
         viewporter_state: ViewporterState::new::<State>(&dh),
         scale_option: opts.scale,
+        #[cfg(feature = "moblix")]
+        back_navigation_state: backnav::BackNavigationState::new(&dh),
         seat_state,
         seat,
         output: None,

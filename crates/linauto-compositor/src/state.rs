@@ -71,6 +71,9 @@ pub struct State {
     #[allow(dead_code, reason = "owns the global")]
     pub viewporter_state: ViewporterState,
     pub scale_option: Option<f64>,
+    #[cfg(feature = "moblix")]
+    #[allow(dead_code, reason = "owns the global")]
+    pub back_navigation_state: crate::backnav::BackNavigationState,
     pub seat_state: SeatState<State>,
     pub seat: Seat<State>,
     pub output: Option<Output>,
@@ -192,7 +195,28 @@ impl State {
         let active = self.space.elements().next_back().map(Self::app_id).unwrap_or_default();
         let mut all: Vec<String> = self.space.elements().chain(self.hidden.iter()).map(Self::app_id).collect();
         all.sort();
-        self.bus.publish(active, all);
+        let back = match self.active_surface() {
+            None => false,
+            Some(s) => self.back_effect(&s).unwrap_or(true),
+        };
+        self.bus.publish(active, all, back);
+    }
+
+    /// Surface of the visible application window.
+    pub fn active_surface(&self) -> Option<WlSurface> {
+        self.space.elements().next_back()?.toplevel().map(|t| t.wl_surface().clone())
+    }
+
+    /// Whether back has an effect in the window of `surface`, if the
+    /// application reports it.
+    #[cfg(feature = "moblix")]
+    pub fn back_effect(&self, surface: &WlSurface) -> Option<bool> {
+        crate::backnav::reported(surface)
+    }
+
+    #[cfg(not(feature = "moblix"))]
+    pub fn back_effect(&self, _surface: &WlSurface) -> Option<bool> {
+        None
     }
 
     /// Renders and, if due, encodes a picture for the session.

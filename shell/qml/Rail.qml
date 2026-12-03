@@ -39,6 +39,7 @@ Window {
         }
         TapHandler {
             id: tap
+            enabled: button.enabled
             onTapped: button.activated()
         }
     }
@@ -52,6 +53,8 @@ Window {
         }
         RailButton {
             iconName: "go-previous"
+            enabled: car.backAvailable
+            opacity: enabled ? 1 : 0.4
             onActivated: car.back()
         }
         Item { Layout.fillHeight: true }

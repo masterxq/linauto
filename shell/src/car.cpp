@@ -25,6 +25,8 @@ void Car::onPropertiesChanged(const QString &interface, const QVariantMap &p, co
         m_activeApp = p.value(QStringLiteral("ActiveApp")).toString();
     if (p.contains(QStringLiteral("Apps")))
         m_apps = p.value(QStringLiteral("Apps")).toStringList();
+    if (p.contains(QStringLiteral("BackAvailable")))
+        m_backAvailable = p.value(QStringLiteral("BackAvailable")).toBool();
     Q_EMIT changed();
 }
 

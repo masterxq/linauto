@@ -6,10 +6,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[features]
-# Integration with the moblix system services.
-moblix = []
-
 [dependencies]
 anyhow.workspace = true
 log.workspace = true

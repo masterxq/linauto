@@ -1,0 +1,28 @@
+# linauto-usbd configuration. Files in /etc/linauto/usbd.d/*.toml override
+# keys of this file (device packages put their settings there).
+
+# probe: a function in the normal USB gadget answers the car and switches
+#        to accessory mode on its request
+# manual: the session switches on request; off: do nothing
+#mode = "probe"
+
+# USB device controller and configfs gadget of the system ("auto": the
+# gadget bound to a controller)
+#udc = "auto"
+#gadget = "auto"
+
+# Users allowed to take a car connection; empty: the user of the active
+# session on seat0
+#allowed_uids = []
+
+# Seconds the car has to open the accessory interface after the switch,
+# and to come back after a reset
+#accessory_timeout = 10
+#reattach_timeout = 3
+
+[accessory]
+# USB strings of the accessory device; empty serial: that of the system
+# gadget
+#manufacturer = "Linux"
+#product = "Linux phone"
+#serial = ""

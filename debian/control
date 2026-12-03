@@ -1,0 +1,53 @@
+Source: linauto
+Section: misc
+Priority: optional
+Maintainer: masterxq <masterxq@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-installsystemduser,
+               cargo,
+               rustc (>= 1.85),
+               pkgconf,
+               clang,
+               libclang-dev,
+               libssl-dev,
+               libpipewire-0.3-dev,
+               libxkbcommon-dev,
+               libpixman-1-dev,
+               cmake,
+               qt6-base-dev,
+               qt6-declarative-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: linauto
+Architecture: linux-any
+Depends: ${shlibs:Depends},
+         ${misc:Depends}
+Recommends: linauto-shell,
+            pipewire
+Description: phone side of the car projection protocol for Linux phones
+ linauto connects a Linux phone to car head units that project the phone
+ user interface (head units compatible with Android Auto): a session
+ service speaks the protocol, a compositor without a screen renders the
+ car user interface and encodes it as H.264 (V4L2 hardware encoder or
+ OpenH264), PipeWire carries audio and the microphone.
+ .
+ linauto-usbd switches the USB gadget of the phone to accessory mode when
+ a car asks for it and hands the connection to the session of the user.
+ It needs FunctionFS (CONFIG_USB_CONFIGFS_F_FS) and a configfs gadget of
+ the system.
+
+Package: linauto-shell
+Architecture: linux-any
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         linauto (= ${binary:Version}),
+         qml6-module-qtquick,
+         qml6-module-qtquick-layouts,
+         qml6-module-qtquick-window,
+         qml6-module-qtqml-workerscript,
+         qml6-module-org-kde-kirigami,
+         qml6-module-org-kde-layershell
+Description: car user interface for linauto
+ The user interface shown on the car display: a bar with home, back and
+ clock, and a home screen with the applications enabled for the car.

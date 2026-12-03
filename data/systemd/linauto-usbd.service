@@ -1,0 +1,24 @@
+[Unit]
+Description=USB accessory mode for car connections (linauto)
+
+[Service]
+ExecStart=/usr/sbin/linauto-usbd
+ExecStopPost=/usr/sbin/linauto-usbd --cleanup
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=linauto
+# configfs and FunctionFS: mounting needs CAP_SYS_ADMIN
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/sys/kernel/config
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

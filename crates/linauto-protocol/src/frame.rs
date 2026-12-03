@@ -136,6 +136,15 @@ impl FrameDecoder {
 }
 
 /// Appends one frame to `out`.
+/// Size of the frame at the start of `data` (header and body), if the
+/// header is complete.
+pub fn frame_size(data: &[u8]) -> Option<usize> {
+    let h = data.get(..4)?;
+    let len = u16::from_be_bytes([h[2], h[3]]) as usize;
+    let hdr = if Position::from_flags(h[1]) == Position::First { 8 } else { 4 };
+    Some(hdr + len)
+}
+
 pub fn write_frame(out: &mut Vec<u8>, channel: u8, flags: u8, position: Position, total_len: Option<u32>, body: &[u8]) {
     debug_assert!(body.len() <= u16::MAX as usize);
     out.push(channel);
@@ -269,6 +278,11 @@ mod tests {
         assert_eq!(frames[0].total_len, Some(payload.len() as u32));
         assert_eq!(frames[1].position(), Position::Middle);
         assert_eq!(frames[2].position(), Position::Last);
+        let s0 = frame_size(&out).unwrap();
+        assert_eq!(s0, 8 + MAX_FRAME_PLAINTEXT);
+        let s1 = frame_size(&out[s0..]).unwrap();
+        assert_eq!(s0 + s1 + frame_size(&out[s0 + s1..]).unwrap(), out.len());
+        assert_eq!(frame_size(&out[..3]), None);
         let mut asm = Assembler::default();
         let mut result = None;
         for f in frames {

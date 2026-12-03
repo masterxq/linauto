@@ -4,6 +4,8 @@
 //! Each message is `u32 length (LE) | u8 type | payload`, where length
 //! counts type and payload. Integers are little endian.
 
+pub mod usbd;
+
 /// Environment variable naming the inherited socket file descriptor.
 pub const FD_ENV: &str = "LINAUTO_IPC_FD";
 

@@ -1,0 +1,217 @@
+//! linauto-hu-sim: a simulated head unit on TCP.
+//!
+//! Waits for one phone connection, runs the session, writes received video
+//! (Annex B) and audio (raw PCM per channel) to files and plays a script of
+//! input and sensor events.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use linauto_protocol::ids::{byebye, touch_action};
+use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
+use linauto_protocol::tls::{PeerVerify, TlsConfig};
+
+/// One scripted action: `SECONDS:ACTION[:ARG]`.
+#[derive(Debug, Clone)]
+enum Action {
+    Tap(u32, u32),
+    Key(u32),
+    Night(bool),
+    Driving(i32),
+    Focus(i32),
+    ByeBye,
+}
+
+fn parse_action(s: &str) -> Result<(f64, Action)> {
+    let mut it = s.splitn(3, ':');
+    let t: f64 = it.next().context("time")?.parse()?;
+    let what = it.next().context("action")?;
+    let arg = it.next().unwrap_or("");
+    let a = match what {
+        "tap" => {
+            let (x, y) = arg.split_once(',').context("tap needs x,y")?;
+            Action::Tap(x.parse()?, y.parse()?)
+        }
+        "key" => Action::Key(arg.parse()?),
+        "night" => Action::Night(arg == "1" || arg == "on"),
+        "driving" => Action::Driving(arg.parse()?),
+        "focus" => Action::Focus(arg.parse()?),
+        "bye" => Action::ByeBye,
+        _ => anyhow::bail!("unknown action {what}"),
+    };
+    Ok((t, a))
+}
+
+fn main() -> Result<()> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    let mut listen = "127.0.0.1:5000".to_string();
+    let (mut cert, mut key, mut ca): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
+    let mut video_out: Option<PathBuf> = None;
+    let mut audio_dir: Option<PathBuf> = None;
+    let mut script = Vec::new();
+    let mut tone = true;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut v = || args.next().with_context(|| format!("{a} needs a value"));
+        match a.as_str() {
+            "--listen" => listen = v()?,
+            "--cert" => cert = Some(v()?.into()),
+            "--key" => key = Some(v()?.into()),
+            "--ca" => ca = Some(v()?.into()),
+            "--video-out" => video_out = Some(v()?.into()),
+            "--audio-dir" => audio_dir = Some(v()?.into()),
+            "--no-tone" => tone = false,
+            "--at" => script.push(parse_action(&v()?)?),
+            "-h" | "--help" => {
+                println!(
+                    "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR] [--video-out FILE]\n\
+                     \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]...\n\
+                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE bye"
+                );
+                return Ok(());
+            }
+            _ => anyhow::bail!("unknown argument {a}"),
+        }
+    }
+    let mut tls = TlsConfig::new(
+        std::fs::read(cert.context("--cert missing")?)?,
+        std::fs::read(key.context("--key missing")?)?,
+    );
+    match ca {
+        Some(p) => tls = tls.with_peer_ca(std::fs::read(p)?),
+        None => tls.verify = PeerVerify::None,
+    }
+    script.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let listener = TcpListener::bind(&listen)?;
+    log::info!("waiting for a phone on {listen}");
+    let (mut sock, peer) = listener.accept()?;
+    log::info!("phone connected from {peer}");
+    sock.set_nodelay(true)?;
+    sock.set_read_timeout(Some(Duration::from_millis(5)))?;
+
+    let mut hu = HeadUnit::new(HeadUnitConfig::new(tls))?;
+    hu.start()?;
+    let mut video = video_out.map(File::create).transpose()?;
+    let mut audio: HashMap<u8, File> = HashMap::new();
+    let mut counts: HashMap<u8, (u64, u64)> = HashMap::new();
+    let t0 = Instant::now();
+    let mut next_action = 0;
+    let mut mic_on = false;
+    let mut mic_sample = 0u64;
+    let mut mic_next = Instant::now();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut last_report = Instant::now();
+    loop {
+        let out = hu.take_output();
+        if !out.is_empty() {
+            sock.write_all(&out)?;
+        }
+        let n = match sock.read(&mut buf) {
+            Ok(0) => {
+                log::info!("phone closed the connection");
+                break;
+            }
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => 0,
+            Err(e) => return Err(e.into()),
+        };
+        let mut done = false;
+        if n > 0 {
+            for ev in hu.feed(&buf[..n])? {
+                match &ev {
+                    SimEvent::MediaData { channel, data, .. } => {
+                        let c = counts.entry(*channel).or_default();
+                        c.0 += 1;
+                        c.1 += data.len() as u64;
+                        if *channel == linauto_protocol::sim::CH_VIDEO {
+                            if let Some(f) = video.as_mut() {
+                                f.write_all(data)?;
+                            }
+                        } else if let Some(dir) = &audio_dir {
+                            let f = match audio.entry(*channel) {
+                                std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
+                                std::collections::hash_map::Entry::Vacant(v) => {
+                                    v.insert(File::create(dir.join(format!("channel-{channel}.pcm")))?)
+                                }
+                            };
+                            f.write_all(data)?;
+                        }
+                    }
+                    SimEvent::CodecConfig { channel, data } => {
+                        log::info!("codec configuration on channel {channel}: {} bytes", data.len());
+                        if *channel == linauto_protocol::sim::CH_VIDEO {
+                            if let Some(f) = video.as_mut() {
+                                f.write_all(data)?;
+                            }
+                        }
+                    }
+                    SimEvent::MicrophoneRequested(open) => {
+                        log::info!("microphone open={open}");
+                        mic_on = *open && tone;
+                        mic_next = Instant::now();
+                    }
+                    SimEvent::Closed | SimEvent::ByeBye { .. } => {
+                        log::info!("{ev:?}");
+                        done = true;
+                    }
+                    SimEvent::MicAcked => {}
+                    other => log::info!("{other:?}"),
+                }
+            }
+        }
+        // 20 ms of a 440 Hz tone at 16 kHz mono while the microphone is open.
+        if mic_on && Instant::now() >= mic_next {
+            let mut pcm = Vec::with_capacity(640);
+            for _ in 0..320 {
+                let s = (2.0 * std::f64::consts::PI * 440.0 * mic_sample as f64 / 16000.0).sin() * 8000.0;
+                pcm.extend_from_slice(&(s as i16).to_le_bytes());
+                mic_sample += 1;
+            }
+            hu.send_microphone(mic_sample * 1_000_000 / 16000, &pcm)?;
+            mic_next += Duration::from_millis(20);
+        }
+        while next_action < script.len() && t0.elapsed().as_secs_f64() >= script[next_action].0 {
+            let a = script[next_action].1.clone();
+            next_action += 1;
+            log::info!("script: {a:?}");
+            match a {
+                Action::Tap(x, y) => {
+                    hu.send_touch(touch_action::DOWN, x, y)?;
+                    hu.send_touch(touch_action::UP, x, y)?;
+                }
+                Action::Key(k) => {
+                    hu.send_key(k, true)?;
+                    hu.send_key(k, false)?;
+                }
+                Action::Night(n) => hu.send_night_mode(n)?,
+                Action::Driving(d) => hu.send_driving_status(d)?,
+                Action::Focus(f) => hu.send_audio_focus(f)?,
+                Action::ByeBye => hu.bye_bye(byebye::USER_SELECTION)?,
+            }
+        }
+        if last_report.elapsed() >= Duration::from_secs(5) {
+            let mut v: Vec<_> = counts.iter().collect();
+            v.sort();
+            log::info!("received units per channel (count, bytes): {v:?}");
+            last_report = Instant::now();
+        }
+        if done {
+            let out = hu.take_output();
+            if !out.is_empty() {
+                sock.write_all(&out)?;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            break;
+        }
+    }
+    let mut v: Vec<_> = counts.iter().collect();
+    v.sort();
+    log::info!("total units per channel (count, bytes): {v:?}");
+    Ok(())
+}

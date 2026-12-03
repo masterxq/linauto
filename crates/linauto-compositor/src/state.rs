@@ -9,6 +9,10 @@ use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_xdg_decoration;
 use smithay::delegate_xdg_shell;
+use smithay::delegate_fractional_scale;
+use smithay::delegate_viewporter;
+use smithay::wayland::fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale};
+use smithay::wayland::viewporter::ViewporterState;
 use smithay::desktop::{
     layer_map_for_output, LayerSurface, PopupKind, PopupManager, Space, Window, WindowSurfaceType,
 };
@@ -62,6 +66,11 @@ pub struct State {
     pub shm_state: ShmState,
     #[allow(dead_code, reason = "owns the global")]
     pub output_manager_state: OutputManagerState,
+    #[allow(dead_code, reason = "owns the global")]
+    pub fractional_scale_state: FractionalScaleManagerState,
+    #[allow(dead_code, reason = "owns the global")]
+    pub viewporter_state: ViewporterState,
+    pub scale_option: Option<f64>,
     pub seat_state: SeatState<State>,
     pub seat: Seat<State>,
     pub output: Option<Output>,
@@ -211,7 +220,15 @@ impl State {
             .env("QT_QPA_PLATFORM", "wayland")
             .env("XDG_SESSION_TYPE", "wayland")
             .env_remove("DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
             .env_remove(linauto_ipc::FD_ENV);
+        // The compositor offers shared memory buffers only: clients render
+        // in software.
+        for (k, v) in [("QT_QUICK_BACKEND", "software"), ("GSK_RENDERER", "cairo"), ("LIBGL_ALWAYS_SOFTWARE", "1")] {
+            if std::env::var_os(k).is_none() {
+                cmd.env(k, v);
+            }
+        }
         match cmd.spawn() {
             Ok(c) => {
                 log::info!("started {prog} (pid {})", c.id());
@@ -420,6 +437,17 @@ delegate_xdg_shell!(State);
 delegate_xdg_decoration!(State);
 delegate_layer_shell!(State);
 delegate_output!(State);
+delegate_fractional_scale!(State);
+delegate_viewporter!(State);
+
+impl FractionalScaleHandler for State {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let scale = self.output.as_ref().map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0);
+        smithay::wayland::compositor::with_states(&surface, |states| {
+            with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+        });
+    }
+}
 
 /// Finds the surface under `point` and the global position of its origin.
 pub fn surface_under(state: &State, point: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {

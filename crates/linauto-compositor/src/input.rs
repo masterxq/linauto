@@ -39,7 +39,7 @@ fn to_logical(state: &State, x: f32, y: f32) -> Option<Point<f64, Logical>> {
     let (ox, oy) = g.offset();
     let px = (x as f64 * g.width as f64 - ox as f64).clamp(0.0, cw as f64 - 1.0);
     let py = (y as f64 * g.height as f64 - oy as f64).clamp(0.0, ch as f64 - 1.0);
-    Some((px, py).into())
+    Some((px / g.scale, py / g.scale).into())
 }
 
 pub fn touch(state: &mut State, action: TouchAction, id: u32, x: f32, y: f32) {

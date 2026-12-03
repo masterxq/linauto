@@ -26,6 +26,8 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopSignal, Mode as CMode
 use smithay::reexports::wayland_server::Display;
 use smithay::utils::Transform;
 use smithay::wayland::compositor::CompositorState;
+use smithay::wayland::fractional_scale::FractionalScaleManagerState;
+use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
@@ -38,18 +40,24 @@ use state::{ClientState, State};
 struct Options {
     shell: Vec<String>,
     socket: Option<String>,
+    /// Output scale; `None`: from the display density of the car.
+    scale: Option<f64>,
 }
 
 fn parse_args() -> Result<Options> {
-    let mut o = Options { shell: vec!["linauto-shell".into()], socket: None };
+    let mut o = Options { shell: vec!["linauto-shell".into()], socket: None, scale: None };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--shell" => o.shell = args.next().context("--shell needs a command")?.split_whitespace().map(String::from).collect(),
             "--no-shell" => o.shell.clear(),
             "--socket" => o.socket = Some(args.next().context("--socket needs a name")?),
+            "--scale" => {
+                let v = args.next().context("--scale needs a value")?;
+                o.scale = if v == "auto" { None } else { Some(v.parse::<f64>()?.clamp(0.5, 4.0)) };
+            }
             "-h" | "--help" => {
-                println!("usage: linauto-compositor [--shell COMMAND | --no-shell] [--socket NAME]");
+                println!("usage: linauto-compositor [--shell COMMAND | --no-shell] [--socket NAME] [--scale auto|FACTOR]");
                 std::process::exit(0);
             }
             other => anyhow::bail!("unknown argument {other}"),
@@ -145,6 +153,9 @@ fn main() -> Result<()> {
         layer_shell_state: WlrLayerShellState::new::<State>(&dh),
         shm_state: ShmState::new::<State>(&dh, vec![]),
         output_manager_state: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        fractional_scale_state: FractionalScaleManagerState::new::<State>(&dh),
+        viewporter_state: ViewporterState::new::<State>(&dh),
+        scale_option: opts.scale,
         seat_state,
         seat,
         output: None,
@@ -217,14 +228,33 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn density_scale() {
+        assert_eq!(super::scale_for_density(140), 1.0);
+        assert_eq!(super::scale_for_density(160), 1.0);
+        assert_eq!(super::scale_for_density(213), 1.25);
+        assert_eq!(super::scale_for_density(240), 1.5);
+        assert_eq!(super::scale_for_density(320), 2.0);
+    }
+}
+
 fn quit(_state: &mut State, signal: &LoopSignal) {
     signal.stop();
+}
+
+/// Output scale for a display density: 160 dpi is scale 1 (the Android
+/// baseline density), in steps of a quarter, at least 1.
+fn scale_for_density(density: u32) -> f64 {
+    ((density as f64 / 160.0) * 4.0).round().max(4.0) / 4.0
 }
 
 fn handle_command(state: &mut State, m: ToCompositor) {
     match m {
         ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder } => {
-            let g = render::Geometry { width, height, margin_w, margin_h, fps: fps.max(1) };
+            let scale = state.scale_option.unwrap_or_else(|| scale_for_density(density));
+            let g = render::Geometry { width, height, margin_w, margin_h, fps: fps.max(1), scale };
             if let Err(e) = state.render.configure(g.clone(), &encoder) {
                 log::error!("configure: {e:#}");
                 return;
@@ -246,7 +276,8 @@ fn handle_command(state: &mut State, m: ToCompositor) {
                     o
                 }
             };
-            output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Integer(1)), Some((0, 0).into()));
+            output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Fractional(scale)), Some((0, 0).into()));
+            log::info!("output scale {scale}");
             output.set_preferred(mode);
             smithay::desktop::layer_map_for_output(&output).arrange();
             state.arrange_windows();

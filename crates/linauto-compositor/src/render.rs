@@ -23,6 +23,8 @@ pub struct Geometry {
     pub margin_w: u32,
     pub margin_h: u32,
     pub fps: u32,
+    /// Output scale (physical pixels per logical pixel).
+    pub scale: f64,
 }
 
 impl Geometry {
@@ -91,7 +93,7 @@ impl Renderer {
         let encoder = linauto_encode::create(encoder, &settings)?;
         log::info!("output {}x{} (content {cw}x{ch}) at {} fps, encoder {}", g.width, g.height, g.fps, encoder.name());
         let n = (g.width * g.height) as usize;
-        let damage = OutputDamageTracker::new((cw as i32, ch as i32), 1.0, Transform::Normal);
+        let damage = OutputDamageTracker::new((cw as i32, ch as i32), g.scale, Transform::Normal);
         self.target = Some(Target { geometry: g, image, damage, age: 0, encoder, y: vec![16; n], uv: vec![128; n / 2] });
         self.keyframe = true;
         Ok(())

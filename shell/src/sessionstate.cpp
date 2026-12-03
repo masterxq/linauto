@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "sessionstate.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
+
+static const QString Service = QStringLiteral("org.linauto.Session");
+static const QString Path = QStringLiteral("/org/linauto/Session");
+static const QString Interface = QStringLiteral("org.linauto.Session1");
+
+SessionState::SessionState(QObject *parent)
+    : QObject(parent)
+    , m_watcher(new QDBusServiceWatcher(Service, QDBusConnection::sessionBus(),
+                                        QDBusServiceWatcher::WatchForOwnerChange, this))
+{
+    QDBusConnection::sessionBus().connect(Service, Path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                          QStringLiteral("PropertiesChanged"), this,
+                                          SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                if (newOwner.isEmpty()) {
+                    apply({{QStringLiteral("Connected"), false}});
+                } else {
+                    readAll();
+                }
+            });
+    readAll();
+}
+
+void SessionState::readAll()
+{
+    auto msg = QDBusMessage::createMethodCall(Service, Path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("GetAll"));
+    msg << Interface;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
+        QDBusPendingReply<QVariantMap> reply = *call;
+        if (reply.isValid()) {
+            apply(reply.value());
+        }
+        call->deleteLater();
+    });
+}
+
+void SessionState::onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &)
+{
+    if (interface == Interface) {
+        apply(changed);
+    }
+}
+
+void SessionState::apply(const QVariantMap &p)
+{
+    if (p.contains(QStringLiteral("Connected")))
+        m_connected = p.value(QStringLiteral("Connected")).toBool();
+    if (p.contains(QStringLiteral("CarName")))
+        m_carName = p.value(QStringLiteral("CarName")).toString();
+    if (p.contains(QStringLiteral("NightMode")))
+        m_nightMode = p.value(QStringLiteral("NightMode")).toBool();
+    if (p.contains(QStringLiteral("DrivingStatus")))
+        m_drivingStatus = p.value(QStringLiteral("DrivingStatus")).toInt();
+    Q_EMIT changed();
+}
+
+void SessionState::disconnectCar()
+{
+    auto msg = QDBusMessage::createMethodCall(Service, Path, Interface, QStringLiteral("Disconnect"));
+    QDBusConnection::sessionBus().asyncCall(msg);
+}

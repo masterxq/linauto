@@ -88,20 +88,62 @@ pub async fn serve(
 }
 
 #[proxy(
-    interface = "org.freedesktop.login1.Session",
+    interface = "org.freedesktop.login1.Manager",
     default_service = "org.freedesktop.login1",
-    default_path = "/org/freedesktop/login1/session/auto"
+    default_path = "/org/freedesktop/login1"
 )]
+trait LoginManager {
+    fn get_session(&self, session_id: &str) -> zbus::Result<zbus::OwnedObjectPath>;
+    fn get_user(&self, uid: u32) -> zbus::Result<zbus::OwnedObjectPath>;
+}
+
+#[proxy(interface = "org.freedesktop.login1.User", default_service = "org.freedesktop.login1")]
+trait LoginUser {
+    #[zbus(property)]
+    fn display(&self) -> zbus::Result<(String, zbus::OwnedObjectPath)>;
+}
+
+#[proxy(interface = "org.freedesktop.login1.Session", default_service = "org.freedesktop.login1")]
 trait LoginSession {
     #[zbus(property)]
     fn locked_hint(&self) -> zbus::Result<bool>;
 }
 
+/// Object path of the login session to follow: the caller's session, else
+/// (a user service runs outside of it) the graphical session of the user.
+/// Property change signals carry this path, not the "auto" alias.
+async fn session_path(conn: &Connection) -> zbus::Result<zbus::OwnedObjectPath> {
+    let m = LoginManagerProxy::new(conn).await?;
+    match m.get_session("auto").await {
+        Ok(p) => Ok(p),
+        Err(e) => {
+            log::debug!("login session of the caller: {e}");
+            let user = m.get_user(unsafe { libc::getuid() }).await?;
+            let (_, p) = LoginUserProxy::builder(conn).path(user).build().await?.display().await?;
+            Ok(p)
+        }
+    }
+}
+
 /// Lock state of the login session, as a watch channel. `None` if logind
 /// is not reachable.
 pub async fn lock_state() -> Option<watch::Receiver<bool>> {
-    let conn = Connection::system().await.ok()?;
-    let proxy = LoginSessionProxy::new(&conn).await.ok()?;
+    let conn = match Connection::system().await {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("system bus: {e}");
+            return None;
+        }
+    };
+    let path = match session_path(&conn).await {
+        Ok(p) => p,
+        Err(e) => {
+            log::warn!("login session not found: {e}");
+            return None;
+        }
+    };
+    log::info!("following the lock state of {}", path.as_str());
+    let proxy = LoginSessionProxy::builder(&conn).path(path).build().await.ok()?;
     let locked = proxy.locked_hint().await.ok()?;
     let (tx, rx) = watch::channel(locked);
     tokio::spawn(async move {
@@ -110,6 +152,7 @@ pub async fn lock_state() -> Option<watch::Receiver<bool>> {
         let _conn = conn;
         while let Some(c) = changes.next().await {
             if let Ok(v) = c.get().await {
+                log::info!("phone {}", if v { "locked" } else { "unlocked" });
                 if tx.send(v).is_err() {
                     break;
                 }

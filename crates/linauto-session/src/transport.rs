@@ -1,32 +1,135 @@
-//! Byte stream to the car.
+//! Byte stream to the car: TCP (development) or the USB accessory
+//! endpoints handed over by `linauto-usbd`.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::Path;
 
 use anyhow::{Context, Result};
-use tokio::io::{AsyncRead, AsyncWrite};
-
-use crate::config::Transport;
+use linauto_ipc::usbd::{self as proto, FromUsbd, ToUsbd};
+use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncRead, AsyncWrite, Interest};
 
 pub type Reader = Box<dyn AsyncRead + Unpin + Send>;
 pub type Writer = Box<dyn AsyncWrite + Unpin + Send>;
 
-pub async fn open(t: &Transport) -> Result<(Reader, Writer)> {
-    match t {
-        Transport::Tcp { address } => {
-            let s = tokio::net::TcpStream::connect(address).await.with_context(|| format!("connecting to {address}"))?;
-            s.set_nodelay(true)?;
-            log::info!("connected to {address}");
-            let (r, w) = s.into_split();
-            Ok((Box::new(r), Box::new(w)))
+pub async fn tcp(address: &str) -> Result<(Reader, Writer)> {
+    let s = tokio::net::TcpStream::connect(address).await.with_context(|| format!("connecting to {address}"))?;
+    s.set_nodelay(true)?;
+    log::info!("connected to {address}");
+    let (r, w) = s.into_split();
+    Ok((Box::new(r), Box::new(w)))
+}
+
+/// Connection to the gadget service.
+pub struct Usbd {
+    fd: AsyncFd<OwnedFd>,
+}
+
+impl Usbd {
+    pub async fn connect(path: &Path) -> Result<Self> {
+        let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0) };
+        anyhow::ensure!(fd >= 0, "socket: {}", std::io::Error::last_os_error());
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        addr.sun_family = libc::AF_UNIX as _;
+        let b = path.as_os_str().as_encoded_bytes();
+        anyhow::ensure!(b.len() < addr.sun_path.len(), "socket path too long");
+        for (d, s) in addr.sun_path.iter_mut().zip(b) {
+            *d = *s as _;
         }
-        Transport::Usb { ep_in, ep_out } => {
-            // FunctionFS bulk endpoints: OUT carries data from the car, IN to the car.
-            let r = tokio::fs::File::open(ep_out).await.with_context(|| format!("opening {}", ep_out.display()))?;
-            let w = tokio::fs::OpenOptions::new()
-                .write(true)
-                .open(ep_in)
-                .await
-                .with_context(|| format!("opening {}", ep_in.display()))?;
-            log::info!("using USB endpoints {} / {}", ep_out.display(), ep_in.display());
-            Ok((Box::new(r), Box::new(w)))
+        let len = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+        if unsafe { libc::connect(fd.as_raw_fd(), &addr as *const _ as *const _, len) } != 0 {
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EINPROGRESS) && e.raw_os_error() != Some(libc::EAGAIN) {
+                return Err(e).with_context(|| format!("connecting to {}", path.display()));
+            }
+        }
+        // SAFETY: the OwnedFd stays open and unchanged inside the AsyncFd.
+        let fd = unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE | Interest::WRITABLE) }
+            .map_err(|e| anyhow::anyhow!("registering the socket: {e}"))?;
+        fd.writable().await?.clear_ready();
+        Ok(Usbd { fd })
+    }
+
+    pub fn send(&self, m: &ToUsbd) -> Result<()> {
+        proto::send(self.fd.get_ref().as_raw_fd(), &m.encode(), &[]).context("writing to linauto-usbd")
+    }
+
+    /// Next message; `None` when the service closed the connection.
+    pub async fn recv(&self) -> Result<Option<(FromUsbd, Vec<OwnedFd>)>> {
+        loop {
+            let mut g = self.fd.readable().await?;
+            match g.try_io(|f| proto::recv(f.get_ref().as_raw_fd(), true)) {
+                Ok(Ok(None)) => return Ok(None),
+                Ok(Ok(Some((d, fds)))) => {
+                    let m = FromUsbd::decode(&d).context("invalid message from linauto-usbd")?;
+                    return Ok(Some((m, fds)));
+                }
+                Ok(Err(e)) => return Err(e).context("reading from linauto-usbd"),
+                Err(_would_block) => continue,
+            }
         }
     }
+}
+
+/// Byte stream over the bulk endpoints. Two threads move the data between
+/// the endpoint files and a socket pair: FunctionFS endpoint files do not
+/// support polling. Each frame goes to the car as one transfer.
+pub fn usb(ep_in: OwnedFd, ep_out: OwnedFd) -> Result<(Reader, Writer)> {
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+    let mut to_car = ours.try_clone()?;
+    let mut from_car = ours;
+    let mut ep_out = File::from(ep_out);
+    let mut ep_in = File::from(ep_in);
+    std::thread::Builder::new().name("usb-out".into()).spawn(move || {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match ep_out.read(&mut buf) {
+                Ok(0) => continue,
+                Ok(n) => {
+                    if from_car.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    log::info!("USB endpoint closed: {e}");
+                    break;
+                }
+            }
+        }
+        let _ = from_car.shutdown(std::net::Shutdown::Write);
+    })?;
+    std::thread::Builder::new().name("usb-in".into()).spawn(move || {
+        let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+        let mut chunk = vec![0u8; 64 * 1024];
+        'outer: loop {
+            let n = match to_car.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            buf.extend_from_slice(&chunk[..n]);
+            let mut pos = 0;
+            while let Some(size) = linauto_protocol::frame::frame_size(&buf[pos..]) {
+                if buf.len() - pos < size {
+                    break;
+                }
+                if let Err(e) = ep_in.write_all(&buf[pos..pos + size]) {
+                    log::info!("USB endpoint closed: {e}");
+                    break 'outer;
+                }
+                pos += size;
+            }
+            buf.drain(..pos);
+        }
+        let _ = to_car.shutdown(std::net::Shutdown::Both);
+    })?;
+    theirs.set_nonblocking(true)?;
+    let s = tokio::net::UnixStream::from_std(theirs)?;
+    let (r, w) = s.into_split();
+    Ok((Box::new(r), Box::new(w)))
 }

@@ -72,13 +72,20 @@ pub struct Peer {
 pub enum Transport {
     /// Development transport: connect to a head unit listening on TCP.
     Tcp { address: String },
-    /// USB accessory mode: FunctionFS bulk endpoints (IN = to the car).
-    Usb { ep_in: PathBuf, ep_out: PathBuf },
+    /// USB accessory mode: the gadget service hands over the endpoints.
+    Usb {
+        #[serde(default = "default_usbd_socket")]
+        socket: PathBuf,
+    },
+}
+
+fn default_usbd_socket() -> PathBuf {
+    linauto_ipc::usbd::SOCKET.into()
 }
 
 impl Default for Transport {
     fn default() -> Self {
-        Transport::Tcp { address: "127.0.0.1:5000".into() }
+        Transport::Usb { socket: default_usbd_socket() }
     }
 }
 
@@ -224,8 +231,6 @@ mod tests {
             device_name = "Test"
             [transport]
             kind = "usb"
-            ep_in = "/dev/ffs/ep1"
-            ep_out = "/dev/ffs/ep2"
             [peer]
             verify = "ca"
             ca = "/tmp/ca.pem"
@@ -237,7 +242,7 @@ mod tests {
             "#,
         )
         .unwrap();
-        assert!(matches!(c.transport, Transport::Usb { .. }));
+        assert!(matches!(&c.transport, Transport::Usb { socket } if socket.to_str() == Some(linauto_ipc::usbd::SOCKET)));
         assert_eq!(c.peer.verify, PeerVerify::Ca);
         assert_eq!(c.video.source, VideoSourceKind::TestPattern);
         assert_eq!(c.video.max_height, 720);

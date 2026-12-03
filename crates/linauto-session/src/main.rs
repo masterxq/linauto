@@ -20,7 +20,7 @@ use linauto_protocol::tls::{self, TlsConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
 
-use config::{Config, VideoSourceKind};
+use config::{Config, Transport, VideoSourceKind};
 
 struct Options {
     config: Option<PathBuf>,
@@ -100,9 +100,31 @@ struct VideoState {
     reported: u64,
 }
 
+/// State that outlives one session with a car.
+struct Shared {
+    state_tx: watch::Sender<bus::State>,
+    req_rx: mpsc::UnboundedReceiver<bus::Request>,
+    bus_conn: Option<zbus::Connection>,
+    lock: Option<watch::Receiver<bool>>,
+    /// The phone was unlocked since the service started.
+    unlocked_once: bool,
+}
+
+impl Shared {
+    fn gate_open(&self, cfg: &Config) -> bool {
+        !cfg.policy.require_unlock || self.unlocked_once
+    }
+
+    fn note_lock_state(&mut self) {
+        if self.lock.as_ref().is_some_and(|l| !*l.borrow()) {
+            self.unlocked_once = true;
+        }
+    }
+}
+
 async fn run(cfg: Config, opts: Options) -> Result<()> {
     let (state_tx, state_rx) = watch::channel(bus::State::default());
-    let (req_tx, mut req_rx) = mpsc::unbounded_channel();
+    let (req_tx, req_rx) = mpsc::unbounded_channel();
     let bus_conn = match bus::serve(state_rx, req_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
@@ -110,21 +132,131 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
             None
         }
     };
-    let mut lock = bus::lock_state().await;
-    match lock.as_mut() {
-        Some(l) if cfg.policy.require_unlock && *l.borrow() => {
-            log::info!("waiting until the phone is unlocked");
-            l.wait_for(|locked| !*locked).await?;
-        }
-        None if cfg.policy.require_unlock => log::warn!("lock state unknown; continuing"),
-        _ => {}
+    let lock = bus::lock_state().await;
+    if lock.is_none() && cfg.policy.require_unlock {
+        log::warn!("lock state unknown; connecting without the unlock condition");
     }
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock };
+    sh.note_lock_state();
+    match &cfg.transport {
+        Transport::Tcp { address } => {
+            if !sh.gate_open(&cfg) {
+                log::info!("waiting until the phone is unlocked once");
+                sh.lock.as_mut().unwrap().wait_for(|locked| !*locked).await?;
+                sh.unlocked_once = true;
+            }
+            let (rd, wr) = transport::tcp(address).await?;
+            session(&cfg, &opts, &mut sh, rd, wr, None).await
+        }
+        Transport::Usb { socket } => usb_service(&cfg, &opts, &mut sh, socket).await,
+    }
+}
 
-    let mut pc = PhoneConfig::new(tls_config(&cfg)?);
+/// Serves cars that the gadget service hands over, one after the other.
+async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std::path::Path) -> Result<()> {
+    use linauto_ipc::usbd::{FromUsbd, ToUsbd};
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let mut warned = false;
+    loop {
+        let usbd = match transport::Usbd::connect(socket).await {
+            Ok(u) => u,
+            Err(e) => {
+                if !warned {
+                    log::warn!("{e:#}; retrying");
+                    warned = true;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                    _ = sigterm.recv() => return Ok(()),
+                    _ = sigint.recv() => return Ok(()),
+                }
+            }
+        };
+        warned = false;
+        log::info!("connected to the gadget service");
+        let mut ready = sh.gate_open(cfg);
+        usbd.send(&ToUsbd::Ready(ready))?;
+        if !ready {
+            log::info!("cars are accepted after the phone was unlocked once");
+        }
+        loop {
+            tokio::select! {
+                m = usbd.recv() => match m? {
+                    None => {
+                        log::warn!("gadget service closed the connection");
+                        break;
+                    }
+                    Some((FromUsbd::Attached(car), fds)) => {
+                        let mut fds = fds.into_iter();
+                        let (Some(ep_in), Some(ep_out)) = (fds.next(), fds.next()) else {
+                            log::warn!("accessory handover without endpoints");
+                            usbd.send(&ToUsbd::Ended)?;
+                            continue;
+                        };
+                        log::info!("car connected over USB: {} {} {}", car.manufacturer, car.model, car.version);
+                        let r = match transport::usb(ep_in, ep_out) {
+                            Ok((rd, wr)) => session(cfg, opts, sh, rd, wr, Some(&usbd)).await,
+                            Err(e) => Err(e),
+                        };
+                        if let Err(e) = r {
+                            log::warn!("session ended: {e:#}");
+                        }
+                        let _ = usbd.send(&ToUsbd::Ended);
+                        if opts.duration.is_some() {
+                            return Ok(());
+                        }
+                    }
+                    Some((FromUsbd::Detached, _)) => {}
+                    Some((FromUsbd::Denied(reason), _)) => {
+                        log::warn!("gadget service refused the connection: {reason}");
+                        tokio::time::sleep(Duration::from_secs(10)).await;
+                        break;
+                    }
+                },
+                _ = async { sh.lock.as_mut().unwrap().changed().await }, if sh.lock.is_some() => {
+                    sh.note_lock_state();
+                    let r = sh.gate_open(cfg);
+                    if r != ready {
+                        ready = r;
+                        usbd.send(&ToUsbd::Ready(r))?;
+                    }
+                }
+                _ = sigterm.recv() => return Ok(()),
+                _ = sigint.recv() => return Ok(()),
+            }
+        }
+    }
+}
+
+/// One session with a car over an established byte stream.
+async fn session(
+    cfg: &Config,
+    opts: &Options,
+    sh: &mut Shared,
+    mut rd: transport::Reader,
+    mut wr: transport::Writer,
+    usbd: Option<&transport::Usbd>,
+) -> Result<()> {
+    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd).await;
+    sh.state_tx.send_modify(|s| *s = bus::State::default());
+    r
+}
+
+async fn session_inner(
+    cfg: &Config,
+    opts: &Options,
+    sh: &mut Shared,
+    rd: &mut transport::Reader,
+    wr: &mut transport::Writer,
+    usbd: Option<&transport::Usbd>,
+) -> Result<()> {
+    let state_tx = sh.state_tx.clone();
+    let bus_conn = sh.bus_conn.clone();
+    let mut pc = PhoneConfig::new(tls_config(cfg)?);
     pc.device_name = cfg.device_name.clone();
     pc.label = cfg.device_name.clone();
     let mut phone = PhoneSession::new(pc)?;
-    let (mut rd, mut wr) = transport::open(&cfg.transport).await?;
 
     let mut video: Option<VideoState> = None;
     let mut touch_size: Option<(u32, u32)> = None;
@@ -135,8 +267,8 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let watch_lock = !cfg.policy.project_while_locked && lock.is_some();
-    let mut locked = lock.as_ref().map(|l| *l.borrow()).unwrap_or(false);
+    let watch_lock = !cfg.policy.project_while_locked && sh.lock.is_some();
+    let mut locked = sh.lock.as_ref().map(|l| *l.borrow()).unwrap_or(false);
     let (audio_tx, mut audio_rx) = mpsc::unbounded_channel();
     let mut audio: Option<audio::Audio> = None;
     let mut router: Option<router::Router> = None;
@@ -179,14 +311,22 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                     }
                 }
             }
-            Some(req) = req_rx.recv() => match req {
+            Some(req) = sh.req_rx.recv() => match req {
                 bus::Request::Disconnect => {
                     phone.bye_bye(ids::byebye::USER_SELECTION)?;
                     closing_since.get_or_insert_with(Instant::now);
                 }
             },
-            _ = async { lock.as_mut().unwrap().changed().await }, if watch_lock => {
-                locked = *lock.as_mut().unwrap().borrow_and_update();
+            m = async { usbd.unwrap().recv().await }, if usbd.is_some() => match m? {
+                Some((linauto_ipc::usbd::FromUsbd::Detached, _)) => {
+                    log::info!("car left accessory mode");
+                    return Ok(());
+                }
+                Some(_) => {}
+                None => anyhow::bail!("gadget service closed the connection"),
+            },
+            _ = async { sh.lock.as_mut().unwrap().changed().await }, if watch_lock => {
+                locked = *sh.lock.as_mut().unwrap().borrow_and_update();
                 if let Some(v) = video.as_mut().filter(|v| v.started) {
                     v.source.send(if locked { ToCompositor::Stop } else { ToCompositor::Start });
                 }
@@ -386,7 +526,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 }
                 Event::CarClosed { reason } => {
                     log::info!("car ended the session (reason {reason})");
-                    flush(&mut phone, &mut wr).await?;
+                    flush(&mut phone, wr).await?;
                     return Ok(());
                 }
                 Event::Closed => {
@@ -395,7 +535,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 }
             }
         }
-        flush(&mut phone, &mut wr).await?;
+        flush(&mut phone, wr).await?;
     }
 }
 

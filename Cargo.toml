@@ -9,6 +9,7 @@ members = [
     "crates/linauto-hu-sim",
     "crates/linauto-compositor",
     "crates/linauto-ident",
+    "crates/linauto-usbd",
 ]
 
 [workspace.package]

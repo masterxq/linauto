@@ -645,6 +645,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "env_logger",
+ "libc",
  "linauto-protocol",
  "log",
 ]
@@ -660,6 +661,9 @@ dependencies = [
 [[package]]
 name = "linauto-ipc"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "linauto-protocol"
@@ -688,6 +692,19 @@ dependencies = [
  "tokio",
  "toml",
  "zbus",
+]
+
+[[package]]
+name = "linauto-usbd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "libc",
+ "linauto-ipc",
+ "log",
+ "serde",
+ "toml",
 ]
 
 [[package]]

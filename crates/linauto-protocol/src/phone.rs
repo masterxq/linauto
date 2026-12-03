@@ -647,7 +647,8 @@ impl PhoneSession {
 
     fn handle_microphone(&mut self, m: Message, ev: &mut Vec<Event>) -> Result<(), Error> {
         match m.id {
-            media::MIC_RESPONSE => {
+            // Some head units answer with the id of the request.
+            media::MIC_RESPONSE | media::MIC_REQUEST => {
                 let r: MicResponse = decode(&m.payload)?;
                 if let Some(s) = r.session_id {
                     self.mic_session = s;

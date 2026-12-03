@@ -1,13 +1,14 @@
-//! linauto-hu-sim: a simulated head unit on TCP.
+//! linauto-hu-sim: a simulated head unit on TCP or USB.
 //!
-//! Waits for one phone connection, runs the session, writes received video
+//! Waits for one phone connection (TCP), or switches a USB device to
+//! accessory mode (USB, as a car does), runs the session, writes received video
 //! (Annex B) and audio (raw PCM per channel) to files and plays a script of
 //! input and sensor events.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,34 @@ use anyhow::{Context, Result};
 use linauto_protocol::ids::{byebye, touch_action};
 use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
 use linauto_protocol::tls::{PeerVerify, TlsConfig};
+
+mod usb;
+
+enum Conn {
+    Tcp(TcpStream),
+    Usb(usb::Link),
+}
+
+impl Conn {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Conn::Tcp(s) => match s.read(buf) {
+                Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
+                Ok(n) => Ok(n),
+                Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => Ok(0),
+                Err(e) => Err(e),
+            },
+            Conn::Usb(l) => l.read(buf, Duration::from_millis(5)),
+        }
+    }
+
+    fn write_all(&mut self, d: &[u8]) -> std::io::Result<()> {
+        match self {
+            Conn::Tcp(s) => s.write_all(d),
+            Conn::Usb(l) => l.write_all(d),
+        }
+    }
+}
 
 /// One scripted action: `SECONDS:ACTION[:ARG]`.
 #[derive(Debug, Clone)]
@@ -50,6 +79,7 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
     let mut listen = "127.0.0.1:5000".to_string();
+    let mut usb_target: Option<String> = None;
     let (mut cert, mut key, mut ca): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
     let mut video_out: Option<PathBuf> = None;
     let mut audio_dir: Option<PathBuf> = None;
@@ -60,6 +90,7 @@ fn main() -> Result<()> {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
             "--listen" => listen = v()?,
+            "--usb" => usb_target = Some(v()?),
             "--cert" => cert = Some(v()?.into()),
             "--key" => key = Some(v()?.into()),
             "--ca" => ca = Some(v()?.into()),
@@ -69,7 +100,8 @@ fn main() -> Result<()> {
             "--at" => script.push(parse_action(&v()?)?),
             "-h" | "--help" => {
                 println!(
-                    "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR] [--video-out FILE]\n\
+                    "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID]\n\
+                     \x20      [--video-out FILE]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]...\n\
                      actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE bye"
                 );
@@ -88,12 +120,23 @@ fn main() -> Result<()> {
     }
     script.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let listener = TcpListener::bind(&listen)?;
-    log::info!("waiting for a phone on {listen}");
-    let (mut sock, peer) = listener.accept()?;
-    log::info!("phone connected from {peer}");
-    sock.set_nodelay(true)?;
-    sock.set_read_timeout(Some(Duration::from_millis(5)))?;
+    let mut sock = match &usb_target {
+        Some(t) => {
+            usb::switch(t, &["linauto", "hu-sim", "simulated head unit", "1.0", "", "0"])?;
+            let l = usb::Link::open(Duration::from_secs(15))?;
+            log::info!("phone connected over USB (endpoints {:02x?})", l.endpoints());
+            Conn::Usb(l)
+        }
+        None => {
+            let listener = TcpListener::bind(&listen)?;
+            log::info!("waiting for a phone on {listen}");
+            let (sock, peer) = listener.accept()?;
+            log::info!("phone connected from {peer}");
+            sock.set_nodelay(true)?;
+            sock.set_read_timeout(Some(Duration::from_millis(5)))?;
+            Conn::Tcp(sock)
+        }
+    };
 
     let mut hu = HeadUnit::new(HeadUnitConfig::new(tls))?;
     hu.start()?;
@@ -113,13 +156,11 @@ fn main() -> Result<()> {
             sock.write_all(&out)?;
         }
         let n = match sock.read(&mut buf) {
-            Ok(0) => {
-                log::info!("phone closed the connection");
+            Ok(n) => n,
+            Err(e) => {
+                log::info!("phone closed the connection ({e})");
                 break;
             }
-            Ok(n) => n,
-            Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => 0,
-            Err(e) => return Err(e.into()),
         };
         let mut done = false;
         if n > 0 {

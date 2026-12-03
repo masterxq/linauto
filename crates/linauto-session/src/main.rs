@@ -51,6 +51,7 @@ fn main() -> ExitCode {
     match rt.block_on(async {
         let opts = parse_args()?;
         let cfg = Config::load(opts.config.as_deref())?;
+        ensure_identity(&cfg)?;
         run(cfg, opts).await
     }) {
         Ok(()) => ExitCode::SUCCESS,
@@ -59,6 +60,33 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Creates the identity on first use: a private CA and a phone certificate
+/// signed by it, valid for ten years. Existing files stay untouched.
+fn ensure_identity(cfg: &Config) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let (cert, key) = (&cfg.identity.cert, &cfg.identity.key);
+    if cert.exists() || key.exists() {
+        return Ok(());
+    }
+    let write = |p: &std::path::Path, data: &[u8], mode: u32| -> Result<()> {
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(p)?;
+        f.write_all(data).with_context(|| format!("writing {}", p.display()))
+    };
+    let name = if cfg.device_name.is_empty() { "linauto phone" } else { cfg.device_name.as_str() };
+    let ca = linauto_protocol::identity::create_ca(&format!("{name} CA"), 3650)?;
+    let phone = linauto_protocol::identity::create_signed(name, 3650, &ca)?;
+    write(key, &phone.key_pem, 0o600)?;
+    let mut chain = phone.cert_pem.clone();
+    chain.extend_from_slice(&ca.cert_pem);
+    write(cert, &chain, 0o644)?;
+    log::info!("identity created in {}", cert.parent().map(|p| p.display().to_string()).unwrap_or_default());
+    Ok(())
 }
 
 fn tls_config(cfg: &Config) -> Result<TlsConfig> {

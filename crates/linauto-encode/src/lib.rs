@@ -95,12 +95,24 @@ pub fn split_parameter_sets(au: &[u8]) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// Converts XRGB8888 (little endian, B G R X in memory) to NV12 with BT.601
-/// limited range coefficients. Width and height must be even.
-pub fn xrgb_to_nv12(src: &[u8], src_stride: usize, width: u32, height: u32, y: &mut [u8], uv: &mut [u8]) {
+/// limited range coefficients. Width and height must be even. `y` and `uv`
+/// start at the destination position, rows are `y_stride` / `uv_stride`
+/// bytes apart.
+#[allow(clippy::too_many_arguments)]
+pub fn xrgb_to_nv12(
+    src: &[u8],
+    src_stride: usize,
+    width: u32,
+    height: u32,
+    y: &mut [u8],
+    y_stride: usize,
+    uv: &mut [u8],
+    uv_stride: usize,
+) {
     let (w, h) = (width as usize, height as usize);
     for row in 0..h {
         let line = &src[row * src_stride..row * src_stride + w * 4];
-        let yl = &mut y[row * w..(row + 1) * w];
+        let yl = &mut y[row * y_stride..row * y_stride + w];
         for (x, px) in line.chunks_exact(4).enumerate() {
             let (b, g, r) = (px[0] as i32, px[1] as i32, px[2] as i32);
             yl[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
@@ -109,7 +121,7 @@ pub fn xrgb_to_nv12(src: &[u8], src_stride: usize, width: u32, height: u32, y: &
     for row in (0..h).step_by(2) {
         let l0 = &src[row * src_stride..];
         let l1 = &src[(row + 1) * src_stride..];
-        let uvl = &mut uv[(row / 2) * w..(row / 2) * w + w];
+        let uvl = &mut uv[(row / 2) * uv_stride..(row / 2) * uv_stride + w];
         for x in (0..w).step_by(2) {
             let mut r = 0;
             let mut g = 0;
@@ -168,7 +180,7 @@ mod tests {
         let mut y = vec![0; 8];
         let mut uv = vec![0; 4];
         // 4x2 image: first row white, second row black
-        xrgb_to_nv12(&src, 16, 4, 2, &mut y, &mut uv);
+        xrgb_to_nv12(&src, 16, 4, 2, &mut y, 4, &mut uv, 4);
         assert_eq!(&y[..4], &[235; 4]);
         assert_eq!(&y[4..], &[16; 4]);
         assert!(uv.iter().all(|&c| (127..=129).contains(&c)));

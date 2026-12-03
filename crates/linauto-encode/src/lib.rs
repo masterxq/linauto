@@ -5,6 +5,7 @@
 //! NV12 frames, the format hardware encoders consume directly.
 
 mod software;
+pub mod v4l2;
 
 use anyhow::Result;
 
@@ -46,11 +47,24 @@ pub trait VideoEncoder: Send {
     fn encode(&mut self, frame: &Nv12Frame<'_>, force_keyframe: bool) -> Result<Option<EncodedUnit>>;
 }
 
-/// Encoder selection. Hardware back ends are added here.
+/// Encoder selection: `software` (OpenH264), `v4l2` (first V4L2
+/// memory-to-memory H.264 encoder), `v4l2:/dev/videoN`, or `auto` (V4L2 if
+/// one works, else software).
 pub fn create(kind: &str, settings: &EncoderSettings) -> Result<Box<dyn VideoEncoder>> {
     match kind {
-        "software" | "auto" => Ok(Box::new(SoftwareEncoder::new(settings)?)),
-        other => anyhow::bail!("unknown encoder '{other}'"),
+        "software" => Ok(Box::new(SoftwareEncoder::new(settings)?)),
+        "v4l2" => Ok(Box::new(v4l2::V4l2Encoder::new(None, settings, v4l2::FMT_H264)?)),
+        "auto" => match v4l2::V4l2Encoder::new(None, settings, v4l2::FMT_H264) {
+            Ok(e) => Ok(Box::new(e)),
+            Err(e) => {
+                log::info!("no hardware encoder ({e:#}), using the software encoder");
+                Ok(Box::new(SoftwareEncoder::new(settings)?))
+            }
+        },
+        other => match other.strip_prefix("v4l2:") {
+            Some(dev) => Ok(Box::new(v4l2::V4l2Encoder::new(Some(std::path::Path::new(dev)), settings, v4l2::FMT_H264)?)),
+            None => anyhow::bail!("unknown encoder '{other}'"),
+        },
     }
 }
 

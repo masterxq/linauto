@@ -1,0 +1,443 @@
+//! Compositor state and Wayland protocol handlers.
+
+use std::time::Instant;
+
+use smithay::delegate_compositor;
+use smithay::delegate_layer_shell;
+use smithay::delegate_output;
+use smithay::delegate_seat;
+use smithay::delegate_shm;
+use smithay::delegate_xdg_decoration;
+use smithay::delegate_xdg_shell;
+use smithay::desktop::{
+    layer_map_for_output, LayerSurface, PopupKind, PopupManager, Space, Window, WindowSurfaceType,
+};
+use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::output::Output;
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_output, wl_seat, wl_surface::WlSurface};
+use smithay::reexports::wayland_server::{Client, DisplayHandle};
+use smithay::utils::{Logical, Point, Rectangle, Serial};
+use smithay::wayland::buffer::BufferHandler;
+use smithay::wayland::compositor::{
+    get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState,
+};
+use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::shell::wlr_layer::{
+    Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
+};
+use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
+use smithay::wayland::shell::xdg::{
+    PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
+};
+use smithay::wayland::shm::{ShmHandler, ShmState};
+
+use crate::render::Renderer;
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+pub struct State {
+    pub start: Instant,
+    pub display: DisplayHandle,
+    pub socket_name: String,
+    pub space: Space<Window>,
+    /// Application windows that are not shown (home screen visible).
+    pub hidden: Vec<Window>,
+    pub popups: PopupManager,
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    #[allow(dead_code, reason = "owns the global")]
+    pub xdg_decoration_state: XdgDecorationState,
+    pub layer_shell_state: WlrLayerShellState,
+    pub shm_state: ShmState,
+    #[allow(dead_code, reason = "owns the global")]
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<State>,
+    pub seat: Seat<State>,
+    pub output: Option<Output>,
+    pub render: Renderer,
+    pub shell_command: Vec<String>,
+    pub shell_started: bool,
+    pub children: Vec<std::process::Child>,
+    pub touch_slots: Vec<(u32, Point<f64, Logical>)>,
+    pub bus: crate::carbus::Publisher,
+    pub to_session: std::sync::mpsc::Sender<linauto_ipc::ToSession>,
+}
+
+impl State {
+    pub fn output(&self) -> Option<&Output> {
+        self.output.as_ref()
+    }
+
+    /// Area for application windows (output minus exclusive layer zones).
+    pub fn app_area(&self) -> Rectangle<i32, Logical> {
+        match self.output() {
+            Some(o) => layer_map_for_output(o).non_exclusive_zone(),
+            None => Rectangle::default(),
+        }
+    }
+
+    pub fn app_id(window: &Window) -> String {
+        window
+            .toplevel()
+            .map(|t| {
+                with_states(t.wl_surface(), |s| {
+                    s.data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .and_then(|d| d.lock().unwrap().app_id.clone())
+                        .unwrap_or_default()
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// Sizes all application windows to the application area.
+    pub fn arrange_windows(&mut self) {
+        let area = self.app_area();
+        let windows: Vec<Window> = self.space.elements().cloned().chain(self.hidden.iter().cloned()).collect();
+        for w in &windows {
+            if let Some(t) = w.toplevel() {
+                t.with_pending_state(|s| {
+                    s.size = Some(area.size);
+                    s.states.set(xdg_toplevel::State::Maximized);
+                    s.states.set(xdg_toplevel::State::TiledLeft);
+                    s.states.set(xdg_toplevel::State::TiledRight);
+                    s.states.set(xdg_toplevel::State::TiledTop);
+                    s.states.set(xdg_toplevel::State::TiledBottom);
+                });
+                if t.is_initial_configure_sent() {
+                    t.send_pending_configure();
+                }
+            }
+        }
+        for w in self.space.elements().cloned().collect::<Vec<_>>() {
+            self.space.map_element(w, area.loc, false);
+        }
+    }
+
+    /// Shows `window` as the only visible application window.
+    pub fn activate(&mut self, window: Window) {
+        log::debug!("activating window of '{}'", Self::app_id(&window));
+        let area = self.app_area();
+        for w in self.space.elements().cloned().collect::<Vec<_>>() {
+            if w != window {
+                self.space.unmap_elem(&w);
+                self.hidden.push(w);
+            }
+        }
+        self.hidden.retain(|w| w != &window);
+        self.space.map_element(window.clone(), area.loc, true);
+        for w in self.space.elements() {
+            w.set_activated(w == &window);
+            if let Some(t) = w.toplevel() {
+                t.send_pending_configure();
+            }
+        }
+        let surface = window.toplevel().map(|t| t.wl_surface().clone());
+        if let Some(k) = self.seat.get_keyboard() {
+            k.set_focus(self, surface, Serial::from(0u32));
+        }
+        self.publish_windows();
+    }
+
+    /// Hides all application windows, revealing the home screen.
+    pub fn show_home(&mut self) {
+        log::debug!("home: {} shown, {} hidden windows", self.space.elements().count(), self.hidden.len());
+        for w in self.space.elements().cloned().collect::<Vec<_>>() {
+            self.space.unmap_elem(&w);
+            w.set_activated(false);
+            if let Some(t) = w.toplevel() {
+                t.send_pending_configure();
+            }
+            self.hidden.push(w);
+        }
+        if let Some(k) = self.seat.get_keyboard() {
+            k.set_focus(self, None, Serial::from(0u32));
+        }
+        self.publish_windows();
+    }
+
+    /// Activates the window of `app_id`; false if there is none.
+    pub fn activate_app(&mut self, app_id: &str) -> bool {
+        let found = self.space.elements().chain(self.hidden.iter()).find(|w| Self::app_id(w) == app_id).cloned();
+        match found {
+            Some(w) => {
+                self.activate(w);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn publish_windows(&self) {
+        let active = self.space.elements().next_back().map(Self::app_id).unwrap_or_default();
+        let mut all: Vec<String> = self.space.elements().chain(self.hidden.iter()).map(Self::app_id).collect();
+        all.sort();
+        self.bus.publish(active, all);
+    }
+
+    /// Renders and, if due, encodes a picture for the session.
+    pub fn produce_frame(&mut self) {
+        let Some(output) = self.output.clone() else { return };
+        let rendering = self.render.running && self.render.credit > 0;
+        match self.render.frame(&output, &self.space) {
+            Ok(msgs) => {
+                for m in msgs {
+                    let _ = self.to_session.send(m);
+                }
+            }
+            Err(e) => log::error!("{e:#}"),
+        }
+        if rendering {
+            self.render.send_frames(&output, &self.space, self.start.elapsed());
+        }
+    }
+
+    pub fn spawn(&mut self, argv: &[String]) {
+        let Some(prog) = argv.first() else { return };
+        let mut cmd = std::process::Command::new(prog);
+        cmd.args(&argv[1..])
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env("QT_QPA_PLATFORM", "wayland")
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env_remove("DISPLAY")
+            .env_remove(linauto_ipc::FD_ENV);
+        match cmd.spawn() {
+            Ok(c) => {
+                log::info!("started {prog} (pid {})", c.id());
+                self.children.push(c);
+            }
+            Err(e) => log::error!("starting {prog}: {e}"),
+        }
+    }
+}
+
+impl BufferHandler for State {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl CompositorHandler for State {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
+        if !is_sync_subsurface(surface) {
+            let mut root = surface.clone();
+            while let Some(parent) = get_parent(&root) {
+                root = parent;
+            }
+            if let Some(window) =
+                self.space.elements().chain(self.hidden.iter()).find(|w| w.toplevel().unwrap().wl_surface() == &root)
+            {
+                window.on_commit();
+            }
+        }
+        self.popups.commit(surface);
+
+        // Initial configure of toplevels.
+        if let Some(window) =
+            self.space.elements().chain(self.hidden.iter()).find(|w| w.toplevel().unwrap().wl_surface() == surface).cloned()
+        {
+            let t = window.toplevel().unwrap();
+            if !t.is_initial_configure_sent() {
+                t.send_configure();
+            }
+        }
+        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
+            if !popup.is_initial_configure_sent() {
+                let _ = popup.send_configure();
+            }
+        }
+
+        // Layer surfaces: rearrange, send the initial configure.
+        if let Some(output) = self.output.clone() {
+            let mut map = layer_map_for_output(&output);
+            if map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some() {
+                let initial_sent = with_states(surface, |s| {
+                    s.data_map.get::<LayerSurfaceData>().map(|d| d.lock().unwrap().initial_configure_sent).unwrap_or(true)
+                });
+                let changed = map.arrange();
+                if !initial_sent {
+                    if let Some(l) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
+                        l.layer_surface().send_configure();
+                    }
+                }
+                drop(map);
+                if changed {
+                    self.arrange_windows();
+                }
+            }
+        }
+    }
+}
+
+impl ShmHandler for State {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+impl SeatHandler for State {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<State> {
+        &mut self.seat_state
+    }
+}
+
+impl XdgShellHandler for State {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let area = self.app_area();
+        surface.with_pending_state(|s| {
+            s.size = Some(area.size);
+            s.states.set(xdg_toplevel::State::Maximized);
+            s.states.set(xdg_toplevel::State::Activated);
+        });
+        let window = Window::new_wayland_window(surface);
+        self.activate(window);
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        let gone: Vec<Window> = self
+            .space
+            .elements()
+            .chain(self.hidden.iter())
+            .filter(|w| w.toplevel().is_some_and(|t| t == &surface))
+            .cloned()
+            .collect();
+        for w in gone {
+            self.space.unmap_elem(&w);
+            self.hidden.retain(|h| h != &w);
+        }
+        // Show the most recent remaining window, otherwise the home screen.
+        if self.space.elements().next().is_none() {
+            if let Some(w) = self.hidden.pop() {
+                self.activate(w);
+                return;
+            }
+        }
+        self.publish_windows();
+    }
+
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.publish_windows();
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        surface.with_pending_state(|s| s.geometry = positioner.get_geometry());
+        if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            log::warn!("popup: {e:?}");
+        }
+    }
+
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+        surface.with_pending_state(|s| {
+            s.geometry = positioner.get_geometry();
+            s.positioner = positioner;
+        });
+        surface.send_repositioned(token);
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+}
+
+impl XdgDecorationHandler for State {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
+        }
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        self.request_mode(toplevel, DecorationMode::ServerSide);
+    }
+}
+
+impl WlrLayerShellHandler for State {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell_state
+    }
+
+    fn new_layer_surface(&mut self, surface: WlrLayerSurface, _output: Option<wl_output::WlOutput>, _layer: Layer, namespace: String) {
+        let Some(output) = self.output.clone() else {
+            log::warn!("layer surface {namespace} before an output exists");
+            return;
+        };
+        let mut map = layer_map_for_output(&output);
+        if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
+            log::warn!("mapping layer surface: {e:?}");
+        }
+    }
+
+    fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        if let Some(output) = self.output.clone() {
+            let mut map = layer_map_for_output(&output);
+            let layer = map.layers().find(|l| l.layer_surface() == &surface).cloned();
+            if let Some(l) = layer {
+                map.unmap_layer(&l);
+            }
+            drop(map);
+            self.arrange_windows();
+        }
+    }
+}
+
+impl OutputHandler for State {
+    fn output_bound(&mut self, _output: Output, _wl_output: wl_output::WlOutput) {}
+}
+
+delegate_compositor!(State);
+delegate_shm!(State);
+delegate_seat!(State);
+delegate_xdg_shell!(State);
+delegate_xdg_decoration!(State);
+delegate_layer_shell!(State);
+delegate_output!(State);
+
+/// Finds the surface under `point` and the global position of its origin.
+pub fn surface_under(state: &State, point: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    let output = state.output()?;
+    let map = layer_map_for_output(output);
+    let from_layer = |layer: Layer| {
+        let l = map.layer_under(layer, point)?;
+        let geo = map.layer_geometry(l)?;
+        l.surface_under(point - geo.loc.to_f64(), WindowSurfaceType::ALL)
+            .map(|(s, loc)| (s, (loc + geo.loc).to_f64()))
+    };
+    if let Some(r) = from_layer(Layer::Overlay).or_else(|| from_layer(Layer::Top)) {
+        return Some(r);
+    }
+    if let Some((w, loc)) = state.space.element_under(point) {
+        if let Some((s, sloc)) = w.surface_under(point - loc.to_f64(), WindowSurfaceType::ALL) {
+            return Some((s, (sloc + loc).to_f64()));
+        }
+    }
+    from_layer(Layer::Bottom).or_else(|| from_layer(Layer::Background))
+}

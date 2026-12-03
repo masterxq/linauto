@@ -1,0 +1,276 @@
+//! linauto-compositor: headless Wayland compositor for the car display.
+//!
+//! Renders its clients (the car shell and applications) into memory,
+//! encodes the result and passes it to the session over the socket in
+//! `LINAUTO_IPC_FD`. Input from the car arrives on the same socket.
+
+mod carbus;
+mod input;
+mod render;
+mod state;
+
+use std::io::{Read, Write};
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use linauto_ipc::{Decoder, ToCompositor, ToSession};
+use smithay::desktop::{PopupManager, Space};
+use smithay::input::SeatState;
+use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{EventLoop, Interest, LoopSignal, Mode as CMode, PostAction};
+use smithay::reexports::wayland_server::Display;
+use smithay::utils::Transform;
+use smithay::wayland::compositor::CompositorState;
+use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
+use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
+use smithay::wayland::shell::xdg::XdgShellState;
+use smithay::wayland::shm::ShmState;
+use smithay::wayland::socket::ListeningSocketSource;
+
+use state::{ClientState, State};
+
+struct Options {
+    shell: Vec<String>,
+    socket: Option<String>,
+}
+
+fn parse_args() -> Result<Options> {
+    let mut o = Options { shell: vec!["linauto-shell".into()], socket: None };
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--shell" => o.shell = args.next().context("--shell needs a command")?.split_whitespace().map(String::from).collect(),
+            "--no-shell" => o.shell.clear(),
+            "--socket" => o.socket = Some(args.next().context("--socket needs a name")?),
+            "-h" | "--help" => {
+                println!("usage: linauto-compositor [--shell COMMAND | --no-shell] [--socket NAME]");
+                std::process::exit(0);
+            }
+            other => anyhow::bail!("unknown argument {other}"),
+        }
+    }
+    Ok(o)
+}
+
+/// Writes messages for the session from a separate thread so that a slow
+/// reader never blocks the compositor.
+fn session_writer(mut stream: UnixStream) -> std::sync::mpsc::Sender<ToSession> {
+    let (tx, rx) = std::sync::mpsc::channel::<ToSession>();
+    std::thread::spawn(move || {
+        while let Ok(m) = rx.recv() {
+            if stream.write_all(&m.encode()).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+fn main() -> Result<()> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    let opts = parse_args()?;
+    let fd: i32 = std::env::var(linauto_ipc::FD_ENV)
+        .context("LINAUTO_IPC_FD not set; the compositor is started by linauto-session")?
+        .parse()?;
+    // SAFETY: the session passes us this descriptor and nothing else owns it.
+    let ipc = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    ipc.set_nonblocking(true)?;
+
+    let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
+    let display: Display<State> = Display::new()?;
+    let dh = display.handle();
+
+    let socket = match &opts.socket {
+        Some(n) => ListeningSocketSource::with_name(n)?,
+        None => (0..32)
+            .find_map(|i| ListeningSocketSource::with_name(&format!("linauto-{i}")).ok())
+            .context("no free Wayland socket name")?,
+    };
+    let socket_name = socket.socket_name().to_string_lossy().into_owned();
+    log::info!("Wayland socket {socket_name}");
+    event_loop.handle().insert_source(socket, |client, _, state| {
+        if let Err(e) = state.display.insert_client(client, Arc::new(ClientState::default())) {
+            log::warn!("adding client: {e}");
+        }
+    })
+    .map_err(|e| e.error)?;
+    event_loop.handle().insert_source(Generic::new(display, Interest::READ, CMode::Level), |_, display, state| {
+        // SAFETY: the display is not dropped while the source exists.
+        unsafe {
+            display.get_mut().dispatch_clients(state).unwrap();
+        }
+        Ok(PostAction::Continue)
+    })
+    .map_err(|e| e.error)?;
+
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "car");
+    seat.add_keyboard(Default::default(), 400, 40)?;
+    seat.add_touch();
+
+    let (bus, bus_rx) = carbus::start();
+    event_loop.handle().insert_source(bus_rx, |ev, _, state| {
+        if let smithay::reexports::calloop::channel::Event::Msg(cmd) = ev {
+            match cmd {
+                carbus::Command::ShowHome => {
+                    log::debug!("home requested");
+                    state.show_home()
+                }
+                carbus::Command::Back => input::back(state),
+                carbus::Command::Activate(app, reply) => {
+                    let ok = state.activate_app(&app);
+                    let _ = reply.send(ok);
+                }
+            }
+        }
+    })
+    .map_err(|e| e.error)?;
+
+    let mut st = State {
+        start: std::time::Instant::now(),
+        display: dh.clone(),
+        socket_name,
+        space: Space::default(),
+        hidden: Vec::new(),
+        popups: PopupManager::default(),
+        compositor_state: CompositorState::new::<State>(&dh),
+        xdg_shell_state: XdgShellState::new::<State>(&dh),
+        xdg_decoration_state: XdgDecorationState::new::<State>(&dh),
+        layer_shell_state: WlrLayerShellState::new::<State>(&dh),
+        shm_state: ShmState::new::<State>(&dh, vec![]),
+        output_manager_state: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        seat_state,
+        seat,
+        output: None,
+        render: render::Renderer::new()?,
+        shell_command: opts.shell,
+        shell_started: false,
+        children: Vec::new(),
+        touch_slots: Vec::new(),
+        bus,
+        to_session: session_writer(ipc.try_clone()?),
+    };
+
+    let signal = event_loop.get_signal();
+    let mut decoder = Decoder::<ToCompositor>::default();
+    let mut ipc_read = ipc;
+    event_loop.handle().insert_source(
+        Generic::new(ipc_read.try_clone()?, Interest::READ, CMode::Level),
+        move |_, _, state| {
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                match ipc_read.read(&mut buf) {
+                    Ok(0) => {
+                        log::info!("session closed the connection");
+                        return Ok(PostAction::Remove).inspect(|_| quit(state, &signal));
+                    }
+                    Ok(n) => decoder.push(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(e) => {
+                        log::error!("reading from session: {e}");
+                        quit(state, &signal);
+                        return Ok(PostAction::Remove);
+                    }
+                }
+            }
+            loop {
+                match decoder.next() {
+                    Ok(Some(m)) => handle_command(state, m),
+                    Ok(None) => break,
+                    Err(e) => {
+                        log::error!("invalid message from session: {e}");
+                        quit(state, &signal);
+                        return Ok(PostAction::Remove);
+                    }
+                }
+            }
+            Ok(PostAction::Continue)
+        },
+    )
+    .map_err(|e| e.error)?;
+
+    // Picture clock. The period follows the configured frame rate.
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), move |_, _, state| {
+        state.produce_frame();
+        TimeoutAction::ToDuration(state.render.period())
+    })
+    .map_err(|e| e.error)?;
+
+    event_loop.run(None, &mut st, |state| {
+        state.space.refresh();
+        state.popups.cleanup();
+        let _ = state.display.flush_clients();
+        state.children.retain_mut(|c| !matches!(c.try_wait(), Ok(Some(_))));
+    })?;
+
+    for mut c in st.children.drain(..) {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    log::info!("{} pictures encoded", st.render.pictures);
+    Ok(())
+}
+
+fn quit(_state: &mut State, signal: &LoopSignal) {
+    signal.stop();
+}
+
+fn handle_command(state: &mut State, m: ToCompositor) {
+    match m {
+        ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder } => {
+            let g = render::Geometry { width, height, margin_w, margin_h, fps: fps.max(1) };
+            if let Err(e) = state.render.configure(g.clone(), &encoder) {
+                log::error!("configure: {e:#}");
+                return;
+            }
+            let (cw, ch) = g.content();
+            let mode = Mode { size: (cw as i32, ch as i32).into(), refresh: (fps * 1000) as i32 };
+            let output = match state.output.clone() {
+                Some(o) => o,
+                None => {
+                    // Physical size from the density reported by the car.
+                    let mm = |px: u32| (px as f64 * 25.4 / density.max(1) as f64) as i32;
+                    let o = Output::new(
+                        "car".into(),
+                        PhysicalProperties { size: (mm(cw), mm(ch)).into(), subpixel: Subpixel::Unknown, make: "linauto".into(), model: "car display".into() },
+                    );
+                    o.create_global::<State>(&state.display);
+                    state.space.map_output(&o, (0, 0));
+                    state.output = Some(o.clone());
+                    o
+                }
+            };
+            output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Integer(1)), Some((0, 0).into()));
+            output.set_preferred(mode);
+            smithay::desktop::layer_map_for_output(&output).arrange();
+            state.arrange_windows();
+            if !state.shell_started {
+                state.shell_started = true;
+                let cmd = state.shell_command.clone();
+                state.spawn(&cmd);
+            }
+        }
+        ToCompositor::Start => {
+            state.render.running = true;
+            state.render.keyframe = true;
+        }
+        ToCompositor::Stop => state.render.running = false,
+        ToCompositor::Credit(n) => {
+            state.render.credit += n;
+            // Use the credit right away if the frame period has passed.
+            if state.render.since_last_frame() >= state.render.period() {
+                state.produce_frame();
+            }
+        }
+        ToCompositor::Keyframe => state.render.keyframe = true,
+        ToCompositor::Touch { action, id, x, y } => input::touch(state, action, id, x, y),
+        ToCompositor::Key { code, down } => input::key(state, code, down),
+        ToCompositor::Relative { code, delta } => input::relative(state, code, delta),
+    }
+}

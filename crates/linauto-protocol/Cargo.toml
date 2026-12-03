@@ -1,0 +1,13 @@
+[package]
+name = "linauto-protocol"
+description = "Sans-I/O implementation of the projection protocol spoken between a phone and a car head unit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prost.workspace = true
+openssl.workspace = true
+thiserror.workspace = true
+log.workspace = true

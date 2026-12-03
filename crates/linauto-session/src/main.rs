@@ -1,0 +1,378 @@
+//! linauto-session: connects the phone to a car head unit.
+
+mod bus;
+mod config;
+mod transport;
+mod video;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use linauto_ipc::{ToCompositor, ToSession, TouchAction};
+use linauto_protocol::ids::{self, keycode, touch_action, video_focus};
+use linauto_protocol::phone::{Event, InputEvent, PhoneConfig, PhoneSession, SensorEvent, VideoModeInfo};
+use linauto_protocol::tls::{self, TlsConfig};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, watch};
+
+use config::{Config, VideoSourceKind};
+
+struct Options {
+    config: Option<PathBuf>,
+    /// End the session after this many seconds (development and tests).
+    duration: Option<f64>,
+}
+
+fn parse_args() -> Result<Options> {
+    let mut o = Options { config: None, duration: None };
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-c" | "--config" => o.config = Some(args.next().context("--config needs a path")?.into()),
+            "--duration" => o.duration = Some(args.next().context("--duration needs seconds")?.parse()?),
+            "-h" | "--help" => {
+                println!("usage: linauto-session [--config FILE] [--duration SECONDS]");
+                std::process::exit(0);
+            }
+            other => anyhow::bail!("unknown argument {other}"),
+        }
+    }
+    Ok(o)
+}
+
+fn main() -> ExitCode {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    match rt.block_on(async {
+        let opts = parse_args()?;
+        let cfg = Config::load(opts.config.as_deref())?;
+        run(cfg, opts).await
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            log::error!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn tls_config(cfg: &Config) -> Result<TlsConfig> {
+    let cert = std::fs::read(&cfg.identity.cert).with_context(|| format!("reading {}", cfg.identity.cert.display()))?;
+    let key = std::fs::read(&cfg.identity.key).with_context(|| format!("reading {}", cfg.identity.key.display()))?;
+    let mut t = TlsConfig::new(cert, key);
+    t.verify = match cfg.peer.verify {
+        config::PeerVerify::None => tls::PeerVerify::None,
+        config::PeerVerify::Record => tls::PeerVerify::Record,
+        config::PeerVerify::Ca => {
+            let p = cfg.peer.ca.as_ref().context("peer.verify = \"ca\" needs peer.ca")?;
+            t.peer_ca_pem = Some(std::fs::read(p).with_context(|| format!("reading {}", p.display()))?);
+            tls::PeerVerify::Ca
+        }
+    };
+    if let Some(c) = &cfg.peer.ciphers {
+        t.ciphers = c.clone();
+    }
+    Ok(t)
+}
+
+/// Picks the largest offered H.264 mode within the configured limits.
+fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video) -> Option<VideoModeInfo> {
+    modes
+        .iter()
+        .filter(|m| m.codec == ids::codec::VIDEO_H264_BP)
+        .filter(|m| m.width.max(m.height) <= cfg.max_width.max(cfg.max_height) && m.width.min(m.height) <= cfg.max_width.min(cfg.max_height))
+        .max_by_key(|m| (m.width * m.height, m.fps.min(cfg.max_fps)))
+        .cloned()
+}
+
+struct VideoState {
+    channel: u8,
+    mode: VideoModeInfo,
+    source: video::VideoSource,
+    started: bool,
+    pictures: u64,
+    last_report: Instant,
+    reported: u64,
+}
+
+async fn run(cfg: Config, opts: Options) -> Result<()> {
+    let (state_tx, state_rx) = watch::channel(bus::State::default());
+    let (req_tx, mut req_rx) = mpsc::unbounded_channel();
+    let _bus = match bus::serve(state_rx, req_tx).await {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log::warn!("session bus not available: {e}");
+            None
+        }
+    };
+    let mut lock = bus::lock_state().await;
+    match lock.as_mut() {
+        Some(l) if cfg.policy.require_unlock && *l.borrow() => {
+            log::info!("waiting until the phone is unlocked");
+            l.wait_for(|locked| !*locked).await?;
+        }
+        None if cfg.policy.require_unlock => log::warn!("lock state unknown; continuing"),
+        _ => {}
+    }
+
+    let mut pc = PhoneConfig::new(tls_config(&cfg)?);
+    pc.device_name = cfg.device_name.clone();
+    pc.label = cfg.device_name.clone();
+    let mut phone = PhoneSession::new(pc)?;
+    let (mut rd, mut wr) = transport::open(&cfg.transport).await?;
+
+    let mut video: Option<VideoState> = None;
+    let mut touch_size: Option<(u32, u32)> = None;
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut last_rx = Instant::now();
+    let started = Instant::now();
+    let mut closing_since: Option<Instant> = None;
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let watch_lock = !cfg.policy.project_while_locked && lock.is_some();
+    let mut locked = lock.as_ref().map(|l| *l.borrow()).unwrap_or(false);
+
+    loop {
+        let mut events = Vec::new();
+        tokio::select! {
+            r = rd.read(&mut buf) => {
+                let n = r.context("reading from car")?;
+                if n == 0 {
+                    anyhow::ensure!(closing_since.is_some(), "car closed the connection");
+                    log::info!("connection closed");
+                    return Ok(());
+                }
+                last_rx = Instant::now();
+                events = phone.feed(&buf[..n])?;
+            }
+            m = async { video.as_mut().unwrap().source.output.recv().await }, if video.is_some() => {
+                let v = video.as_mut().unwrap();
+                match m {
+                    Some(ToSession::CodecConfig(c)) => phone.media_codec_config(v.channel, &c)?,
+                    Some(ToSession::Picture { timestamp_us, data, .. }) => {
+                        if phone.media_can_send(v.channel) {
+                            phone.media_send(v.channel, timestamp_us, &data)?;
+                            v.pictures += 1;
+                        } else {
+                            log::warn!("picture without credit dropped");
+                            v.source.send(ToCompositor::Keyframe);
+                        }
+                    }
+                    None => anyhow::bail!("video source ended"),
+                }
+            }
+            Some(req) = req_rx.recv() => match req {
+                bus::Request::Disconnect => {
+                    phone.bye_bye(ids::byebye::USER_SELECTION)?;
+                    closing_since.get_or_insert_with(Instant::now);
+                }
+            },
+            _ = async { lock.as_mut().unwrap().changed().await }, if watch_lock => {
+                locked = *lock.as_mut().unwrap().borrow_and_update();
+                if let Some(v) = video.as_mut().filter(|v| v.started) {
+                    v.source.send(if locked { ToCompositor::Stop } else { ToCompositor::Start });
+                }
+            }
+            _ = sigterm.recv() => { phone.bye_bye(ids::byebye::USER_SELECTION)?; closing_since.get_or_insert_with(Instant::now); }
+            _ = sigint.recv() => { phone.bye_bye(ids::byebye::USER_SELECTION)?; closing_since.get_or_insert_with(Instant::now); }
+            _ = tick.tick() => {
+                if last_rx.elapsed() > Duration::from_secs(10) {
+                    anyhow::bail!("no data from the car for 10 s");
+                }
+                if let Some(d) = opts.duration {
+                    if closing_since.is_none() && started.elapsed().as_secs_f64() > d {
+                        log::info!("duration reached, ending session");
+                        phone.bye_bye(ids::byebye::USER_SELECTION)?;
+                        closing_since = Some(Instant::now());
+                    }
+                }
+                if closing_since.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
+                    anyhow::bail!("car did not confirm the end of the session");
+                }
+                if let Some(v) = video.as_mut() {
+                    let el = v.last_report.elapsed();
+                    if el >= Duration::from_secs(5) {
+                        let n = v.pictures - v.reported;
+                        log::info!("video: {} pictures sent, {:.1}/s", v.pictures, n as f64 / el.as_secs_f64());
+                        v.reported = v.pictures;
+                        v.last_report = Instant::now();
+                    }
+                }
+            }
+        }
+
+        for ev in events {
+            match ev {
+                Event::Secure(info) => log::info!(
+                    "TLS {} {}; car certificate {} ({})",
+                    info.version,
+                    info.cipher,
+                    info.peer_subject.as_deref().unwrap_or("none"),
+                    info.peer_fingerprint.as_deref().map(tls::fingerprint_hex).unwrap_or_default()
+                ),
+                Event::Discovered { car, services, .. } => {
+                    log::info!("car: {} {} ({} {} {})", car.make, car.model, car.unit_make, car.unit_model, car.unit_version);
+                    if let Some(v) = &services.video {
+                        for m in &v.modes {
+                            log::info!("  video channel {}: mode {} {}x{}@{} margins {}x{} dpi {} codec {}", v.channel, m.index, m.width, m.height, m.fps, m.width_margin, m.height_margin, m.density, m.codec);
+                        }
+                    }
+                    for a in &services.audio {
+                        log::info!("  audio channel {}: stream {} {} Hz {} bit {} ch", a.channel, a.stream, a.format.rate, a.format.bits, a.format.channels);
+                    }
+                    if let Some(m) = &services.microphone {
+                        log::info!("  microphone channel {}: {} Hz {} ch", m.channel, m.format.rate, m.format.channels);
+                    }
+                    if let Some(i) = &services.input {
+                        log::info!("  input channel {}: touch screen {:?}, {} keys", i.channel, i.touchscreen, i.keycodes.len());
+                    }
+                    if let Some(s) = &services.sensors {
+                        log::info!("  sensor channel {}: {:?}", s.channel, s.types);
+                    }
+                    for (c, n) in &services.other {
+                        log::info!("  channel {c}: {n} (not used)");
+                    }
+                    let name = if car.make.is_empty() { car.unit_make.clone() } else { format!("{} {}", car.make, car.model) };
+                    state_tx.send_modify(|s| {
+                        s.connected = true;
+                        s.car_name = name.trim().to_string();
+                    });
+
+                    if let Some(vs) = &services.video {
+                        let mode = choose_mode(&vs.modes, &cfg.video).context("no usable video mode")?;
+                        log::info!("using video mode {}x{}@{}", mode.width, mode.height, mode.fps.min(cfg.video.max_fps));
+                        let source = match cfg.video.source {
+                            VideoSourceKind::Compositor => video::spawn_compositor(&cfg.video.compositor)?,
+                            VideoSourceKind::TestPattern => video::test_pattern(),
+                        };
+                        source.send(ToCompositor::Configure {
+                            width: mode.width,
+                            height: mode.height,
+                            margin_w: mode.width_margin,
+                            margin_h: mode.height_margin,
+                            fps: mode.fps.min(cfg.video.max_fps),
+                            density: mode.density,
+                            encoder: cfg.video.encoder.clone(),
+                        });
+                        touch_size = services.input.as_ref().and_then(|i| i.touchscreen).or(Some((mode.width, mode.height)));
+                        phone.open_channel(vs.channel)?;
+                        video = Some(VideoState { channel: vs.channel, mode, source, started: false, pictures: 0, last_report: Instant::now(), reported: 0 });
+                    }
+                    if let Some(i) = &services.input {
+                        phone.open_channel(i.channel)?;
+                    }
+                    if let Some(s) = &services.sensors {
+                        phone.open_channel(s.channel)?;
+                    }
+                }
+                Event::ChannelOpened { channel, status } => log::debug!("channel {channel} opened, status {status}"),
+                Event::MediaReady { channel, max_unacked, .. } => {
+                    if let Some(v) = video.as_mut().filter(|v| v.channel == channel) {
+                        phone.media_start(channel, v.mode.index)?;
+                        v.started = true;
+                        if !locked || cfg.policy.project_while_locked {
+                            v.source.send(ToCompositor::Start);
+                        }
+                        v.source.send(ToCompositor::Credit(max_unacked));
+                        log::info!("video stream started (max {max_unacked} unacknowledged)");
+                    }
+                }
+                Event::MediaAcked { channel } => {
+                    if let Some(v) = video.as_ref().filter(|v| v.channel == channel) {
+                        v.source.send(ToCompositor::Credit(1));
+                    }
+                }
+                Event::VideoFocus { mode, unsolicited, .. } => {
+                    log::info!("video focus {mode} (unsolicited {unsolicited})");
+                    if let Some(v) = video.as_ref().filter(|v| v.started) {
+                        if mode == video_focus::NATIVE || mode == video_focus::NATIVE_TRANSIENT {
+                            v.source.send(ToCompositor::Stop);
+                        } else {
+                            v.source.send(ToCompositor::Start);
+                            v.source.send(ToCompositor::Keyframe);
+                        }
+                    }
+                }
+                Event::KeysBound { status } => log::info!("key binding status {status}"),
+                Event::Input(i) => {
+                    if let Some(v) = video.as_ref() {
+                        forward_input(i, touch_size, &v.source);
+                    }
+                }
+                Event::Sensor(s) => match s {
+                    SensorEvent::NightMode(n) => {
+                        log::info!("night mode {n}");
+                        state_tx.send_modify(|st| st.night_mode = n);
+                    }
+                    SensorEvent::DrivingStatus(d) => {
+                        log::info!("driving status {d}");
+                        state_tx.send_modify(|st| st.driving_status = d);
+                    }
+                    other => log::debug!("sensor {other:?}"),
+                },
+                Event::AudioFocus { state, unsolicited } => {
+                    log::info!("audio focus {state} (unsolicited {unsolicited})");
+                    state_tx.send_modify(|st| st.audio_focus = state);
+                }
+                Event::NavFocus(f) => log::info!("navigation focus {f}"),
+                Event::MicResponse { status } => log::info!("microphone response {status}"),
+                Event::MicData { .. } => {}
+                Event::CarClosed { reason } => {
+                    log::info!("car ended the session (reason {reason})");
+                    flush(&mut phone, &mut wr).await?;
+                    return Ok(());
+                }
+                Event::Closed => {
+                    log::info!("session closed");
+                    return Ok(());
+                }
+            }
+        }
+        flush(&mut phone, &mut wr).await?;
+    }
+}
+
+async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer) -> Result<()> {
+    let out = phone.take_output();
+    if !out.is_empty() {
+        wr.write_all(&out).await.context("writing to car")?;
+        wr.flush().await?;
+    }
+    Ok(())
+}
+
+fn forward_input(ev: InputEvent, touch: Option<(u32, u32)>, src: &video::VideoSource) {
+    match ev {
+        InputEvent::Touch { action, index, pointers } => {
+            let Some((tw, th)) = touch.filter(|t| t.0 > 0 && t.1 > 0) else { return };
+            let norm = |p: &linauto_protocol::phone::Pointer| (p.x as f32 / tw as f32, p.y as f32 / th as f32);
+            match action {
+                touch_action::DOWN | touch_action::POINTER_DOWN | touch_action::UP | touch_action::POINTER_UP => {
+                    let Some(p) = pointers.get(index as usize).or(pointers.first()) else { return };
+                    let (x, y) = norm(p);
+                    let a = if action == touch_action::DOWN || action == touch_action::POINTER_DOWN { TouchAction::Down } else { TouchAction::Up };
+                    src.send(ToCompositor::Touch { action: a, id: p.id, x, y });
+                }
+                touch_action::MOVED => {
+                    for p in &pointers {
+                        let (x, y) = norm(p);
+                        src.send(ToCompositor::Touch { action: TouchAction::Motion, id: p.id, x, y });
+                    }
+                }
+                _ => src.send(ToCompositor::Touch { action: TouchAction::Cancel, id: 0, x: 0.0, y: 0.0 }),
+            }
+        }
+        InputEvent::Key { code, down, .. } => {
+            log::debug!("key {code} down {down}");
+            src.send(ToCompositor::Key { code, down });
+        }
+        InputEvent::Relative { code, delta } => {
+            if code == keycode::ROTARY_CONTROLLER {
+                src.send(ToCompositor::Relative { code, delta });
+            }
+        }
+    }
+}

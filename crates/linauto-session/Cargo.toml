@@ -1,0 +1,25 @@
+[package]
+name = "linauto-session"
+description = "Phone side session with a car head unit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Integration with the moblix system services.
+moblix = []
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+toml.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+libc = "0.2"
+futures-util = { version = "0.3", default-features = false }
+linauto-protocol.workspace = true
+linauto-ipc.workspace = true
+linauto-encode.workspace = true

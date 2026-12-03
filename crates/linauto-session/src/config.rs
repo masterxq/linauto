@@ -1,0 +1,254 @@
+//! Configuration file (TOML).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub identity: Identity,
+    pub peer: Peer,
+    pub transport: Transport,
+    pub video: Video,
+    pub audio: Audio,
+    pub policy: Policy,
+    pub device_name: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            identity: Identity::default(),
+            peer: Peer::default(),
+            transport: Transport::default(),
+            video: Video::default(),
+            audio: Audio::default(),
+            policy: Policy::default(),
+            device_name: "Linux phone".into(),
+        }
+    }
+}
+
+/// Certificate and key that identify the phone (PEM).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Identity {
+    pub cert: PathBuf,
+    pub key: PathBuf,
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        let base = data_dir().join("identity");
+        Self { cert: base.join("phone.crt"), key: base.join("phone.key") }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PeerVerify {
+    /// Do not ask the car for a certificate.
+    None,
+    /// Ask for a certificate and log its fingerprint.
+    #[default]
+    Record,
+    /// Require a certificate issued by `ca`.
+    Ca,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Peer {
+    pub verify: PeerVerify,
+    pub ca: Option<PathBuf>,
+    /// OpenSSL cipher list; AES-GCM suites only.
+    pub ciphers: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Transport {
+    /// Development transport: connect to a head unit listening on TCP.
+    Tcp { address: String },
+    /// USB accessory mode: FunctionFS bulk endpoints (IN = to the car).
+    Usb { ep_in: PathBuf, ep_out: PathBuf },
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Transport::Tcp { address: "127.0.0.1:5000".into() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum VideoSourceKind {
+    /// The car compositor renders the user interface.
+    #[default]
+    Compositor,
+    /// Built-in moving test picture.
+    TestPattern,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Video {
+    pub source: VideoSourceKind,
+    pub max_width: u32,
+    pub max_height: u32,
+    pub max_fps: u32,
+    /// Encoder selection, see `linauto_encode::create`.
+    pub encoder: String,
+    pub compositor: Vec<String>,
+}
+
+impl Default for Video {
+    fn default() -> Self {
+        Self {
+            source: VideoSourceKind::Compositor,
+            max_width: 1920,
+            max_height: 1080,
+            max_fps: 60,
+            encoder: "auto".into(),
+            compositor: vec!["linauto-compositor".into()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Audio {
+    pub enabled: bool,
+    pub microphone: bool,
+    /// Pause MPRIS players when the car takes the audio focus.
+    pub pause_players: bool,
+}
+
+impl Default for Audio {
+    fn default() -> Self {
+        Self { enabled: true, microphone: true, pause_players: true }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Policy {
+    /// Connect only after the phone was unlocked once since the connection
+    /// appeared.
+    pub require_unlock: bool,
+    /// Keep projecting while the phone is locked.
+    pub project_while_locked: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self { require_unlock: true, project_while_locked: true }
+    }
+}
+
+/// Replaces a leading `~/` with the home directory.
+pub fn expand_home(p: &Path) -> PathBuf {
+    match (p.strip_prefix("~"), std::env::var_os("HOME")) {
+        (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => p.to_path_buf(),
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("linauto")
+}
+
+pub fn default_config_path() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("linauto/session.toml")
+}
+
+impl Config {
+    /// Reads the system file, then the user file; later files override.
+    pub fn load(explicit: Option<&Path>) -> Result<Self> {
+        let paths: Vec<PathBuf> = match explicit {
+            Some(p) => vec![p.to_path_buf()],
+            None => vec![PathBuf::from("/etc/linauto/session.toml"), default_config_path()],
+        };
+        let mut merged = toml::Table::new();
+        for p in paths {
+            if !p.exists() {
+                if explicit.is_some() {
+                    anyhow::bail!("configuration {} not found", p.display());
+                }
+                continue;
+            }
+            let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+            let table: toml::Table = text.parse().with_context(|| format!("parsing {}", p.display()))?;
+            merge(&mut merged, table);
+        }
+        let mut c = Config::deserialize(toml::Value::Table(merged)).context("invalid configuration")?;
+        for p in [&mut c.identity.cert, &mut c.identity.key] {
+            *p = expand_home(p);
+        }
+        if let Some(ca) = c.peer.ca.as_mut() {
+            *ca = expand_home(ca);
+        }
+        Ok(c)
+    }
+}
+
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (k, v) in over {
+        match (base.get_mut(&k), v) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
+            (_, v) => {
+                base.insert(k, v);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_example() {
+        let c: Config = toml::from_str(
+            r#"
+            device_name = "Test"
+            [transport]
+            kind = "usb"
+            ep_in = "/dev/ffs/ep1"
+            ep_out = "/dev/ffs/ep2"
+            [peer]
+            verify = "ca"
+            ca = "/tmp/ca.pem"
+            [video]
+            source = "test-pattern"
+            max_height = 720
+            [policy]
+            require_unlock = false
+            "#,
+        )
+        .unwrap();
+        assert!(matches!(c.transport, Transport::Usb { .. }));
+        assert_eq!(c.peer.verify, PeerVerify::Ca);
+        assert_eq!(c.video.source, VideoSourceKind::TestPattern);
+        assert_eq!(c.video.max_height, 720);
+        assert!(!c.policy.require_unlock && c.policy.project_while_locked);
+    }
+
+    #[test]
+    fn merge_tables() {
+        let mut a: toml::Table = "[video]\nmax_fps = 30\nencoder = \"auto\"".parse().unwrap();
+        merge(&mut a, "[video]\nmax_fps = 60".parse().unwrap());
+        assert_eq!(a["video"]["max_fps"].as_integer(), Some(60));
+        assert_eq!(a["video"]["encoder"].as_str(), Some("auto"));
+    }
+}

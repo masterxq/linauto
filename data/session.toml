@@ -1,0 +1,50 @@
+# linauto-session configuration. System defaults: /etc/linauto/session.toml,
+# user settings: ~/.config/linauto/session.toml (keys override the system file).
+
+# Name shown by the car.
+device_name = "Linux phone"
+
+[identity]
+# Certificate (PEM, may include intermediate certificates) and private key
+# that identify the phone. Create them with linauto-ident.
+cert = "~/.local/share/linauto/identity/phone.crt"
+key = "~/.local/share/linauto/identity/phone.key"
+
+[peer]
+# none: do not ask the car for a certificate
+# record: ask for it and log its SHA-256 fingerprint
+# ca: require a certificate issued by the CA in `ca`
+verify = "record"
+# ca = "/etc/linauto/car-ca.pem"
+# ciphers = "ECDHE-RSA-AES128-GCM-SHA256"
+
+[transport]
+# usb: FunctionFS endpoints of the accessory gadget (IN = towards the car)
+# tcp: development only, connect to a head unit listening on TCP
+kind = "tcp"
+address = "127.0.0.1:5000"
+# kind = "usb"
+# ep_in = "/dev/ffs-linauto/ep1"
+# ep_out = "/dev/ffs-linauto/ep2"
+
+[video]
+# compositor: car user interface; test-pattern: built-in moving picture
+source = "compositor"
+max_width = 1920
+max_height = 1080
+max_fps = 60
+# auto | software
+encoder = "auto"
+compositor = ["linauto-compositor"]
+
+[audio]
+enabled = true
+microphone = true
+# Pause MPRIS players while the car holds the audio focus.
+pause_players = true
+
+[policy]
+# Connect only after the phone was unlocked once since the car appeared.
+require_unlock = true
+# Keep projecting while the phone is locked.
+project_while_locked = true

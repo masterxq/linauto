@@ -23,3 +23,4 @@ futures-util = { version = "0.3", default-features = false }
 linauto-protocol.workspace = true
 linauto-ipc.workspace = true
 linauto-encode.workspace = true
+pipewire.workspace = true

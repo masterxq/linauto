@@ -1,7 +1,10 @@
 //! linauto-session: connects the phone to a car head unit.
 
+mod audio;
 mod bus;
 mod config;
+mod mpris;
+mod router;
 mod transport;
 mod video;
 
@@ -100,7 +103,7 @@ struct VideoState {
 async fn run(cfg: Config, opts: Options) -> Result<()> {
     let (state_tx, state_rx) = watch::channel(bus::State::default());
     let (req_tx, mut req_rx) = mpsc::unbounded_channel();
-    let _bus = match bus::serve(state_rx, req_tx).await {
+    let bus_conn = match bus::serve(state_rx, req_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::warn!("session bus not available: {e}");
@@ -134,6 +137,9 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let watch_lock = !cfg.policy.project_while_locked && lock.is_some();
     let mut locked = lock.as_ref().map(|l| *l.borrow()).unwrap_or(false);
+    let (audio_tx, mut audio_rx) = mpsc::unbounded_channel();
+    let mut audio: Option<audio::Audio> = None;
+    let mut router: Option<router::Router> = None;
 
     loop {
         let mut events = Vec::new();
@@ -164,6 +170,15 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                     None => anyhow::bail!("video source ended"),
                 }
             }
+            Some(ev) = audio_rx.recv() => {
+                if let Some(r) = router.as_mut() {
+                    match ev {
+                        audio::AudioEvent::Pcm { channel, data } => r.on_pcm(&mut phone, channel, data)?,
+                        audio::AudioEvent::SinkIdle { channel } => r.on_sink_idle(&mut phone, channel)?,
+                        audio::AudioEvent::MicWanted(w) => r.on_mic_wanted(&mut phone, w)?,
+                    }
+                }
+            }
             Some(req) = req_rx.recv() => match req {
                 bus::Request::Disconnect => {
                     phone.bye_bye(ids::byebye::USER_SELECTION)?;
@@ -191,6 +206,9 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 }
                 if closing_since.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
                     anyhow::bail!("car did not confirm the end of the session");
+                }
+                if let Some(r) = router.as_mut() {
+                    r.tick(&mut phone)?;
                 }
                 if let Some(v) = video.as_mut() {
                     let el = v.last_report.elapsed();
@@ -267,9 +285,39 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                     if let Some(s) = &services.sensors {
                         phone.open_channel(s.channel)?;
                     }
+                    if cfg.audio.enabled {
+                        let r = router::Router::new(&services, bus_conn.clone(), cfg.audio.pause_players, cfg.audio.microphone);
+                        let sinks: Vec<audio::SinkSpec> = services
+                            .audio
+                            .iter()
+                            .map(|a| audio::SinkSpec { channel: a.channel, stream: a.stream, format: a.format })
+                            .collect();
+                        let mic = r.mic_channel().and(services.microphone.as_ref().map(|m| m.format));
+                        match audio::Audio::start(sinks, mic, audio_tx.clone()) {
+                            Ok(a) => {
+                                for a in &services.audio {
+                                    phone.open_channel(a.channel)?;
+                                }
+                                if let Some(m) = r.mic_channel() {
+                                    phone.open_channel(m)?;
+                                }
+                                audio = Some(a);
+                                router = Some(r);
+                            }
+                            Err(e) => log::warn!("audio not available: {e:#}"),
+                        }
+                    }
                 }
-                Event::ChannelOpened { channel, status } => log::debug!("channel {channel} opened, status {status}"),
+                Event::ChannelOpened { channel, status } => {
+                    log::debug!("channel {channel} opened, status {status}");
+                    if let Some(r) = router.as_mut().filter(|r| r.mic_channel() == Some(channel) && status == 0) {
+                        r.on_mic_channel_open(&mut phone)?;
+                    }
+                }
                 Event::MediaReady { channel, max_unacked, .. } => {
+                    if let Some(r) = router.as_mut().filter(|r| r.is_audio(channel)) {
+                        r.on_ready(channel);
+                    }
                     if let Some(v) = video.as_mut().filter(|v| v.channel == channel) {
                         phone.media_start(channel, v.mode.index)?;
                         v.started = true;
@@ -281,6 +329,9 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                     }
                 }
                 Event::MediaAcked { channel } => {
+                    if let Some(r) = router.as_mut().filter(|r| r.is_audio(channel)) {
+                        r.pump(&mut phone)?;
+                    }
                     if let Some(v) = video.as_ref().filter(|v| v.channel == channel) {
                         v.source.send(ToCompositor::Credit(1));
                     }
@@ -297,6 +348,12 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                     }
                 }
                 Event::KeysBound { status } => log::info!("key binding status {status}"),
+                Event::Input(InputEvent::Key { code, down: true, .. }) if media_action(code).is_some() => {
+                    if let (Some(bus), Some(action)) = (bus_conn.clone(), media_action(code)) {
+                        tokio::spawn(async move { mpris::media_key(&bus, action).await });
+                    }
+                }
+                Event::Input(InputEvent::Key { code, down: false, .. }) if media_action(code).is_some() => {}
                 Event::Input(i) => {
                     if let Some(v) = video.as_ref() {
                         forward_input(i, touch_size, &v.source);
@@ -316,10 +373,17 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 Event::AudioFocus { state, unsolicited } => {
                     log::info!("audio focus {state} (unsolicited {unsolicited})");
                     state_tx.send_modify(|st| st.audio_focus = state);
+                    if let Some(r) = router.as_mut() {
+                        r.on_focus(&mut phone, state, unsolicited)?;
+                    }
                 }
                 Event::NavFocus(f) => log::info!("navigation focus {f}"),
                 Event::MicResponse { status } => log::info!("microphone response {status}"),
-                Event::MicData { .. } => {}
+                Event::MicData { data, .. } => {
+                    if let Some(a) = audio.as_ref() {
+                        a.mic_data(data);
+                    }
+                }
                 Event::CarClosed { reason } => {
                     log::info!("car ended the session (reason {reason})");
                     flush(&mut phone, &mut wr).await?;
@@ -333,6 +397,17 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
         }
         flush(&mut phone, &mut wr).await?;
     }
+}
+
+fn media_action(code: u32) -> Option<mpris::Action> {
+    Some(match code {
+        keycode::MEDIA_PLAY_PAUSE => mpris::Action::PlayPause,
+        keycode::MEDIA_PLAY => mpris::Action::Play,
+        keycode::MEDIA_PAUSE | keycode::MEDIA_STOP => mpris::Action::Pause,
+        keycode::MEDIA_NEXT => mpris::Action::Next,
+        keycode::MEDIA_PREVIOUS => mpris::Action::Previous,
+        _ => return None,
+    })
 }
 
 async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer) -> Result<()> {

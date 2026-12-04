@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QHash>
 
 class Settings;
 
@@ -22,6 +23,9 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
+    /// Reads names again (language change).
+    void retranslate();
+
     /// Adds an application seen in this session.
     void note(const QString &appId);
 
@@ -32,7 +36,15 @@ public:
 private:
     void rebuild();
 
+    struct Entry {
+        QString name;
+        QString icon;
+    };
+    const Entry &entry(const QString &appId);
+
     Settings *m_settings;
     QStringList m_apps;
+    /// Names and icons from the desktop files, read once per application.
+    QHash<QString, Entry> m_entries;
     QStringList m_seen;
 };

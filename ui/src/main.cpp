@@ -26,6 +26,7 @@
 #include <QQuickImageProvider>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
 
@@ -93,6 +94,16 @@ static void applyLanguage(const QString &language)
 
 int main(int argc, char **argv)
 {
+    // 8 bits per colour without alpha: the buffers are XRGB8888, which the
+    // car compositor passes to the encoder without composition (EGL may
+    // otherwise pick RGB565).
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setRedBufferSize(8);
+    format.setGreenBufferSize(8);
+    format.setBlueBufferSize(8);
+    format.setAlphaBufferSize(0);
+    QSurfaceFormat::setDefaultFormat(format);
+
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("linauto-ui"));
     app.setDesktopFileName(QStringLiteral("org.linauto.ui"));
@@ -177,7 +188,7 @@ int main(int argc, char **argv)
         QCoreApplication::postEvent(&app, new QEvent(QEvent::LanguageChange));
         engine.retranslate();
         host.retranslate();
-        appList.dataChanged(appList.index(0), appList.index(appList.rowCount() - 1));
+        appList.retranslate();
     });
 
     if (parser.isSet(sectionOpt))

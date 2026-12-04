@@ -44,6 +44,23 @@ QString AppList::appIcon(const QString &appId)
     return path.isEmpty() ? QStringLiteral("application-x-executable") : KDesktopFile(path).readIcon();
 }
 
+const AppList::Entry &AppList::entry(const QString &appId)
+{
+    auto it = m_entries.find(appId);
+    if (it == m_entries.end())
+        it = m_entries.insert(appId, {appName(appId), appIcon(appId)});
+    return *it;
+}
+
+void AppList::retranslate()
+{
+    beginResetModel();
+    m_entries.clear();
+    for (const QString &a : std::as_const(m_apps))
+        entry(a);
+    endResetModel();
+}
+
 void AppList::note(const QString &appId)
 {
     if (appId.isEmpty() || m_seen.contains(appId))
@@ -71,10 +88,14 @@ void AppList::rebuild()
     others.erase(std::remove_if(others.begin(), others.end(),
                                 [&](const QString &a) { return !rules.contains(a) && desktopPath(a).isEmpty(); }),
                  others.end());
-    std::sort(others.begin(), others.end(), [](const QString &a, const QString &b) {
-        return appName(a).localeAwareCompare(appName(b)) < 0;
+    for (const QString &a : std::as_const(others))
+        entry(a);
+    std::sort(others.begin(), others.end(), [this](const QString &a, const QString &b) {
+        return m_entries[a].name.localeAwareCompare(m_entries[b].name) < 0;
     });
     const QStringList apps = QStringList{Settings::PhoneApp, Settings::SmsApp} + others;
+    entry(Settings::PhoneApp);
+    entry(Settings::SmsApp);
     if (apps == m_apps) {
         if (!m_apps.isEmpty())
             Q_EMIT dataChanged(index(0), index(m_apps.size() - 1));
@@ -99,9 +120,9 @@ QVariant AppList::data(const QModelIndex &index, int role) const
     case AppIdRole:
         return app;
     case NameRole:
-        return appName(app);
+        return m_entries.value(app).name;
     case IconRole:
-        return appIcon(app);
+        return m_entries.value(app).icon;
     case KindRole:
         return app == Settings::PhoneApp ? QStringLiteral("phone") : app == Settings::SmsApp ? QStringLiteral("sms") : QStringLiteral("app");
     case OwnShowRole:

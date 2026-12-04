@@ -3,17 +3,16 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use linauto_encode::{EncoderSettings, Nv12Frame, VideoEncoder};
+use linauto_encode::{EncoderSettings, Pipeline};
 use linauto_ipc::ToSession;
-use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::{Bind, Offscreen};
+use smithay::backend::renderer::Bind;
 use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
 use smithay::reexports::pixman;
-use smithay::utils::{Size, Transform};
+use smithay::utils::Transform;
 
 /// Picture geometry requested by the session.
 #[derive(Debug, Clone)]
@@ -42,12 +41,11 @@ impl Geometry {
 
 pub struct Target {
     pub geometry: Geometry,
+    /// Content area of the canvas of `pipeline`; dropped before it.
     image: pixman::Image<'static, 'static>,
     damage: OutputDamageTracker,
     age: usize,
-    encoder: Box<dyn VideoEncoder>,
-    y: Vec<u8>,
-    uv: Vec<u8>,
+    pipeline: Pipeline,
 }
 
 pub struct Renderer {
@@ -85,16 +83,32 @@ impl Renderer {
         })
     }
 
-    pub fn configure(&mut self, g: Geometry, encoder: &str) -> Result<()> {
+    pub fn configure(&mut self, g: Geometry, encoder: &str, converter: &str) -> Result<()> {
         anyhow::ensure!(g.width % 2 == 0 && g.height % 2 == 0 && g.width > g.margin_w && g.height > g.margin_h, "invalid geometry {g:?}");
         let (cw, ch) = g.content();
-        let image = self.pixman.create_buffer(Fourcc::Xrgb8888, Size::from((cw as i32, ch as i32)))?;
+        let (ox, oy) = g.offset();
+        // Release the devices of the previous picture size first.
+        self.target = None;
         let settings = EncoderSettings { width: g.width, height: g.height, fps: g.fps, bitrate: g.width * g.height * g.fps / 8 };
-        let encoder = linauto_encode::create(encoder, &settings)?;
-        log::info!("output {}x{} (content {cw}x{ch}) at {} fps, encoder {}", g.width, g.height, g.fps, encoder.name());
-        let n = (g.width * g.height) as usize;
+        let mut pipeline = Pipeline::new(encoder, converter, &settings)?;
+        let canvas = pipeline.canvas();
+        anyhow::ensure!(canvas.width >= g.width && canvas.height >= g.height, "canvas smaller than the picture");
+        // SAFETY: the content area lies inside the canvas, which lives as
+        // long as the pipeline; the image is dropped before the pipeline.
+        let image = unsafe {
+            pixman::Image::from_raw_mut(
+                pixman::FormatCode::X8R8G8B8,
+                cw as usize,
+                ch as usize,
+                canvas.data.add(oy as usize * canvas.stride + ox as usize * 4) as *mut u32,
+                canvas.stride,
+                false,
+            )
+        }
+        .map_err(|_| anyhow::anyhow!("creating the canvas image"))?;
+        log::info!("output {}x{} (content {cw}x{ch}) at {} fps: {}", g.width, g.height, g.fps, pipeline.description());
         let damage = OutputDamageTracker::new((cw as i32, ch as i32), g.scale, Transform::Normal);
-        self.target = Some(Target { geometry: g, image, damage, age: 0, encoder, y: vec![16; n], uv: vec![128; n / 2] });
+        self.target = Some(Target { geometry: g, image, damage, age: 0, pipeline });
         self.keyframe = true;
         Ok(())
     }
@@ -118,7 +132,8 @@ impl Renderer {
             return Ok(Vec::new());
         }
         self.last_frame = Some(Instant::now());
-        let damaged = {
+        t.pipeline.begin_cpu_access()?;
+        let rendered = (|| {
             let mut fb = self.pixman.bind(&mut t.image)?;
             let res = smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<PixmanRenderer>, _, _>(
                 output,
@@ -132,8 +147,11 @@ impl Renderer {
                 [0.0, 0.0, 0.0, 1.0],
             )
             .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
-            res.damage.is_some_and(|d| !d.is_empty())
-        };
+            anyhow::Ok(res.damage.is_some_and(|d| !d.is_empty()))
+        })();
+        let ended = t.pipeline.end_cpu_access();
+        let damaged = rendered?;
+        ended?;
         t.age = 1;
         log::trace!("rendered, damage {damaged}");
         if damaged {
@@ -144,26 +162,8 @@ impl Renderer {
         if !due {
             return Ok(Vec::new());
         }
-        let g = &t.geometry;
-        let (cw, ch) = g.content();
-        let (ox, oy) = (g.offset().0 as usize, g.offset().1 as usize);
-        let w = g.width as usize;
-        // SAFETY: the image owns stride * height bytes and is not written
-        // while this slice exists.
-        let src = unsafe { std::slice::from_raw_parts(t.image.data() as *const u8, t.image.stride() * t.image.height()) };
-        linauto_encode::xrgb_to_nv12(
-            src,
-            t.image.stride(),
-            cw,
-            ch,
-            &mut t.y[oy * w + ox..],
-            w,
-            &mut t.uv[(oy / 2) * w + ox..],
-            w,
-        );
-        let f = Nv12Frame { width: g.width, height: g.height, y: &t.y, y_stride: w, uv: &t.uv, uv_stride: w };
         let mut out = Vec::new();
-        if let Some(u) = t.encoder.encode(&f, self.keyframe)? {
+        if let Some(u) = t.pipeline.encode(self.keyframe)? {
             if let Some(c) = u.config {
                 out.push(ToSession::CodecConfig(c));
             }

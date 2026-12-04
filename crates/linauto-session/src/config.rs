@@ -108,6 +108,8 @@ pub struct Video {
     pub max_fps: u32,
     /// Encoder selection, see `linauto_encode::create`.
     pub encoder: String,
+    /// RGB -> NV12 converter, see `linauto_encode::Pipeline::new`.
+    pub converter: String,
     pub compositor: Vec<String>,
 }
 
@@ -119,6 +121,7 @@ impl Default for Video {
             max_height: 1080,
             max_fps: 60,
             encoder: "auto".into(),
+            converter: "auto".into(),
             compositor: vec!["linauto-compositor".into()],
         }
     }

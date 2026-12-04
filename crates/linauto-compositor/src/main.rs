@@ -256,10 +256,10 @@ fn scale_for_density(density: u32) -> f64 {
 
 fn handle_command(state: &mut State, m: ToCompositor) {
     match m {
-        ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder } => {
+        ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder, converter } => {
             let scale = state.scale_option.unwrap_or_else(|| scale_for_density(density));
             let g = render::Geometry { width, height, margin_w, margin_h, fps: fps.max(1), scale };
-            if let Err(e) = state.render.configure(g.clone(), &encoder) {
+            if let Err(e) = state.render.configure(g.clone(), &encoder, &converter) {
                 log::error!("configure: {e:#}");
                 return;
             }

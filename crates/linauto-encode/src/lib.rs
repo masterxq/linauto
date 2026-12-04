@@ -2,14 +2,48 @@
 //!
 //! The car expects H.264 constrained baseline, with the parameter sets
 //! (SPS/PPS) delivered separately before the first picture. Encoders take
-//! NV12 frames, the format hardware encoders consume directly.
+//! NV12 frames, the format hardware encoders consume directly. A
+//! [`Pipeline`] takes XRGB8888 pictures and converts them on a V4L2
+//! converter or on the CPU.
 
+pub mod convert;
+mod dmabuf;
+mod pipeline;
 mod software;
 pub mod v4l2;
 
 use anyhow::Result;
 
+pub use pipeline::{Canvas, Pipeline};
 pub use software::SoftwareEncoder;
+
+/// Y'CbCr matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matrix {
+    Bt601,
+    Bt709,
+}
+
+/// Y'CbCr encoding of the pictures, as signalled in the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colorimetry {
+    pub matrix: Matrix,
+    pub full_range: bool,
+}
+
+impl Colorimetry {
+    pub const BT601_LIMITED: Self = Self { matrix: Matrix::Bt601, full_range: false };
+}
+
+impl std::fmt::Display for Colorimetry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let m = match self.matrix {
+            Matrix::Bt601 => "BT.601",
+            Matrix::Bt709 => "BT.709",
+        };
+        write!(f, "{m} {} range", if self.full_range { "full" } else { "limited" })
+    }
+}
 
 /// A frame in NV12 layout (full resolution Y plane, interleaved half
 /// resolution CbCr plane).
@@ -43,6 +77,10 @@ pub struct EncoderSettings {
 
 pub trait VideoEncoder: Send {
     fn name(&self) -> &'static str;
+    /// Y'CbCr encoding the stream signals; frames must use it.
+    fn colorimetry(&self) -> Colorimetry {
+        Colorimetry::BT601_LIMITED
+    }
     /// Encodes one frame. Returns `None` if the encoder dropped the frame.
     fn encode(&mut self, frame: &Nv12Frame<'_>, force_keyframe: bool) -> Result<Option<EncodedUnit>>;
 }
@@ -108,10 +146,36 @@ pub fn split_parameter_sets(au: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (config, rest)
 }
 
-/// Converts XRGB8888 (little endian, B G R X in memory) to NV12 with BT.601
-/// limited range coefficients. Width and height must be even. `y` and `uv`
-/// start at the destination position, rows are `y_stride` / `uv_stride`
-/// bytes apart.
+/// Fixed point (16 fractional bits) RGB -> Y'CbCr coefficients.
+struct Coefficients {
+    y: [i32; 3],
+    cb: [i32; 3],
+    cr: [i32; 3],
+    y_offset: i32,
+}
+
+impl Coefficients {
+    fn new(c: Colorimetry) -> Self {
+        let (kr, kb) = match c.matrix {
+            Matrix::Bt601 => (0.299, 0.114),
+            Matrix::Bt709 => (0.2126, 0.0722),
+        };
+        let (sy, sc, y_offset) = if c.full_range { (1.0, 1.0, 0) } else { (219.0 / 255.0, 224.0 / 255.0, 16) };
+        let q = |v: f64| (v * 65536.0).round() as i32;
+        // Rows sum exactly to the scale (Y) or zero (Cb, Cr): grey stays
+        // grey without rounding drift.
+        let (yr, yb) = (q(kr * sy), q(kb * sy));
+        let y = [yr, q(sy) - yr - yb, yb];
+        let (cbr, cbb) = (q(-kr / (2.0 * (1.0 - kb)) * sc), q(0.5 * sc));
+        let (crr, crb) = (q(0.5 * sc), q(-kb / (2.0 * (1.0 - kr)) * sc));
+        Self { y, cb: [cbr, -cbr - cbb, cbb], cr: [crr, -crr - crb, crb], y_offset }
+    }
+}
+
+/// Converts XRGB8888 (little endian, B G R X in memory) to NV12 with the
+/// Y'CbCr encoding `c`; chroma is the mean of each 2x2 block. Width and
+/// height must be even. `y` and `uv` start at the destination position,
+/// rows are `y_stride` / `uv_stride` bytes apart.
 #[allow(clippy::too_many_arguments)]
 pub fn xrgb_to_nv12(
     src: &[u8],
@@ -122,14 +186,17 @@ pub fn xrgb_to_nv12(
     y_stride: usize,
     uv: &mut [u8],
     uv_stride: usize,
+    c: Colorimetry,
 ) {
+    const ROUND: i32 = 1 << 15;
+    let k = Coefficients::new(c);
     let (w, h) = (width as usize, height as usize);
     for row in 0..h {
         let line = &src[row * src_stride..row * src_stride + w * 4];
         let yl = &mut y[row * y_stride..row * y_stride + w];
         for (x, px) in line.chunks_exact(4).enumerate() {
             let (b, g, r) = (px[0] as i32, px[1] as i32, px[2] as i32);
-            yl[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
+            yl[x] = (((k.y[0] * r + k.y[1] * g + k.y[2] * b + ROUND) >> 16) + k.y_offset) as u8;
         }
     }
     for row in (0..h).step_by(2) {
@@ -145,9 +212,9 @@ pub fn xrgb_to_nv12(
                 g += p[1] as i32 + p[5] as i32;
                 r += p[2] as i32 + p[6] as i32;
             }
-            let (r, g, b) = (r / 4, g / 4, b / 4);
-            uvl[x] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-            uvl[x + 1] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
+            // Sums of four pixels: two more fractional bits.
+            uvl[x] = (((k.cb[0] * r + k.cb[1] * g + k.cb[2] * b + (ROUND << 2)) >> 18) + 128).clamp(0, 255) as u8;
+            uvl[x + 1] = (((k.cr[0] * r + k.cr[1] * g + k.cr[2] * b + (ROUND << 2)) >> 18) + 128).clamp(0, 255) as u8;
         }
     }
 }
@@ -194,9 +261,29 @@ mod tests {
         let mut y = vec![0; 8];
         let mut uv = vec![0; 4];
         // 4x2 image: first row white, second row black
-        xrgb_to_nv12(&src, 16, 4, 2, &mut y, 4, &mut uv, 4);
+        xrgb_to_nv12(&src, 16, 4, 2, &mut y, 4, &mut uv, 4, Colorimetry::BT601_LIMITED);
         assert_eq!(&y[..4], &[235; 4]);
         assert_eq!(&y[4..], &[16; 4]);
-        assert!(uv.iter().all(|&c| (127..=129).contains(&c)));
+        assert!(uv.iter().all(|&c| c == 128));
+    }
+
+    /// Primaries against the defining equations, rounded.
+    #[test]
+    fn color_matrices() {
+        let cases = [
+            (Colorimetry::BT601_LIMITED, [255, 0, 0], [81, 90, 240]),
+            (Colorimetry::BT601_LIMITED, [0, 255, 0], [145, 54, 34]),
+            (Colorimetry::BT601_LIMITED, [0, 0, 255], [41, 240, 110]),
+            (Colorimetry { matrix: Matrix::Bt709, full_range: false }, [255, 0, 0], [63, 102, 240]),
+            (Colorimetry { matrix: Matrix::Bt709, full_range: false }, [0, 0, 255], [32, 240, 118]),
+            (Colorimetry { matrix: Matrix::Bt601, full_range: true }, [255, 0, 0], [76, 85, 255]),
+            (Colorimetry { matrix: Matrix::Bt601, full_range: true }, [255, 255, 255], [255, 128, 128]),
+        ];
+        for (c, [r, g, b], want) in cases {
+            let src: Vec<u8> = (0..4).flat_map(|_| [b, g, r, 0]).collect();
+            let (mut y, mut uv) = ([0u8; 4], [0u8; 2]);
+            xrgb_to_nv12(&src, 8, 2, 2, &mut y, 2, &mut uv, 2, c);
+            assert_eq!([y[0], uv[0], uv[1]], want, "{c} rgb {r},{g},{b}");
+        }
     }
 }

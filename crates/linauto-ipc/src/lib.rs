@@ -15,8 +15,9 @@ pub const MAX_MESSAGE: usize = 16 << 20;
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToCompositor {
     /// Size of the encoded picture, the margins the car crops from it,
-    /// frame rate and display density (dpi).
-    Configure { width: u32, height: u32, margin_w: u32, margin_h: u32, fps: u32, density: u32, encoder: String },
+    /// frame rate, display density (dpi), encoder and colour converter
+    /// selection.
+    Configure { width: u32, height: u32, margin_w: u32, margin_h: u32, fps: u32, density: u32, encoder: String, converter: String },
     /// The car shows the projection: produce pictures.
     Start,
     /// The car shows its own screen: stop producing pictures.
@@ -96,6 +97,13 @@ impl W {
         self.0.extend_from_slice(v);
         self
     }
+    /// String with a u16 length.
+    fn str(mut self, v: &str) -> Self {
+        let b = &v.as_bytes()[..v.len().min(u16::MAX as usize)];
+        self.0.extend_from_slice(&(b.len() as u16).to_le_bytes());
+        self.0.extend_from_slice(b);
+        self
+    }
     fn finish(mut self) -> Vec<u8> {
         let len = (self.0.len() - 4) as u32;
         self.0[..4].copy_from_slice(&len.to_le_bytes());
@@ -126,6 +134,10 @@ impl<'a> R<'a> {
     fn f32(&mut self) -> Result<f32, DecodeError> {
         Ok(f32::from_le_bytes(self.take(4)?.try_into().unwrap()))
     }
+    fn str(&mut self) -> Result<String, DecodeError> {
+        let n = u16::from_le_bytes(self.take(2)?.try_into().unwrap()) as usize;
+        Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
+    }
     fn u8(&mut self) -> Result<u8, DecodeError> {
         Ok(self.take(1)?[0])
     }
@@ -137,13 +149,14 @@ impl<'a> R<'a> {
 impl ToCompositor {
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder } => W::new(1)
+            ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder, converter } => W::new(1)
                 .u32(*width)
                 .u32(*height)
                 .u32(*margin_w)
                 .u32(*margin_h)
                 .u32(*fps)
                 .u32(*density)
+                .str(converter)
                 .bytes(encoder.as_bytes())
                 .finish(),
             ToCompositor::Start => W::new(2).finish(),
@@ -173,6 +186,7 @@ impl ToCompositor {
                 margin_h: r.u32()?,
                 fps: r.u32()?,
                 density: r.u32()?,
+                converter: r.str()?,
                 encoder: String::from_utf8_lossy(r.rest()).into_owned(),
             },
             2 => ToCompositor::Start,
@@ -275,7 +289,7 @@ mod tests {
     #[test]
     fn roundtrip() {
         let msgs = vec![
-            ToCompositor::Configure { width: 800, height: 480, margin_w: 0, margin_h: 0, fps: 30, density: 140, encoder: "auto".into() },
+            ToCompositor::Configure { width: 800, height: 480, margin_w: 0, margin_h: 0, fps: 30, density: 140, encoder: "auto".into(), converter: "auto".into() },
             ToCompositor::Credit(2),
             ToCompositor::Touch { action: TouchAction::Down, id: 1, x: 0.5, y: 0.25 },
             ToCompositor::Key { code: 4, down: true },

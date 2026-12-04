@@ -445,6 +445,7 @@ async fn session_inner(
                             fps: mode.fps.min(cfg.video.max_fps),
                             density: mode.density,
                             encoder: cfg.video.encoder.clone(),
+                            converter: cfg.video.converter.clone(),
                         });
                         touch_size = services.input.as_ref().and_then(|i| i.touchscreen).or(Some((mode.width, mode.height)));
                         phone.open_channel(vs.channel)?;

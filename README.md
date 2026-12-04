@@ -18,7 +18,7 @@ configurable certificate and key.
 | `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, TCP for development), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
 | `crates/linauto-usbd` | System service: answers the accessory mode requests of the car in the USB gadget of the system, binds the accessory gadget and hands its endpoints to the session |
 | `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it; D-Bus interface `org.linauto.Car1` |
-| `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264 |
+| `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264; RGB to NV12 conversion on a V4L2 memory-to-memory converter or the CPU |
 | `crates/linauto-ipc` | Messages between session, compositor and gadget service |
 | `crates/linauto-hu-sim` | Simulated head unit on TCP or USB (host side of accessory mode), for development |
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
@@ -46,6 +46,14 @@ effect.
   `linauto-usbd` can extend (it unbinds and binds it once at start).
 - Units: `linauto-usbd.service` (system), `linauto-session.service` (user,
   graphical session).
+- Hardware video (optional, used when present): a V4L2 memory-to-memory
+  H.264 encoder taking NV12 or NV12M. With a V4L2 memory-to-memory
+  converter from XRGB8888 (`XR24`) to NV12M or NV12 next to it, the
+  compositor draws into a DMA-BUF (system DMA heap, else a memfd through
+  `/dev/udmabuf`) that the converter reads, and the encoder imports the
+  converter's buffers: no conversion or copy on the CPU. Otherwise the CPU
+  converts. The pictures use the Y'CbCr encoding the encoder signals in the
+  stream (BT.601 limited range is requested).
 
 ## Configuration
 

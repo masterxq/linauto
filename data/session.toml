@@ -35,6 +35,10 @@ max_height = 1080
 max_fps = 60
 # auto (hardware if available) | software | v4l2 | v4l2:/dev/videoN
 encoder = "auto"
+# colour conversion of the user interface for the encoder: auto (V4L2 RGB
+# converter if one works with a V4L2 encoder, else the CPU) | cpu | v4l2 |
+# v4l2:/dev/videoN
+converter = "auto"
 # compositor command; "--scale FACTOR" overrides the scale derived from the
 # display density of the car
 compositor = ["linauto-compositor"]

@@ -215,7 +215,8 @@ impl PatternState {
             }
         }
         self.n += 1;
-        linauto_encode::xrgb_to_nv12(&self.rgb, w * 4, self.w, self.h, &mut self.y, w, &mut self.uv, w);
+        let c = self.enc.colorimetry();
+        linauto_encode::xrgb_to_nv12(&self.rgb, w * 4, self.w, self.h, &mut self.y, w, &mut self.uv, w, c);
         let f = Nv12Frame { width: self.w, height: self.h, y: &self.y, y_stride: w, uv: &self.uv, uv_stride: w };
         self.enc.encode(&f, key)
     }

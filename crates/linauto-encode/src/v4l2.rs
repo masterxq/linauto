@@ -1,8 +1,9 @@
 //! Stateful V4L2 memory-to-memory H.264 encoder (multi-planar API).
 //!
 //! Source frames go to the OUTPUT queue as NV12 (one plane, chroma after
-//! luma) or NV12M (two planes); the CAPTURE queue returns the bitstream.
-//! One frame is in flight at a time: the session paces the frames.
+//! luma) or NV12M (two planes), either copied into buffers of the encoder or
+//! imported as DMA-BUFs; the CAPTURE queue returns the bitstream. One frame
+//! is in flight at a time: the session paces the frames.
 
 use std::fs::File;
 use std::io;
@@ -12,25 +13,37 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::{EncodedUnit, EncoderSettings, Nv12Frame, VideoEncoder, nal_type, nal_units, split_parameter_sets};
+use crate::{Colorimetry, EncodedUnit, EncoderSettings, Matrix, Nv12Frame, VideoEncoder, nal_type, nal_units, split_parameter_sets};
 
-const fn fourcc(s: &[u8; 4]) -> u32 {
+pub(crate) const fn fourcc(s: &[u8; 4]) -> u32 {
     (s[0] as u32) | (s[1] as u32) << 8 | (s[2] as u32) << 16 | (s[3] as u32) << 24
 }
 
 pub const FMT_H264: u32 = fourcc(b"H264");
-const FMT_NV12: u32 = fourcc(b"NV12");
-const FMT_NV12M: u32 = fourcc(b"NM12");
+pub const FMT_NV12: u32 = fourcc(b"NV12");
+pub const FMT_NV12M: u32 = fourcc(b"NM12");
 
-const BUF_TYPE_CAPTURE_MPLANE: u32 = 9;
-const BUF_TYPE_OUTPUT_MPLANE: u32 = 10;
-const MEMORY_MMAP: u32 = 1;
-const CAP_VIDEO_M2M_MPLANE: u32 = 0x4000;
+pub(crate) const BUF_TYPE_CAPTURE_MPLANE: u32 = 9;
+pub(crate) const BUF_TYPE_OUTPUT_MPLANE: u32 = 10;
+pub(crate) const MEMORY_MMAP: u32 = 1;
+pub(crate) const MEMORY_DMABUF: u32 = 4;
+pub(crate) const CAP_VIDEO_M2M_MPLANE: u32 = 0x4000;
 const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 const BUF_FLAG_KEYFRAME: u32 = 0x8;
-const BUF_FLAG_ERROR: u32 = 0x40;
-const BUF_FLAG_TIMESTAMP_COPY: u32 = 0x4000;
-const FIELD_NONE: u32 = 1;
+pub(crate) const BUF_FLAG_ERROR: u32 = 0x40;
+pub(crate) const BUF_FLAG_TIMESTAMP_COPY: u32 = 0x4000;
+pub(crate) const FIELD_NONE: u32 = 1;
+
+pub(crate) const COLORSPACE_SMPTE170M: u32 = 1;
+pub(crate) const COLORSPACE_REC709: u32 = 3;
+pub(crate) const COLORSPACE_JPEG: u32 = 7;
+pub(crate) const COLORSPACE_SRGB: u32 = 8;
+pub(crate) const COLORSPACE_BT2020: u32 = 10;
+pub(crate) const YCBCR_ENC_DEFAULT: u8 = 0;
+pub(crate) const YCBCR_ENC_601: u8 = 1;
+pub(crate) const YCBCR_ENC_709: u8 = 2;
+pub(crate) const QUANTIZATION_FULL_RANGE: u8 = 1;
+pub(crate) const QUANTIZATION_LIM_RANGE: u8 = 2;
 
 const CID_CODEC_BASE: u32 = 0x0099_0900;
 const CID_B_FRAMES: u32 = CID_CODEC_BASE + 202;
@@ -46,111 +59,111 @@ const H264_PROFILE_BASELINE: i32 = 0;
 const H264_PROFILE_CONSTRAINED_BASELINE: i32 = 1;
 
 #[repr(C)]
-struct Capability {
-    driver: [u8; 16],
-    card: [u8; 32],
-    bus_info: [u8; 32],
-    version: u32,
-    capabilities: u32,
-    device_caps: u32,
-    reserved: [u32; 3],
+pub(crate) struct Capability {
+    pub(crate) driver: [u8; 16],
+    pub(crate) card: [u8; 32],
+    pub(crate) bus_info: [u8; 32],
+    pub(crate) version: u32,
+    pub(crate) capabilities: u32,
+    pub(crate) device_caps: u32,
+    pub(crate) reserved: [u32; 3],
 }
 
 #[repr(C)]
-struct FmtDesc {
-    index: u32,
-    type_: u32,
-    flags: u32,
-    description: [u8; 32],
-    pixelformat: u32,
-    mbus_code: u32,
-    reserved: [u32; 3],
+pub(crate) struct FmtDesc {
+    pub(crate) index: u32,
+    pub(crate) type_: u32,
+    pub(crate) flags: u32,
+    pub(crate) description: [u8; 32],
+    pub(crate) pixelformat: u32,
+    pub(crate) mbus_code: u32,
+    pub(crate) reserved: [u32; 3],
 }
 
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
-struct PlanePixFormat {
-    sizeimage: u32,
-    bytesperline: u32,
-    reserved: [u16; 6],
+pub(crate) struct PlanePixFormat {
+    pub(crate) sizeimage: u32,
+    pub(crate) bytesperline: u32,
+    pub(crate) reserved: [u16; 6],
 }
 
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
-struct PixFormatMplane {
-    width: u32,
-    height: u32,
-    pixelformat: u32,
-    field: u32,
-    colorspace: u32,
-    plane_fmt: [PlanePixFormat; 8],
-    num_planes: u8,
-    flags: u8,
-    ycbcr_enc: u8,
-    quantization: u8,
-    xfer_func: u8,
-    reserved: [u8; 7],
+pub(crate) struct PixFormatMplane {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pixelformat: u32,
+    pub(crate) field: u32,
+    pub(crate) colorspace: u32,
+    pub(crate) plane_fmt: [PlanePixFormat; 8],
+    pub(crate) num_planes: u8,
+    pub(crate) flags: u8,
+    pub(crate) ycbcr_enc: u8,
+    pub(crate) quantization: u8,
+    pub(crate) xfer_func: u8,
+    pub(crate) reserved: [u8; 7],
 }
 
 #[repr(C)]
-union FormatUnion {
-    pix_mp: PixFormatMplane,
-    raw: [u8; 200],
-    _align: [u64; 25],
+pub(crate) union FormatUnion {
+    pub(crate) pix_mp: PixFormatMplane,
+    pub(crate) raw: [u8; 200],
+    pub(crate) _align: [u64; 25],
 }
 
 #[repr(C)]
-struct Format {
-    type_: u32,
-    fmt: FormatUnion,
+pub(crate) struct Format {
+    pub(crate) type_: u32,
+    pub(crate) fmt: FormatUnion,
 }
 
 #[repr(C)]
-struct RequestBuffers {
-    count: u32,
-    type_: u32,
-    memory: u32,
-    capabilities: u32,
-    flags: u8,
-    reserved: [u8; 3],
+pub(crate) struct RequestBuffers {
+    pub(crate) count: u32,
+    pub(crate) type_: u32,
+    pub(crate) memory: u32,
+    pub(crate) capabilities: u32,
+    pub(crate) flags: u8,
+    pub(crate) reserved: [u8; 3],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Plane {
-    bytesused: u32,
-    length: u32,
-    m: u64,
-    data_offset: u32,
-    reserved: [u32; 11],
+pub(crate) struct Plane {
+    pub(crate) bytesused: u32,
+    pub(crate) length: u32,
+    pub(crate) m: u64,
+    pub(crate) data_offset: u32,
+    pub(crate) reserved: [u32; 11],
 }
 
 #[repr(C)]
-struct Timecode {
-    type_: u32,
-    flags: u32,
-    frames: u8,
-    seconds: u8,
-    minutes: u8,
-    hours: u8,
-    userbits: [u8; 4],
+pub(crate) struct Timecode {
+    pub(crate) type_: u32,
+    pub(crate) flags: u32,
+    pub(crate) frames: u8,
+    pub(crate) seconds: u8,
+    pub(crate) minutes: u8,
+    pub(crate) hours: u8,
+    pub(crate) userbits: [u8; 4],
 }
 
 #[repr(C)]
-struct Buffer {
-    index: u32,
-    type_: u32,
-    bytesused: u32,
-    flags: u32,
-    field: u32,
-    timestamp: libc::timeval,
-    timecode: Timecode,
-    sequence: u32,
-    memory: u32,
-    m: u64,
-    length: u32,
-    reserved2: u32,
-    request_fd: i32,
+pub(crate) struct Buffer {
+    pub(crate) index: u32,
+    pub(crate) type_: u32,
+    pub(crate) bytesused: u32,
+    pub(crate) flags: u32,
+    pub(crate) field: u32,
+    pub(crate) timestamp: libc::timeval,
+    pub(crate) timecode: Timecode,
+    pub(crate) sequence: u32,
+    pub(crate) memory: u32,
+    pub(crate) m: u64,
+    pub(crate) length: u32,
+    pub(crate) reserved2: u32,
+    pub(crate) request_fd: i32,
 }
 
 #[repr(C)]
@@ -187,24 +200,38 @@ struct Control {
     value: i32,
 }
 
-const fn ioc(dir: u64, nr: u64, size: usize) -> u64 {
-    (dir << 30) | ((size as u64) << 16) | ((b'V' as u64) << 8) | nr
+pub(crate) const fn ioc_type(dir: u64, ty: u8, nr: u64, size: usize) -> u64 {
+    (dir << 30) | ((size as u64) << 16) | ((ty as u64) << 8) | nr
 }
-const R: u64 = 2;
-const W: u64 = 1;
-const VIDIOC_QUERYCAP: u64 = ioc(R, 0, std::mem::size_of::<Capability>());
-const VIDIOC_ENUM_FMT: u64 = ioc(R | W, 2, std::mem::size_of::<FmtDesc>());
-const VIDIOC_S_FMT: u64 = ioc(R | W, 5, std::mem::size_of::<Format>());
-const VIDIOC_REQBUFS: u64 = ioc(R | W, 8, std::mem::size_of::<RequestBuffers>());
-const VIDIOC_QUERYBUF: u64 = ioc(R | W, 9, std::mem::size_of::<Buffer>());
-const VIDIOC_QBUF: u64 = ioc(R | W, 15, std::mem::size_of::<Buffer>());
-const VIDIOC_DQBUF: u64 = ioc(R | W, 17, std::mem::size_of::<Buffer>());
-const VIDIOC_STREAMON: u64 = ioc(W, 18, 4);
-const VIDIOC_STREAMOFF: u64 = ioc(W, 19, 4);
-const VIDIOC_S_PARM: u64 = ioc(R | W, 22, std::mem::size_of::<StreamParm>());
-const VIDIOC_S_CTRL: u64 = ioc(R | W, 28, std::mem::size_of::<Control>());
+const fn ioc(dir: u64, nr: u64, size: usize) -> u64 {
+    ioc_type(dir, b'V', nr, size)
+}
+pub(crate) const R: u64 = 2;
+pub(crate) const W: u64 = 1;
+#[repr(C)]
+pub(crate) struct ExportBuffer {
+    pub(crate) type_: u32,
+    pub(crate) index: u32,
+    pub(crate) plane: u32,
+    pub(crate) flags: u32,
+    pub(crate) fd: i32,
+    pub(crate) reserved: [u32; 11],
+}
 
-fn xioctl<T>(fd: RawFd, req: u64, arg: &mut T) -> io::Result<()> {
+pub(crate) const VIDIOC_QUERYCAP: u64 = ioc(R, 0, std::mem::size_of::<Capability>());
+pub(crate) const VIDIOC_ENUM_FMT: u64 = ioc(R | W, 2, std::mem::size_of::<FmtDesc>());
+pub(crate) const VIDIOC_S_FMT: u64 = ioc(R | W, 5, std::mem::size_of::<Format>());
+pub(crate) const VIDIOC_REQBUFS: u64 = ioc(R | W, 8, std::mem::size_of::<RequestBuffers>());
+pub(crate) const VIDIOC_QUERYBUF: u64 = ioc(R | W, 9, std::mem::size_of::<Buffer>());
+pub(crate) const VIDIOC_QBUF: u64 = ioc(R | W, 15, std::mem::size_of::<Buffer>());
+pub(crate) const VIDIOC_EXPBUF: u64 = ioc(R | W, 16, std::mem::size_of::<ExportBuffer>());
+pub(crate) const VIDIOC_DQBUF: u64 = ioc(R | W, 17, std::mem::size_of::<Buffer>());
+pub(crate) const VIDIOC_STREAMON: u64 = ioc(W, 18, 4);
+pub(crate) const VIDIOC_STREAMOFF: u64 = ioc(W, 19, 4);
+pub(crate) const VIDIOC_S_PARM: u64 = ioc(R | W, 22, std::mem::size_of::<StreamParm>());
+pub(crate) const VIDIOC_S_CTRL: u64 = ioc(R | W, 28, std::mem::size_of::<Control>());
+
+pub(crate) fn xioctl<T>(fd: RawFd, req: u64, arg: &mut T) -> io::Result<()> {
     loop {
         if unsafe { libc::ioctl(fd, req as _, arg as *mut T) } == 0 {
             return Ok(());
@@ -216,11 +243,11 @@ fn xioctl<T>(fd: RawFd, req: u64, arg: &mut T) -> io::Result<()> {
     }
 }
 
-fn zeroed<T>() -> T {
+pub(crate) fn zeroed<T>() -> T {
     unsafe { std::mem::zeroed() }
 }
 
-fn formats(fd: RawFd, type_: u32) -> Vec<u32> {
+pub(crate) fn formats(fd: RawFd, type_: u32) -> Vec<u32> {
     let mut v = Vec::new();
     for index in 0..64 {
         let mut d: FmtDesc = zeroed();
@@ -234,7 +261,7 @@ fn formats(fd: RawFd, type_: u32) -> Vec<u32> {
     v
 }
 
-fn device_caps(fd: RawFd) -> Option<(String, u32)> {
+pub(crate) fn device_caps(fd: RawFd) -> Option<(String, u32)> {
     let mut c: Capability = zeroed();
     xioctl(fd, VIDIOC_QUERYCAP, &mut c).ok()?;
     let caps = if c.capabilities & CAP_DEVICE_CAPS != 0 { c.device_caps } else { c.capabilities };
@@ -242,8 +269,9 @@ fn device_caps(fd: RawFd) -> Option<(String, u32)> {
     Some((String::from_utf8_lossy(&c.card[..end]).into_owned(), caps))
 }
 
-/// Memory-to-memory devices that turn NV12 into `coded`.
-pub fn find_devices(coded: u32) -> Vec<PathBuf> {
+/// Multi-planar memory-to-memory devices whose OUTPUT and CAPTURE formats
+/// pass `accept`, in node order.
+pub(crate) fn find_m2m(accept: impl Fn(&[u32], &[u32]) -> bool) -> Vec<PathBuf> {
     let mut v = Vec::new();
     let Ok(rd) = std::fs::read_dir("/dev") else { return v };
     let mut nodes: Vec<PathBuf> = rd
@@ -251,7 +279,7 @@ pub fn find_devices(coded: u32) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("video")))
         .collect();
-    nodes.sort();
+    nodes.sort_by_key(|p| p.file_name().and_then(|n| n.to_str()?.strip_prefix("video")?.parse::<u32>().ok()));
     for p in nodes {
         let Ok(f) = File::options().read(true).write(true).open(&p) else { continue };
         let fd = f.as_raw_fd();
@@ -259,23 +287,110 @@ pub fn find_devices(coded: u32) -> Vec<PathBuf> {
         if caps & CAP_VIDEO_M2M_MPLANE == 0 {
             continue;
         }
-        let out = formats(fd, BUF_TYPE_OUTPUT_MPLANE);
-        if formats(fd, BUF_TYPE_CAPTURE_MPLANE).contains(&coded) && (out.contains(&FMT_NV12) || out.contains(&FMT_NV12M)) {
+        if accept(&formats(fd, BUF_TYPE_OUTPUT_MPLANE), &formats(fd, BUF_TYPE_CAPTURE_MPLANE)) {
             v.push(p);
         }
     }
     v
 }
 
-struct Mapping {
-    ptr: *mut u8,
-    len: usize,
+/// Memory-to-memory devices that turn NV12 into `coded`.
+pub fn find_devices(coded: u32) -> Vec<PathBuf> {
+    find_m2m(|out, cap| cap.contains(&coded) && (out.contains(&FMT_NV12) || out.contains(&FMT_NV12M)))
+}
+
+/// Opens a V4L2 device without blocking on DQBUF.
+pub(crate) fn open_device(path: &Path) -> Result<File> {
+    File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))
+}
+
+pub(crate) fn poll(fd: RawFd, events: i16, timeout: Duration) -> io::Result<i16> {
+    let mut p = libc::pollfd { fd, events, revents: 0 };
+    let r = unsafe { libc::poll(&mut p, 1, timeout.as_millis() as i32) };
+    if r < 0 {
+        let e = io::Error::last_os_error();
+        return if e.kind() == io::ErrorKind::Interrupted { Ok(0) } else { Err(e) };
+    }
+    Ok(if r > 0 { p.revents } else { 0 })
+}
+
+pub(crate) fn request(fd: RawFd, type_: u32, memory: u32, count: u32) -> io::Result<u32> {
+    let mut r: RequestBuffers = zeroed();
+    r.count = count;
+    r.type_ = type_;
+    r.memory = memory;
+    xioctl(fd, VIDIOC_REQBUFS, &mut r)?;
+    Ok(r.count)
+}
+
+pub(crate) fn stream(fd: RawFd, type_: u32, on: bool) -> io::Result<()> {
+    let mut t = type_ as i32;
+    xioctl(fd, if on { VIDIOC_STREAMON } else { VIDIOC_STREAMOFF }, &mut t)
+}
+
+/// Dequeues one buffer of a queue, if one is done: index, bytes used in
+/// the first plane, flags.
+pub(crate) fn dequeue_buffer(fd: RawFd, type_: u32, memory: u32, planes: usize) -> io::Result<Option<(usize, u32, u32)>> {
+    let mut p = [zeroed::<Plane>(); 8];
+    let mut b: Buffer = zeroed();
+    b.type_ = type_;
+    b.memory = memory;
+    b.m = p.as_mut_ptr() as u64;
+    b.length = planes as u32;
+    match xioctl(fd, VIDIOC_DQBUF, &mut b) {
+        Ok(()) => Ok(Some((b.index as usize, p[0].bytesused, b.flags))),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Y'CbCr encoding a device reports for a format, with the defaults of
+/// the V4L2 colorimetry rules filled in.
+pub(crate) fn colorimetry_of(pix: &PixFormatMplane) -> Result<Colorimetry> {
+    let matrix = match (pix.ycbcr_enc, pix.colorspace) {
+        (YCBCR_ENC_601, _) => Matrix::Bt601,
+        (YCBCR_ENC_709, _) => Matrix::Bt709,
+        (YCBCR_ENC_DEFAULT, COLORSPACE_REC709) => Matrix::Bt709,
+        (YCBCR_ENC_DEFAULT, COLORSPACE_BT2020) => bail!("BT.2020 Y'CbCr encoding is not supported"),
+        (YCBCR_ENC_DEFAULT, _) => Matrix::Bt601,
+        (other, _) => bail!("Y'CbCr encoding {other} is not supported"),
+    };
+    let full_range = match pix.quantization {
+        QUANTIZATION_FULL_RANGE => true,
+        QUANTIZATION_LIM_RANGE => false,
+        _ => pix.colorspace == COLORSPACE_JPEG,
+    };
+    Ok(Colorimetry { matrix, full_range })
+}
+
+/// Sets the colorimetry fields of a Y'CbCr format.
+pub(crate) fn set_colorimetry(pix: &mut PixFormatMplane, c: Colorimetry) {
+    pix.colorspace = match c.matrix {
+        Matrix::Bt601 => COLORSPACE_SMPTE170M,
+        Matrix::Bt709 => COLORSPACE_REC709,
+    };
+    pix.ycbcr_enc = match c.matrix {
+        Matrix::Bt601 => YCBCR_ENC_601,
+        Matrix::Bt709 => YCBCR_ENC_709,
+    };
+    pix.quantization = if c.full_range { QUANTIZATION_FULL_RANGE } else { QUANTIZATION_LIM_RANGE };
+    pix.xfer_func = 0;
+}
+
+pub(crate) struct Mapping {
+    pub(crate) ptr: *mut u8,
+    pub(crate) len: usize,
 }
 
 unsafe impl Send for Mapping {}
 
 impl Mapping {
-    fn new(fd: RawFd, offset: u64, len: usize) -> io::Result<Self> {
+    pub(crate) fn new(fd: RawFd, offset: u64, len: usize) -> io::Result<Self> {
         let ptr = unsafe {
             libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, offset as libc::off_t)
         };
@@ -298,41 +413,25 @@ impl Drop for Mapping {
 
 struct Queue {
     type_: u32,
+    memory: u32,
     planes: usize,
-    /// Mappings per buffer and plane.
+    /// Mappings per buffer and plane (MMAP only).
     buffers: Vec<Vec<Mapping>>,
     queued: Vec<bool>,
 }
 
-pub struct V4l2Encoder {
-    file: File,
-    card: String,
-    coded: u32,
-    width: u32,
-    height: u32,
-    /// Luma and chroma line pitch and the offset of the chroma plane
-    /// (one-plane NV12) of the source buffers.
-    pitch: [usize; 2],
-    chroma_offset: usize,
-    sizes: [usize; 2],
-    output: Queue,
-    capture: Queue,
-    frame: u64,
-    last_config: Vec<u8>,
-    pending_config: Vec<u8>,
-}
-
-fn request(fd: RawFd, type_: u32, count: u32) -> io::Result<u32> {
-    let mut r: RequestBuffers = zeroed();
-    r.count = count;
-    r.type_ = type_;
-    r.memory = MEMORY_MMAP;
-    xioctl(fd, VIDIOC_REQBUFS, &mut r)?;
-    Ok(r.count)
+impl Queue {
+    fn dequeue(&mut self, fd: RawFd) -> io::Result<Option<(usize, u32, u32)>> {
+        let d = dequeue_buffer(fd, self.type_, self.memory, self.planes)?;
+        if let Some((index, _, _)) = d {
+            self.queued[index] = false;
+        }
+        Ok(d)
+    }
 }
 
 fn map_queue(fd: RawFd, type_: u32, planes: usize, count: u32) -> Result<Queue> {
-    let n = request(fd, type_, count).context("VIDIOC_REQBUFS")?;
+    let n = request(fd, type_, MEMORY_MMAP, count).context("VIDIOC_REQBUFS")?;
     anyhow::ensure!(n > 0, "no buffers");
     let mut buffers = Vec::new();
     for index in 0..n {
@@ -350,22 +449,66 @@ fn map_queue(fd: RawFd, type_: u32, planes: usize, count: u32) -> Result<Queue> 
         }
         buffers.push(maps);
     }
-    Ok(Queue { type_, planes, queued: vec![false; buffers.len()], buffers })
+    Ok(Queue { type_, memory: MEMORY_MMAP, planes, queued: vec![false; buffers.len()], buffers })
 }
 
+/// Where the encoder reads its source frames from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceMemory {
+    /// Buffers of the encoder, filled by copying.
+    Mmap,
+    /// DMA-BUFs imported per frame; `buffers` distinct buffers in rotation.
+    Dmabuf { buffers: u32 },
+}
+
+/// Layout of the source frames the encoder reads.
+#[derive(Debug, Clone, Copy)]
+pub struct SourceLayout {
+    pub width: u32,
+    pub height: u32,
+    /// `FMT_NV12` (chroma after luma in one plane) or `FMT_NV12M`.
+    pub fourcc: u32,
+    pub planes: usize,
+    /// Line pitch of the luma and chroma plane.
+    pub pitch: [usize; 2],
+    /// Bytes of each plane (one-plane NV12: the whole frame).
+    pub sizes: [usize; 2],
+}
+
+pub struct V4l2Encoder {
+    file: File,
+    card: String,
+    coded: u32,
+    width: u32,
+    height: u32,
+    layout: SourceLayout,
+    /// Offset of the chroma plane in a one-plane NV12 source buffer.
+    chroma_offset: usize,
+    colorimetry: Colorimetry,
+    output: Queue,
+    capture: Queue,
+    frame: u64,
+    last_config: Vec<u8>,
+    pending_config: Vec<u8>,
+}
+
+/// Colorimetry requested from encoders: what the stream signals in its VUI.
+const REQUESTED_COLORIMETRY: Colorimetry = Colorimetry::BT601_LIMITED;
+
 impl V4l2Encoder {
-    /// Opens `device` (or the first suitable one) for `coded` output.
+    /// Opens `device` (or the first suitable one) for `coded` output with
+    /// source frames copied into its own buffers.
     pub fn new(device: Option<&Path>, settings: &EncoderSettings, coded: u32) -> Result<Self> {
+        Self::open(device, settings, coded, SourceMemory::Mmap)
+    }
+
+    /// Opens `device` (or the first suitable one) for `coded` output.
+    pub fn open(device: Option<&Path>, settings: &EncoderSettings, coded: u32, memory: SourceMemory) -> Result<Self> {
         let path = match device {
             Some(p) => p.to_path_buf(),
             None => find_devices(coded).into_iter().next().context("no V4L2 encoder found")?,
         };
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-            .with_context(|| format!("opening {}", path.display()))?;
+        let file = open_device(&path)?;
         let fd = file.as_raw_fd();
         let (card, caps) = device_caps(fd).context("VIDIOC_QUERYCAP")?;
         anyhow::ensure!(caps & CAP_VIDEO_M2M_MPLANE != 0, "{} is no multi-planar memory-to-memory device", path.display());
@@ -383,16 +526,24 @@ impl V4l2Encoder {
         xioctl(fd, VIDIOC_S_FMT, &mut f).context("setting the coded format")?;
         anyhow::ensure!(unsafe { f.fmt.pix_mp.pixelformat } == coded, "coded format refused");
 
+        // Imported frames come from a converter that writes NV12M without
+        // a copy; the encoder's own buffers are filled best in one plane.
         let source_formats = formats(fd, BUF_TYPE_OUTPUT_MPLANE);
-        let src = if source_formats.contains(&FMT_NV12) { FMT_NV12 } else { FMT_NV12M };
+        let preferred = match memory {
+            SourceMemory::Mmap => [FMT_NV12, FMT_NV12M],
+            SourceMemory::Dmabuf { .. } => [FMT_NV12M, FMT_NV12],
+        };
+        let src = *preferred.iter().find(|f| source_formats.contains(f)).context("encoder takes no NV12 source")?;
         let mut f: Format = zeroed();
         f.type_ = BUF_TYPE_OUTPUT_MPLANE;
-        {
+        // SAFETY: pix_mp is the active member for multi-planar types.
+        unsafe {
             f.fmt.pix_mp.width = settings.width;
             f.fmt.pix_mp.height = settings.height;
             f.fmt.pix_mp.pixelformat = src;
             f.fmt.pix_mp.field = FIELD_NONE;
             f.fmt.pix_mp.num_planes = if src == FMT_NV12 { 1 } else { 2 };
+            set_colorimetry(&mut f.fmt.pix_mp, REQUESTED_COLORIMETRY);
         }
         xioctl(fd, VIDIOC_S_FMT, &mut f).context("setting the source format")?;
         let pm = unsafe { f.fmt.pix_mp };
@@ -404,6 +555,7 @@ impl V4l2Encoder {
             settings.width,
             settings.height
         );
+        let colorimetry = colorimetry_of(&pm)?;
         let pf = pm.plane_fmt;
         let (bpl0, size0) = (pf[0].bytesperline as usize, pf[0].sizeimage as usize);
         let (pitch, chroma_offset, sizes) = if np == 1 {
@@ -412,6 +564,7 @@ impl V4l2Encoder {
             ([bpl0, pf[1].bytesperline as usize], 0, [size0, pf[1].sizeimage as usize])
         };
         anyhow::ensure!(pitch[0] >= settings.width as usize, "line pitch {} too small", pitch[0]);
+        let layout = SourceLayout { width: fw, height: fh, fourcc: src, planes: np, pitch, sizes };
 
         let mut p: StreamParm = zeroed();
         p.type_ = BUF_TYPE_OUTPUT_MPLANE;
@@ -444,7 +597,14 @@ impl V4l2Encoder {
         ctrl(CID_H264_I_PERIOD, gop, "I period");
         ctrl(CID_PREPEND_SPSPPS_TO_IDR, 1, "parameter sets before IDR");
 
-        let output = map_queue(fd, BUF_TYPE_OUTPUT_MPLANE, np, 2)?;
+        let output = match memory {
+            SourceMemory::Mmap => map_queue(fd, BUF_TYPE_OUTPUT_MPLANE, np, 2)?,
+            SourceMemory::Dmabuf { buffers } => {
+                let n = request(fd, BUF_TYPE_OUTPUT_MPLANE, MEMORY_DMABUF, buffers).context("VIDIOC_REQBUFS (DMA-BUF)")?;
+                anyhow::ensure!(n >= buffers, "encoder takes {n} source buffers, not {buffers}");
+                Queue { type_: BUF_TYPE_OUTPUT_MPLANE, memory: MEMORY_DMABUF, planes: np, buffers: Vec::new(), queued: vec![false; n as usize] }
+            }
+        };
         let capture = map_queue(fd, BUF_TYPE_CAPTURE_MPLANE, 1, 4)?;
         let mut e = V4l2Encoder {
             file,
@@ -452,9 +612,9 @@ impl V4l2Encoder {
             coded,
             width: settings.width,
             height: settings.height,
-            pitch,
+            layout,
             chroma_offset,
-            sizes,
+            colorimetry,
             output,
             capture,
             frame: 0,
@@ -465,23 +625,33 @@ impl V4l2Encoder {
             e.queue_capture(i)?;
         }
         for t in [BUF_TYPE_OUTPUT_MPLANE, BUF_TYPE_CAPTURE_MPLANE] {
-            let mut t = t as i32;
-            xioctl(fd, VIDIOC_STREAMON, &mut t).context("VIDIOC_STREAMON")?;
+            stream(fd, t, true).context("VIDIOC_STREAMON")?;
         }
         log::info!(
-            "V4L2 encoder {} ({}): {}x{} source {} pitch {}",
+            "V4L2 encoder {} ({}): {}x{} source {} pitch {} from {}, {}",
             e.card,
             path.display(),
             fw,
             fh,
             if np == 1 { "NV12" } else { "NV12M" },
-            pitch[0]
+            pitch[0],
+            if memory == SourceMemory::Mmap { "own buffers" } else { "imported DMA-BUFs" },
+            colorimetry
         );
         Ok(e)
     }
 
     fn fd(&self) -> RawFd {
         self.file.as_raw_fd()
+    }
+
+    pub fn card(&self) -> &str {
+        &self.card
+    }
+
+    /// Layout of the source frames.
+    pub fn source_layout(&self) -> SourceLayout {
+        self.layout
     }
 
     fn queue_capture(&mut self, index: usize) -> Result<()> {
@@ -498,36 +668,25 @@ impl V4l2Encoder {
         Ok(())
     }
 
-    /// Dequeues one buffer of `q`, if one is done.
-    fn dequeue(fd: RawFd, q: &mut Queue) -> io::Result<Option<(usize, u32, u32)>> {
-        let mut p = [zeroed::<Plane>(); 8];
-        let mut b: Buffer = zeroed();
-        b.type_ = q.type_;
-        b.memory = MEMORY_MMAP;
-        b.m = p.as_mut_ptr() as u64;
-        b.length = q.planes as u32;
-        match xioctl(fd, VIDIOC_DQBUF, &mut b) {
-            Ok(()) => {
-                q.queued[b.index as usize] = false;
-                Ok(Some((b.index as usize, p[0].bytesused, b.flags)))
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
-            Err(e) => Err(e),
-        }
+    fn wait(&self, timeout: Duration) -> io::Result<bool> {
+        Ok(poll(self.fd(), libc::POLLIN, timeout)? != 0)
     }
 
-    fn wait(&self, timeout: Duration) -> io::Result<bool> {
-        let mut p = libc::pollfd { fd: self.fd(), events: libc::POLLIN, revents: 0 };
-        let r = unsafe { libc::poll(&mut p, 1, timeout.as_millis() as i32) };
-        if r < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(r > 0)
+    /// Takes back the source buffers the encoder has finished with.
+    pub fn reclaim(&mut self) -> Result<()> {
+        let fd = self.fd();
+        while self.output.dequeue(fd)?.is_some() {}
+        Ok(())
+    }
+
+    /// Whether source buffer `index` is still with the encoder.
+    pub fn source_busy(&self, index: usize) -> bool {
+        self.output.queued.get(index).copied().unwrap_or(true)
     }
 
     fn fill(&mut self, index: usize, f: &Nv12Frame<'_>) {
         let (w, h) = (self.width as usize, self.height as usize);
-        let [p0, p1] = self.pitch;
+        let [p0, p1] = self.layout.pitch;
         let off = self.chroma_offset;
         let maps = &mut self.output.buffers[index];
         {
@@ -541,51 +700,67 @@ impl V4l2Encoder {
             uv[row * p1..row * p1 + w].copy_from_slice(&f.uv[row * f.uv_stride..row * f.uv_stride + w]);
         }
     }
-}
 
-impl VideoEncoder for V4l2Encoder {
-    fn name(&self) -> &'static str {
-        "v4l2"
+    fn force_keyframe(&self) {
+        let mut c = Control { id: CID_FORCE_KEY_FRAME, value: 0 };
+        if let Err(e) = xioctl(self.fd(), VIDIOC_S_CTRL, &mut c) {
+            log::debug!("forcing a keyframe: {e}");
+        }
     }
 
-    fn encode(&mut self, f: &Nv12Frame<'_>, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
-        anyhow::ensure!(f.width == self.width && f.height == self.height, "frame size changed");
-        let fd = self.fd();
-        while Self::dequeue(fd, &mut self.output)?.is_some() {}
-        let Some(index) = self.output.queued.iter().position(|q| !q) else {
-            log::warn!("encoder busy, frame dropped");
-            return Ok(None);
-        };
-        if force_keyframe {
-            let mut c = Control { id: CID_FORCE_KEY_FRAME, value: 0 };
-            if let Err(e) = xioctl(fd, VIDIOC_S_CTRL, &mut c) {
-                log::debug!("forcing a keyframe: {e}");
-            }
-        }
-        self.fill(index, f);
+    /// Queues source buffer `index`; `planes` holds per plane the DMA-BUF
+    /// (none for own buffers) and the buffer length.
+    fn queue_source(&mut self, index: usize, planes: &[(Option<RawFd>, u32)]) -> Result<()> {
         let mut p = [zeroed::<Plane>(); 2];
         for (k, pl) in p.iter_mut().enumerate().take(self.output.planes) {
-            pl.bytesused = self.sizes[k] as u32;
-            pl.length = self.output.buffers[index][k].len as u32;
+            pl.bytesused = self.layout.sizes[k] as u32;
+            pl.length = planes[k].1;
+            if let Some(fd) = planes[k].0 {
+                pl.m = fd as u32 as u64;
+            }
         }
         let mut b: Buffer = zeroed();
         b.index = index as u32;
         b.type_ = BUF_TYPE_OUTPUT_MPLANE;
-        b.memory = MEMORY_MMAP;
+        b.memory = self.output.memory;
         b.m = p.as_mut_ptr() as u64;
         b.length = self.output.planes as u32;
         b.flags = BUF_FLAG_TIMESTAMP_COPY;
         b.field = FIELD_NONE;
         b.timestamp = libc::timeval { tv_sec: (self.frame / 1_000_000) as _, tv_usec: (self.frame % 1_000_000) as _ };
         self.frame += 1;
-        xioctl(fd, VIDIOC_QBUF, &mut b).context("queueing a source buffer")?;
+        xioctl(self.fd(), VIDIOC_QBUF, &mut b).context("queueing a source buffer")?;
         self.output.queued[index] = true;
+        Ok(())
+    }
 
+    /// Encodes the frame in the DMA-BUFs `planes` (descriptor and length
+    /// per plane, laid out as [`Self::source_layout`]). `index` names the
+    /// buffer: the same buffers must come with the same index.
+    pub fn encode_dmabuf(&mut self, index: usize, planes: &[(RawFd, u32)], force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        anyhow::ensure!(self.output.memory == MEMORY_DMABUF, "encoder reads its own buffers");
+        anyhow::ensure!(planes.len() == self.output.planes, "{} planes, encoder takes {}", planes.len(), self.output.planes);
+        self.reclaim()?;
+        if self.source_busy(index) {
+            log::warn!("encoder busy, frame dropped");
+            return Ok(None);
+        }
+        if force_keyframe {
+            self.force_keyframe();
+        }
+        let planes: Vec<(Option<RawFd>, u32)> = planes.iter().map(|&(fd, len)| (Some(fd), len)).collect();
+        self.queue_source(index, &planes)?;
+        self.collect()
+    }
+
+    /// Waits for the bitstream of the queued frame.
+    fn collect(&mut self) -> Result<Option<EncodedUnit>> {
+        let fd = self.fd();
         // A capture buffer with only parameter sets may come first (header
         // mode "separate"); the picture follows in the next one.
         for _ in 0..3 {
             let got = loop {
-                if let Some(d) = Self::dequeue(fd, &mut self.capture)? {
+                if let Some(d) = self.capture.dequeue(fd)? {
                     break Some(d);
                 }
                 if !self.wait(Duration::from_secs(1))? {
@@ -626,19 +801,44 @@ impl VideoEncoder for V4l2Encoder {
     }
 }
 
-impl Drop for V4l2Encoder {
-    fn drop(&mut self) {
-        for t in [BUF_TYPE_OUTPUT_MPLANE, BUF_TYPE_CAPTURE_MPLANE] {
-            let mut t = t as i32;
-            let _ = xioctl(self.fd(), VIDIOC_STREAMOFF, &mut t);
+impl VideoEncoder for V4l2Encoder {
+    fn name(&self) -> &'static str {
+        "v4l2"
+    }
+
+    fn colorimetry(&self) -> Colorimetry {
+        self.colorimetry
+    }
+
+    fn encode(&mut self, f: &Nv12Frame<'_>, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        anyhow::ensure!(f.width == self.width && f.height == self.height, "frame size changed");
+        anyhow::ensure!(self.output.memory == MEMORY_MMAP, "encoder imports its source frames");
+        self.reclaim()?;
+        let Some(index) = self.output.queued.iter().position(|q| !q) else {
+            log::warn!("encoder busy, frame dropped");
+            return Ok(None);
+        };
+        if force_keyframe {
+            self.force_keyframe();
         }
-        self.output.buffers.clear();
-        self.capture.buffers.clear();
-        let _ = request(self.fd(), BUF_TYPE_OUTPUT_MPLANE, 0);
-        let _ = request(self.fd(), BUF_TYPE_CAPTURE_MPLANE, 0);
+        self.fill(index, f);
+        let planes: Vec<(Option<RawFd>, u32)> = self.output.buffers[index].iter().map(|m| (None, m.len as u32)).collect();
+        self.queue_source(index, &planes)?;
+        self.collect()
     }
 }
 
+impl Drop for V4l2Encoder {
+    fn drop(&mut self) {
+        for t in [BUF_TYPE_OUTPUT_MPLANE, BUF_TYPE_CAPTURE_MPLANE] {
+            let _ = stream(self.fd(), t, false);
+        }
+        self.output.buffers.clear();
+        self.capture.buffers.clear();
+        let _ = request(self.fd(), BUF_TYPE_OUTPUT_MPLANE, self.output.memory, 0);
+        let _ = request(self.fd(), BUF_TYPE_CAPTURE_MPLANE, MEMORY_MMAP, 0);
+    }
+}
 use std::os::unix::fs::OpenOptionsExt;
 
 #[cfg(test)]

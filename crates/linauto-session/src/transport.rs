@@ -74,6 +74,10 @@ impl Usbd {
     }
 }
 
+/// Length of one read on the bulk OUT endpoint, as in the Android accessory
+/// function.
+const OUT_REQUEST_SIZE: usize = 16 * 1024;
+
 /// Byte stream over the bulk endpoints. Two threads move the data between
 /// the endpoint files and a socket pair: FunctionFS endpoint files do not
 /// support polling. Each frame goes to the car as one transfer.
@@ -84,7 +88,10 @@ pub fn usb(ep_in: OwnedFd, ep_out: OwnedFd) -> Result<(Reader, Writer)> {
     let mut ep_out = File::from(ep_out);
     let mut ep_in = File::from(ep_in);
     std::thread::Builder::new().name("usb-out".into()).spawn(move || {
-        let mut buf = vec![0u8; 64 * 1024];
+        // Each read is one request on the OUT endpoint, and device
+        // controllers limit the request length (MTU3: 65532 bytes). The
+        // data is a byte stream, so a frame may span several reads.
+        let mut buf = vec![0u8; OUT_REQUEST_SIZE];
         loop {
             match ep_out.read(&mut buf) {
                 Ok(0) => continue,

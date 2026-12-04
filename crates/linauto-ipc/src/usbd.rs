@@ -64,7 +64,7 @@ pub enum ToUsbd {
     /// (for cars that expect the accessory device right away).
     Accessory,
     /// The session with the car ended; the service returns to the normal
-    /// gadget.
+    /// gadget. Sent once for every `Attached`, in order.
     Ended,
 }
 

@@ -52,6 +52,11 @@ enum Phase {
 struct Client {
     id: u64,
     fd: Arc<OwnedFd>,
+    /// Accessory interfaces handed to this session and the ends it
+    /// reported. The session ends each handover once and in order; an end
+    /// that arrives after a newer handover belongs to an older one.
+    handed: u64,
+    ended: u64,
 }
 
 /// Pipe whose read end becomes readable on `stop()`.
@@ -458,6 +463,9 @@ impl Service {
         ffs::enable_zlp(&ep_in);
         let strings = self.strings.clone();
         self.send(&FromUsbd::Attached(strings), &[ep_in.as_raw_fd(), ep_out.as_raw_fd()]);
+        if let Some(c) = self.client.as_mut() {
+            c.handed += 1;
+        }
         log::info!("accessory interface handed to the session");
         self.phase = Phase::Accessory { attached: true, deadline: None };
         Ok(())
@@ -505,7 +513,7 @@ impl Service {
                 let tx = self.tx.clone();
                 let f = fd.clone();
                 std::thread::spawn(move || client_reader(id, f, tx));
-                self.client = Some(Client { id, fd });
+                self.client = Some(Client { id, fd, handed: 0, ended: 0 });
             }
             Event::Client(id, m) => {
                 if self.client.as_ref().map(|c| c.id) != Some(id) {
@@ -527,7 +535,11 @@ impl Service {
                     }
                     ToUsbd::Accessory => self.to_accessory(CarStrings::default())?,
                     ToUsbd::Ended => {
-                        if self.phase != Phase::Normal {
+                        let c = self.client.as_mut().unwrap();
+                        c.ended += 1;
+                        if c.ended < c.handed {
+                            log::info!("session ended an earlier connection; the current one stays");
+                        } else if self.phase != Phase::Normal {
                             log::info!("session ended");
                             self.to_normal()?;
                         }

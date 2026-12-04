@@ -33,6 +33,7 @@ Window {
             color: Theme.railText
         }
         TapHandler {
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             id: tap
             enabled: button.enabled
             onTapped: button.activated()

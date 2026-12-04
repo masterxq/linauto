@@ -30,7 +30,10 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
-        TapHandler { onTapped: sheet.close() }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: sheet.close()
+        }
     }
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -41,7 +44,7 @@ Item {
         height: column.implicitHeight + Theme.px(60)
         radius: Theme.px(34)
         color: Theme.surface
-        TapHandler {}
+        MouseArea { anchors.fill: parent }
         ColumnLayout {
             id: column
             anchors.fill: parent

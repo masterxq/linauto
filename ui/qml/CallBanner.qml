@@ -35,8 +35,8 @@ Rectangle {
         const m = Math.floor(s / 60);
         return m + ":" + String(s % 60).padStart(2, "0");
     }
-    // Swallow touches behind the banner.
-    TapHandler {}
+    // Touches on the banner do not reach what lies behind it.
+    MouseArea { anchors.fill: parent }
 
     RowLayout {
         anchors.fill: parent

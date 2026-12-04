@@ -39,6 +39,7 @@ Item {
         color: Theme.line
     }
     TapHandler {
+        gesturePolicy: TapHandler.ReleaseWithinBounds
         id: tap
         onTapped: row.clicked()
     }
@@ -138,6 +139,7 @@ Item {
                     color: Theme.text
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     id: actionTap
                     onTapped: row.action(modelData.action)
                 }

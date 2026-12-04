@@ -16,7 +16,7 @@ ColumnLayout {
     }
     Text {
         Layout.alignment: Qt.AlignHCenter
-        Layout.maximumWidth: Theme.px(620)
+        Layout.preferredWidth: Math.min(implicitWidth, Theme.px(620))
         text: parent.text
         color: Theme.muted
         font.pixelSize: Theme.px(26)

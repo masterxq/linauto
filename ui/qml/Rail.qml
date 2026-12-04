@@ -47,6 +47,7 @@ Rectangle {
             }
         }
         TapHandler {
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             id: tap
             onTapped: rail.chosen(button.name)
         }

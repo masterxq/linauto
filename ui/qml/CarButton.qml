@@ -42,6 +42,7 @@ Rectangle {
         }
     }
     TapHandler {
+        gesturePolicy: TapHandler.ReleaseWithinBounds
         id: tap
         enabled: button.enabled
         onTapped: button.clicked()

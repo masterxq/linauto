@@ -16,11 +16,11 @@ Rectangle {
 
     visible: false
     anchors.top: parent.top
-    anchors.topMargin: Theme.px(16)
+    anchors.topMargin: Theme.px(6)
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.horizontalCenterOffset: Theme.px(60)
     width: Math.min(Theme.px(1180), parent.width - Theme.px(200))
-    height: Theme.px(120)
+    height: Theme.px(84)
     radius: Theme.px(28)
     color: Theme.surface
     border.width: Theme.px(2)
@@ -37,6 +37,7 @@ Rectangle {
         function onActiveChanged() { toast.visible = false }
     }
     TapHandler {
+        gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: {
             toast.visible = false;
             toast.activated(toast.banner);
@@ -44,11 +45,11 @@ Rectangle {
     }
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Theme.px(22)
-        anchors.rightMargin: Theme.px(22)
+        anchors.leftMargin: Theme.px(14)
+        anchors.rightMargin: Theme.px(8)
         spacing: Theme.px(22)
         Avatar {
-            size: 76
+            size: 60
             icon: toast.banner.icon || "notifications"
             colour: Theme.accent
         }
@@ -59,7 +60,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: toast.banner.title || ""
                 color: Theme.text
-                font.pixelSize: Theme.px(28)
+                font.pixelSize: Theme.px(26)
                 font.weight: Font.Bold
                 elide: Text.ElideRight
             }
@@ -67,17 +68,17 @@ Rectangle {
                 Layout.fillWidth: true
                 text: toast.banner.text || ""
                 color: Theme.muted
-                font.pixelSize: Theme.px(24)
+                font.pixelSize: Theme.px(22)
                 elide: Text.ElideRight
             }
         }
         Rectangle {
-            implicitWidth: Theme.px(80)
-            implicitHeight: Theme.px(80)
-            radius: Theme.px(20)
+            implicitWidth: Theme.px(68)
+            implicitHeight: Theme.px(68)
+            radius: Theme.px(18)
             color: closeTap.pressed ? Theme.chip : Theme.surface2
             CarIcon { anchors.centerIn: parent; source: "window-close"; size: 36 }
-            TapHandler { id: closeTap; onTapped: toast.visible = false }
+            TapHandler { id: closeTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: toast.visible = false }
         }
     }
 }

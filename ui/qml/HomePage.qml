@@ -190,6 +190,7 @@ Item {
                             }
                         }
                         TapHandler {
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
                             id: tileTap
                             onTapped: tile.modelData.icon ? page.showSection(tile.modelData.key) : host.dial(tile.modelData.number)
                         }

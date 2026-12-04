@@ -108,15 +108,19 @@ Item {
                         onClicked: entry.modelData.kind === "sms" ? page.openConversation(entry.modelData.key) : page.openNotification(entry.modelData.id)
                     }
                 }
-                header: Text {
+                header: Item {
                     width: ListView.view.width
-                    visible: host.active && !host.smsAvailable
-                    height: visible ? implicitHeight : 0
-                    padding: Theme.px(14)
-                    text: i18nc("@info", "The SMS service of the phone is not running.")
-                    color: Theme.muted
-                    font.pixelSize: Theme.px(22)
-                    wrapMode: Text.Wrap
+                    height: serviceNote.visible ? serviceNote.implicitHeight : 0
+                    Text {
+                        id: serviceNote
+                        width: parent.width
+                        visible: host.active && !host.smsAvailable
+                        padding: Theme.px(14)
+                        text: i18nc("@info", "The SMS service of the phone is not running.")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(22)
+                        wrapMode: Text.Wrap
+                    }
                 }
                 EmptyNote {
                     anchors.centerIn: parent

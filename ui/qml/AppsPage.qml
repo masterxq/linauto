@@ -42,7 +42,7 @@ Item {
                 elide: Text.ElideRight
             }
         }
-        TapHandler { id: tileTap; onTapped: tile.activated() }
+        TapHandler { id: tileTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tile.activated() }
     }
 
     Flickable {

@@ -126,7 +126,7 @@ Item {
                                 elide: Text.ElideRight
                             }
                         }
-                        TapHandler { id: tileTap; onTapped: host.dial(tile.modelData.number) }
+                        TapHandler { id: tileTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: host.dial(tile.modelData.number) }
                     }
                 }
                 EmptyNote {
@@ -182,6 +182,7 @@ Item {
                     // Letters to jump to
                     ColumnLayout {
                         Layout.fillHeight: true
+                        Layout.fillWidth: false
                         Layout.preferredWidth: Theme.px(44)
                         spacing: 0
                         Repeater {
@@ -194,7 +195,7 @@ Item {
                             }
                             delegate: Text {
                                 required property string modelData
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: Theme.px(44)
                                 Layout.fillHeight: true
                                 text: modelData
                                 color: Theme.muted
@@ -202,6 +203,7 @@ Item {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 TapHandler {
+                                    gesturePolicy: TapHandler.ReleaseWithinBounds
                                     onTapped: {
                                         const list = host.contacts;
                                         for (let i = 0; i < list.length; ++i)
@@ -315,6 +317,7 @@ Item {
                                     }
                                 }
                                 TapHandler {
+                                    gesturePolicy: TapHandler.ReleaseWithinBounds
                                     id: keyTap
                                     onTapped: page.digits += key.modelData[0]
                                     onLongPressed: page.digits += key.modelData[0] === "0" ? "+" : key.modelData[0]

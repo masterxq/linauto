@@ -46,7 +46,7 @@ Item {
             radius: Theme.px(20)
             color: backTap.pressed ? Theme.chip : Theme.surface
             CarIcon { anchors.centerIn: parent; source: "go-previous"; size: 40 }
-            TapHandler { id: backTap; onTapped: bar.back() }
+            TapHandler { id: backTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.back() }
         }
         Text {
             Layout.fillWidth: true
@@ -64,7 +64,7 @@ Item {
             implicitHeight: Theme.px(80)
             radius: Theme.px(22)
             color: Theme.surface
-            TapHandler { onTapped: bar.openMedia() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.openMedia() }
             RowLayout {
                 id: miniRow
                 anchors.fill: parent

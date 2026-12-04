@@ -44,6 +44,7 @@ Rectangle {
                     font.strikeout: option.isLocked
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     id: optionTap
                     onTapped: option.isLocked ? seg.refused(option.modelData.value) : seg.chosen(option.modelData.value)
                 }

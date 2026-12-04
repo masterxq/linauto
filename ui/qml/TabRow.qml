@@ -38,6 +38,7 @@ RowLayout {
                 }
             }
             TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 id: tabTap
                 onTapped: tabs.chosen(tab.modelData.key)
             }

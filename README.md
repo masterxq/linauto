@@ -22,6 +22,7 @@ configurable certificate and key.
 | `crates/linauto-ipc` | Messages between session, compositor and gadget service |
 | `crates/linauto-hu-sim` | Simulated head unit on TCP or USB (host side of accessory mode), for development |
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
+| `crates/linauto-capture` | Recording of car connections (`[capture]` in both configurations) and the tool `linauto-capture` that prints a recording (`dump`) or condenses it (`summary`) |
 | `shell/` | Car user interface (QML, Kirigami) |
 
 ## Building
@@ -62,6 +63,14 @@ effect.
 The phone identity is created on first start. `linauto-usbd` reads
 `/etc/linauto/usbd.toml` and `/etc/linauto/usbd.d/*.toml`; see
 `data/usbd.toml`.
+
+With `[capture] enabled = true` the session records every car connection
+in a directory of its own (messages in plain text after decryption with
+monotonic time stamps, the start of the video stream, the certificates of
+the car) and `linauto-usbd` every control request of the car; nothing
+leaves the phone. `linauto-capture summary <directory>` shows how far a
+connection got, the car, its services and how it ended;
+`linauto-capture dump <directory>` prints every message decoded.
 
 ## License
 

@@ -26,3 +26,10 @@
 #manufacturer = "Linux"
 #product = "Linux phone"
 #serial = ""
+
+[capture]
+# Text log of every control request of the car and every state change
+# (one file per start of the service), for analysis
+#enabled = false
+#dir = "/var/log/linauto"
+#max_total_mb = 50

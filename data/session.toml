@@ -55,3 +55,19 @@ pause_players = true
 require_unlock = true
 # Keep projecting while the phone is locked.
 project_while_locked = true
+
+[capture]
+# Recording of car connections for analysis (read with linauto-capture):
+# a text log per start of the service and per connection a directory with
+# every message in plain text after decryption (media data cut short), the
+# first seconds of the video stream and the certificates of the car. The
+# records contain what the car reports, including its position.
+enabled = false
+# dir = "~/.local/state/linauto/capture"
+# Upper bounds: the whole directory (the oldest recordings are removed),
+# the message record of one connection
+max_total_mb = 300
+max_connection_mb = 128
+video_seconds = 10
+# Transport bytes kept per direction from the start of a connection
+raw_kb = 64

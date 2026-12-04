@@ -16,6 +16,14 @@ use crate::mpris;
 const IDLE: Duration = Duration::from_millis(800);
 /// Upper bound of audio queued for the car.
 const MAX_QUEUE: Duration = Duration::from_millis(500);
+/// Audio collected before the first samples of a stream go out. The car
+/// then holds this much ahead of its playback, which covers the jitter of
+/// capture and transport; a car that starts playing with the first samples
+/// would otherwise run dry between two packets.
+const LEAD: Duration = Duration::from_millis(100);
+/// A stream that got no samples for this long sends what it collected
+/// even if that is less than [`LEAD`].
+const LEAD_FLUSH: Duration = Duration::from_millis(100);
 
 struct Out {
     channel: u8,
@@ -23,10 +31,11 @@ struct Out {
     bytes_per_sec: usize,
     ready: bool,
     started: bool,
+    /// The lead has been collected; samples go out as the car takes them.
+    primed: bool,
     queue: VecDeque<Vec<u8>>,
     queued: usize,
     last_data: Option<Instant>,
-    t0: Instant,
     sent: u64,
 }
 
@@ -65,10 +74,10 @@ impl Router {
                 bytes_per_sec: (a.format.rate * a.format.channels * a.format.bits / 8) as usize,
                 ready: false,
                 started: false,
+                primed: false,
                 queue: VecDeque::new(),
                 queued: 0,
                 last_data: None,
-                t0: Instant::now(),
                 sent: 0,
             })
             .collect();
@@ -146,7 +155,7 @@ impl Router {
         let Some(o) = self.outs.iter_mut().find(|o| o.channel == channel) else { return Ok(()) };
         phone.media_start(channel, 0)?;
         o.started = true;
-        o.t0 = Instant::now();
+        o.primed = false;
         o.sent = 0;
         log::info!("audio channel {channel} started");
         Ok(())
@@ -167,11 +176,19 @@ impl Router {
     /// Sends queued samples while the car accepts them.
     pub fn pump(&mut self, phone: &mut PhoneSession) -> Result<()> {
         for o in self.outs.iter_mut().filter(|o| o.started) {
+            if !o.primed {
+                let lead = o.bytes_per_sec * LEAD.as_millis() as usize / 1000;
+                let stalled = o.last_data.is_none_or(|t| t.elapsed() >= LEAD_FLUSH);
+                if o.queued < lead && !stalled {
+                    continue;
+                }
+                o.primed = true;
+            }
             while phone.media_can_send(o.channel) {
                 let Some(d) = o.queue.pop_front() else { break };
                 o.queued -= d.len();
                 // Presentation time from the amount of audio sent so far.
-                let ts = o.t0.elapsed().as_micros() as u64;
+                let ts = o.sent * 1_000_000 / o.bytes_per_sec.max(1) as u64;
                 phone.media_send(o.channel, ts, &d)?;
                 o.sent += d.len() as u64;
             }
@@ -212,6 +229,8 @@ impl Router {
         if !idle.is_empty() {
             self.release_if_unused(phone)?;
         }
+        // Sends the rest of a stream that stopped before the lead was full.
+        self.pump(phone)?;
         // A suppressed playback that ended allows new focus requests.
         if self.suppressed && self.outs.iter().all(|o| o.last_data.is_none_or(|t| t.elapsed() > IDLE)) {
             self.suppressed = false;

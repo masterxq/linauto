@@ -1,18 +1,34 @@
-//! Rendering into memory and encoding.
+//! Rendering and encoding.
+//!
+//! With a GPU, the scene is composed by GLES into a linear buffer that the
+//! converter of the encoding pipeline reads as a DMA-BUF. A client buffer
+//! that alone covers the whole picture goes to the converter as it is,
+//! without composition. Without a converter, the rendered picture is read
+//! back for the CPU conversion. Without a GPU, Pixman draws into the
+//! pipeline's canvas.
 
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use linauto_encode::{EncoderSettings, Pipeline};
+use linauto_encode::{EncoderSettings, FMT_XRGB8888, Frame, Pipeline};
 use linauto_ipc::ToSession;
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::{Buffer as _, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
+use smithay::backend::renderer::element::{Element, Id, RenderElement, UnderlyingStorage};
+use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::Bind;
+use smithay::backend::renderer::utils::CommitCounter;
+use smithay::backend::renderer::{Bind, ExportMem};
 use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
 use smithay::reexports::pixman;
-use smithay::utils::Transform;
+use smithay::utils::{Physical, Rectangle, Transform};
+use smithay::wayland::dmabuf::get_dmabuf;
+
+use crate::gpu::{Gpu, Picture, frame_of};
 
 /// Picture geometry requested by the session.
 #[derive(Debug, Clone)]
@@ -39,26 +55,56 @@ impl Geometry {
     }
 }
 
+/// Where pictures are drawn.
+enum Surface {
+    /// Content area of the canvas of the pipeline; dropped before it.
+    Canvas(pixman::Image<'static, 'static>),
+    /// Buffer the GPU renders into.
+    Gpu(Picture),
+}
+
 pub struct Target {
     pub geometry: Geometry,
-    /// Content area of the canvas of `pipeline`; dropped before it.
-    image: pixman::Image<'static, 'static>,
+    encoder: String,
+    converter: String,
+    // Dropped before the pipeline.
+    surface: Surface,
     damage: OutputDamageTracker,
     age: usize,
+    /// Client buffer last passed on without composition.
+    direct: Option<(Id, CommitCounter)>,
+    /// Rendered picture read back for the CPU conversion.
+    readback: Vec<u8>,
     pipeline: Pipeline,
 }
 
+/// The picture of one frame.
+enum Picked {
+    Canvas,
+    /// A DMA-BUF; the handle keeps it open until it is encoded.
+    Buffer { frame: Frame, _open: Dmabuf },
+    /// The picture in `Target::readback`, lines of `stride` bytes.
+    Readback { stride: usize },
+}
+
 pub struct Renderer {
-    pub pixman: PixmanRenderer,
+    pixman: PixmanRenderer,
+    /// GLES on a render node; `None`: Pixman.
+    pub gpu: Option<Gpu>,
     pub target: Option<Target>,
     pub running: bool,
     pub credit: u32,
     pub keyframe: bool,
+    /// Client buffers covering the picture go to the encoder directly.
+    pub direct_allowed: bool,
     last_sent: Option<Instant>,
     last_damage: Option<Instant>,
     last_frame: Option<Instant>,
+    /// Input from the car not yet followed by a changed picture.
+    input_at: Option<Instant>,
     start: Instant,
     pub pictures: u64,
+    pub direct_pictures: u64,
 }
 
 /// Longest time without a new picture while the stream runs.
@@ -67,31 +113,74 @@ const KEEPALIVE: Duration = Duration::from_secs(1);
 /// head unit decoders may hold back a few pictures before displaying.
 const SETTLE: Duration = Duration::from_millis(1000);
 
+type GlesElement = smithay::desktop::space::SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>;
+
 impl Renderer {
-    pub fn new() -> Result<Self> {
+    pub fn new(gpu: Option<Gpu>) -> Result<Self> {
         Ok(Self {
             pixman: PixmanRenderer::new().context("pixman renderer")?,
+            gpu,
             target: None,
             running: false,
             credit: 0,
             keyframe: true,
+            direct_allowed: true,
             last_sent: None,
             last_damage: None,
             last_frame: None,
+            input_at: None,
             start: Instant::now(),
             pictures: 0,
+            direct_pictures: 0,
         })
+    }
+
+    pub fn pixman_mut(&mut self) -> &mut PixmanRenderer {
+        &mut self.pixman
     }
 
     pub fn configure(&mut self, g: Geometry, encoder: &str, converter: &str) -> Result<()> {
         anyhow::ensure!(g.width % 2 == 0 && g.height % 2 == 0 && g.width > g.margin_w && g.height > g.margin_h, "invalid geometry {g:?}");
-        let (cw, ch) = g.content();
-        let (ox, oy) = g.offset();
         // Release the devices of the previous picture size first.
         self.target = None;
-        let settings = EncoderSettings { width: g.width, height: g.height, fps: g.fps, bitrate: g.width * g.height * g.fps / 8 };
-        let mut pipeline = Pipeline::new(encoder, converter, &settings)?;
-        let canvas = pipeline.canvas();
+        let target = match self.gpu.as_mut() {
+            Some(gpu) => Self::gpu_target(gpu, &g, encoder, converter),
+            None => Self::canvas_target(&g, encoder, converter),
+        };
+        let target = match target {
+            Ok(t) => t,
+            Err(e) if self.gpu.is_some() => {
+                log::error!("GPU rendering not possible ({e:#}), rendering with Pixman");
+                self.gpu = None;
+                Self::canvas_target(&g, encoder, converter)?
+            }
+            Err(e) => return Err(e),
+        };
+        log::info!(
+            "output {}x{} (content {}x{}) at {} fps, {}: {}",
+            g.width,
+            g.height,
+            target.geometry.content().0,
+            target.geometry.content().1,
+            g.fps,
+            if self.gpu.is_some() { "GLES" } else { "Pixman" },
+            target.pipeline.description()
+        );
+        self.target = Some(target);
+        self.keyframe = true;
+        self.direct_allowed = true;
+        Ok(())
+    }
+
+    fn settings(g: &Geometry) -> EncoderSettings {
+        EncoderSettings { width: g.width, height: g.height, fps: g.fps, bitrate: g.width * g.height * g.fps / 8 }
+    }
+
+    fn canvas_target(g: &Geometry, encoder: &str, converter: &str) -> Result<Target> {
+        let (cw, ch) = g.content();
+        let (ox, oy) = g.offset();
+        let mut pipeline = Pipeline::new(encoder, converter, &Self::settings(g), None)?;
+        let canvas = pipeline.canvas()?;
         anyhow::ensure!(canvas.width >= g.width && canvas.height >= g.height, "canvas smaller than the picture");
         // SAFETY: the content area lies inside the canvas, which lives as
         // long as the pipeline; the image is dropped before the pipeline.
@@ -106,11 +195,33 @@ impl Renderer {
             )
         }
         .map_err(|_| anyhow::anyhow!("creating the canvas image"))?;
-        log::info!("output {}x{} (content {cw}x{ch}) at {} fps: {}", g.width, g.height, g.fps, pipeline.description());
         let damage = OutputDamageTracker::new((cw as i32, ch as i32), g.scale, Transform::Normal);
-        self.target = Some(Target { geometry: g, image, damage, age: 0, pipeline });
-        self.keyframe = true;
-        Ok(())
+        Ok(Target {
+            geometry: g.clone(),
+            encoder: encoder.into(),
+            converter: converter.into(),
+            surface: Surface::Canvas(image), damage, age: 0, direct: None, readback: Vec::new(), pipeline })
+    }
+
+    fn gpu_target(gpu: &mut Gpu, g: &Geometry, encoder: &str, converter: &str) -> Result<Target> {
+        let settings = Self::settings(g);
+        let mut pipeline = Pipeline::new(encoder, converter, &settings, None)?;
+        let layout = pipeline.frame_layout();
+        let picture = gpu.allocate(layout.width, layout.height)?;
+        let frame = frame_of(&picture.dmabuf).context("picture buffer layout")?;
+        if !pipeline.accepts(&frame) {
+            // The converter reads lines at the pitch of the GPU buffer.
+            drop(pipeline);
+            pipeline = Pipeline::new(encoder, converter, &settings, Some(frame.stride as usize))?;
+            anyhow::ensure!(pipeline.accepts(&frame), "encoder takes no picture of {frame:?}");
+        }
+        // The whole picture: the content area is placed by relocation.
+        let damage = OutputDamageTracker::new((g.width as i32, g.height as i32), g.scale, Transform::Normal);
+        Ok(Target {
+            geometry: g.clone(),
+            encoder: encoder.into(),
+            converter: converter.into(),
+            surface: Surface::Gpu(picture), damage, age: 0, direct: None, readback: Vec::new(), pipeline })
     }
 
     pub fn period(&self) -> Duration {
@@ -124,6 +235,11 @@ impl Renderer {
         self.last_frame.map(|l| l.elapsed()).unwrap_or(Duration::MAX)
     }
 
+    /// Notes input from the car, for the time until the picture changes.
+    pub fn input(&mut self) {
+        self.input_at.get_or_insert_with(Instant::now);
+    }
+
     /// Renders the scene; encodes and returns messages for the session if
     /// a picture is due.
     pub fn frame(&mut self, output: &Output, space: &Space<Window>) -> Result<Vec<ToSession>> {
@@ -132,28 +248,38 @@ impl Renderer {
             return Ok(Vec::new());
         }
         self.last_frame = Some(Instant::now());
-        t.pipeline.begin_cpu_access()?;
-        let rendered = (|| {
-            let mut fb = self.pixman.bind(&mut t.image)?;
-            let res = smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<PixmanRenderer>, _, _>(
-                output,
-                &mut self.pixman,
-                &mut fb,
-                1.0,
-                t.age,
-                [space],
-                &[],
-                &mut t.damage,
-                [0.0, 0.0, 0.0, 1.0],
-            )
-            .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
-            anyhow::Ok(res.damage.is_some_and(|d| !d.is_empty()))
-        })();
-        let ended = t.pipeline.end_cpu_access();
-        let damaged = rendered?;
-        ended?;
-        t.age = 1;
-        log::trace!("rendered, damage {damaged}");
+        let (damaged, picked) = match &mut t.surface {
+            Surface::Canvas(image) => {
+                t.pipeline.begin_cpu_access()?;
+                let rendered = (|| {
+                    let mut fb = self.pixman.bind(image)?;
+                    let res = smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<PixmanRenderer>, _, _>(
+                        output,
+                        &mut self.pixman,
+                        &mut fb,
+                        1.0,
+                        t.age,
+                        [space],
+                        &[],
+                        &mut t.damage,
+                        [0.0, 0.0, 0.0, 1.0],
+                    )
+                    .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
+                    anyhow::Ok(res.damage.is_some_and(|d| !d.is_empty()))
+                })();
+                let ended = t.pipeline.end_cpu_access();
+                let damaged = rendered?;
+                ended?;
+                t.age = 1;
+                (damaged, Picked::Canvas)
+            }
+            Surface::Gpu(_) => {
+                let gpu = self.gpu.as_mut().context("GPU target without a GPU")?;
+                gpu_frame(gpu, t, output, space, self.direct_allowed)?
+            }
+        };
+        let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
+        log::trace!("rendered, damage {damaged}, direct {direct}");
         if damaged {
             self.last_damage = Some(Instant::now());
         }
@@ -162,8 +288,34 @@ impl Renderer {
         if !due {
             return Ok(Vec::new());
         }
+        let encoded = match &picked {
+            Picked::Canvas => t.pipeline.encode(self.keyframe),
+            Picked::Buffer { frame, .. } => t.pipeline.encode_frame(frame, self.keyframe),
+            Picked::Readback { stride } => t.pipeline.encode_pixels(&t.readback, *stride, self.keyframe),
+        };
+        let encoded = match encoded {
+            Ok(u) => u,
+            Err(e) if direct => {
+                // Client buffers are composed until the next configuration.
+                log::warn!("client buffer not encodable ({e:#}), composing instead");
+                self.direct_allowed = false;
+                t.direct = None;
+                t.age = 0;
+                return Ok(Vec::new());
+            }
+            Err(e) if self.gpu.is_some() => {
+                log::error!("encoding the rendered picture failed ({e:#}), rendering with Pixman");
+                let (g, encoder, converter) = (t.geometry.clone(), t.encoder.clone(), t.converter.clone());
+                drop(picked);
+                self.gpu = None;
+                self.configure(g, &encoder, &converter)?;
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        };
+        drop(picked);
         let mut out = Vec::new();
-        if let Some(u) = t.pipeline.encode(self.keyframe)? {
+        if let Some(u) = encoded {
             if let Some(c) = u.config {
                 out.push(ToSession::CodecConfig(c));
             }
@@ -176,6 +328,14 @@ impl Renderer {
             self.keyframe = false;
             self.last_sent = Some(Instant::now());
             self.pictures += 1;
+            if direct {
+                self.direct_pictures += 1;
+            }
+            if damaged {
+                if let Some(i) = self.input_at.take() {
+                    log::debug!("changed picture {:.1} ms after input{}", i.elapsed().as_secs_f64() * 1e3, if direct { " (direct)" } else { "" });
+                }
+            }
         }
         Ok(out)
     }
@@ -189,4 +349,100 @@ impl Renderer {
             l.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
         }
     }
+}
+
+/// Renders the scene on the GPU, or picks the client buffer that alone
+/// makes the picture. Returns whether the picture changed.
+fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Window>, direct_allowed: bool) -> Result<(bool, Picked)> {
+    let scale = output.current_scale().fractional_scale();
+    let elements: Vec<GlesElement> = smithay::desktop::space::space_render_elements(&mut gpu.renderer, [space], output, 1.0)
+        .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
+    let converter = t.pipeline.hardware_conversion();
+    if direct_allowed && converter {
+        if let Some((frame, dmabuf, key)) = direct_frame(&mut gpu.renderer, &elements, t, scale) {
+            let changed = t.direct.as_ref() != Some(&key);
+            t.direct = Some(key);
+            // Composition starts afresh after direct pictures.
+            t.age = 0;
+            return Ok((changed, Picked::Buffer { frame, _open: dmabuf }));
+        }
+    }
+    t.direct = None;
+    let (ox, oy) = t.geometry.offset();
+    let elements: Vec<RelocateRenderElement<GlesElement>> = elements
+        .into_iter()
+        .map(|e| RelocateRenderElement::from_element(e, (ox as i32, oy as i32), Relocate::Relative))
+        .collect();
+    let Surface::Gpu(picture) = &mut t.surface else { anyhow::bail!("no GPU picture buffer") };
+    let frame = frame_of(&picture.dmabuf).context("picture buffer layout")?;
+    let dmabuf = picture.dmabuf.clone();
+    let mut fb = gpu.renderer.bind(&mut picture.dmabuf).map_err(|e| anyhow::anyhow!("binding the picture buffer: {e:?}"))?;
+    let res = t
+        .damage
+        .render_output(&mut gpu.renderer, &mut fb, t.age, &elements, [0.0, 0.0, 0.0, 1.0])
+        .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
+    let damaged = res.damage.is_some_and(|d| !d.is_empty());
+    // V4L2 devices do not wait for the fences of imported buffers.
+    res.sync.wait().map_err(|_| anyhow::anyhow!("waiting for the GPU interrupted"))?;
+    let first = t.age == 0;
+    t.age = 1;
+    if converter {
+        return Ok((damaged, Picked::Buffer { frame, _open: dmabuf }));
+    }
+    // Read back through the GPU: a CPU mapping of the buffer may be
+    // uncached device memory.
+    if damaged || first || t.readback.is_empty() {
+        let region = Rectangle::from_size((frame.width as i32, frame.height as i32).into());
+        let mapping = gpu.renderer.copy_framebuffer(&fb, region, Fourcc::Xrgb8888).map_err(|e| anyhow::anyhow!("reading back: {e:?}"))?;
+        let data = gpu.renderer.map_texture(&mapping).map_err(|e| anyhow::anyhow!("reading back: {e:?}"))?;
+        t.readback.clear();
+        t.readback.extend_from_slice(data);
+    }
+    Ok((damaged, Picked::Readback { stride: frame.width as usize * 4 }))
+}
+
+/// The client buffer that makes the whole picture: the topmost element,
+/// covering the content area unscaled, opaque or with nothing behind it.
+/// Premultiplied alpha over the black background is the colour itself, so
+/// the alpha channel can be ignored then.
+fn direct_frame(
+    renderer: &mut GlesRenderer,
+    elements: &[GlesElement],
+    t: &Target,
+    scale: f64,
+) -> Option<(Frame, Dmabuf, (Id, CommitCounter))> {
+    if t.geometry.offset() != (0, 0) {
+        return None;
+    }
+    let top = elements.first()?;
+    let (cw, ch) = t.geometry.content();
+    let full: Rectangle<i32, Physical> = Rectangle::from_size((cw as i32, ch as i32).into());
+    let reject = |why: &str| {
+        log::trace!("composing: {why}");
+        None
+    };
+    if top.geometry(scale.into()) != full || top.transform() != Transform::Normal || top.alpha() < 1.0 {
+        return reject("topmost element does not cover the picture");
+    }
+    let dmabuf = match top.underlying_storage(renderer) {
+        Some(UnderlyingStorage::Wayland(buffer)) => match get_dmabuf(buffer) {
+            Ok(d) => d.clone(),
+            Err(_) => return reject("no DMA-BUF"),
+        },
+        _ => return reject("no client buffer"),
+    };
+    if top.src() != Rectangle::from_size(dmabuf.size().to_f64()) {
+        return reject("buffer cropped or scaled");
+    }
+    let Some(frame) = frame_of(&dmabuf) else { return reject("buffer layout") };
+    let opaque = frame.fourcc == FMT_XRGB8888
+        || elements.len() == 1
+        || full.subtract_rects(top.opaque_regions(scale.into())).is_empty();
+    if !opaque {
+        return reject("translucent buffer over other elements");
+    }
+    if !t.pipeline.accepts(&frame) {
+        return reject("buffer format or pitch");
+    }
+    Some((frame, dmabuf, (top.id().clone(), top.current_commit())))
 }

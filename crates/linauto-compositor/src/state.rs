@@ -2,7 +2,11 @@
 
 use std::time::Instant;
 
+use smithay::backend::allocator::Buffer as _;
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::renderer::ImportDma;
 use smithay::delegate_compositor;
+use smithay::delegate_dmabuf;
 use smithay::delegate_layer_shell;
 use smithay::delegate_output;
 use smithay::delegate_seat;
@@ -22,12 +26,15 @@ use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_to
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_output, wl_seat, wl_surface::WlSurface};
-use smithay::reexports::wayland_server::{Client, DisplayHandle};
+use smithay::reexports::calloop::{Interest, LoopHandle};
+use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{Logical, Point, Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState,
+    add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states, BufferAssignment, CompositorClientState,
+    CompositorHandler, CompositorState, SurfaceAttributes,
 };
+use smithay::wayland::dmabuf::{get_dmabuf, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
@@ -52,6 +59,7 @@ impl ClientData for ClientState {
 
 pub struct State {
     pub start: Instant,
+    pub loop_handle: LoopHandle<'static, State>,
     pub display: DisplayHandle,
     pub socket_name: String,
     pub space: Space<Window>,
@@ -64,6 +72,9 @@ pub struct State {
     pub xdg_decoration_state: XdgDecorationState,
     pub layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
+    pub dmabuf_state: DmabufState,
+    /// linux-dmabuf, offered while the GPU renders.
+    pub dmabuf_global: Option<DmabufGlobal>,
     #[allow(dead_code, reason = "owns the global")]
     pub output_manager_state: OutputManagerState,
     #[allow(dead_code, reason = "owns the global")]
@@ -78,6 +89,8 @@ pub struct State {
     pub seat: Seat<State>,
     pub output: Option<Output>,
     pub render: Renderer,
+    /// A frame is queued to run once the event loop is idle.
+    pub frame_scheduled: bool,
     pub shell_command: Vec<String>,
     pub shell_started: bool,
     pub children: Vec<std::process::Child>,
@@ -219,6 +232,30 @@ impl State {
         None
     }
 
+    /// Produces a frame as soon as the event loop is idle if a picture may
+    /// be sent now; otherwise the picture clock takes the change.
+    pub fn schedule_frame(&mut self) {
+        let r = &self.render;
+        if self.frame_scheduled || !r.running || r.credit == 0 || r.since_last_frame() < r.period() {
+            return;
+        }
+        self.frame_scheduled = true;
+        self.loop_handle.insert_idle(|state| {
+            state.frame_scheduled = false;
+            state.produce_frame();
+        });
+    }
+
+    /// Withdraws linux-dmabuf once rendering fell back to Pixman.
+    pub fn check_dmabuf_global(&mut self) {
+        if self.render.gpu.is_none() {
+            if let Some(g) = self.dmabuf_global.take() {
+                log::info!("linux-dmabuf withdrawn");
+                self.dmabuf_state.disable_global::<State>(&self.display, &g);
+            }
+        }
+    }
+
     /// Renders and, if due, encodes a picture for the session.
     pub fn produce_frame(&mut self) {
         let Some(output) = self.output.clone() else { return };
@@ -231,6 +268,7 @@ impl State {
             }
             Err(e) => log::error!("{e:#}"),
         }
+        self.check_dmabuf_global();
         if rendering {
             self.render.send_frames(&output, &self.space, self.start.elapsed());
         }
@@ -246,11 +284,13 @@ impl State {
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .env_remove(linauto_ipc::FD_ENV);
-        // The compositor offers shared memory buffers only: clients render
-        // in software.
-        for (k, v) in [("QT_QUICK_BACKEND", "software"), ("GSK_RENDERER", "cairo"), ("LIBGL_ALWAYS_SOFTWARE", "1")] {
-            if std::env::var_os(k).is_none() {
-                cmd.env(k, v);
+        // Without the GPU the compositor offers shared memory buffers only:
+        // clients render in software.
+        if self.render.gpu.is_none() {
+            for (k, v) in [("QT_QUICK_BACKEND", "software"), ("GSK_RENDERER", "cairo"), ("LIBGL_ALWAYS_SOFTWARE", "1")] {
+                if std::env::var_os(k).is_none() {
+                    cmd.env(k, v);
+                }
             }
         }
         match cmd.spawn() {
@@ -274,6 +314,30 @@ impl CompositorHandler for State {
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
         &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    /// A new DMA-BUF takes effect once the client's rendering into it has
+    /// finished: devices reading it later do not wait for its fences.
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            let dmabuf = with_states(surface, |s| {
+                match s.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref() {
+                    Some(BufferAssignment::NewBuffer(b)) => get_dmabuf(b).ok().cloned(),
+                    _ => None,
+                }
+            });
+            let Some(dmabuf) = dmabuf else { return };
+            let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) else { return };
+            let Some(client) = surface.client() else { return };
+            let res = state.loop_handle.insert_source(source, move |_, _, state| {
+                let dh = state.display.clone();
+                state.client_compositor_state(&client).blocker_cleared(state, &dh);
+                Ok(())
+            });
+            if res.is_ok() {
+                add_blocker(surface, blocker);
+            }
+        });
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -323,6 +387,29 @@ impl CompositorHandler for State {
                 if changed {
                     self.arrange_windows();
                 }
+            }
+        }
+        self.schedule_frame();
+    }
+}
+
+impl DmabufHandler for State {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    fn dmabuf_imported(&mut self, _global: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        let res = match self.render.gpu.as_mut() {
+            Some(gpu) => gpu.renderer.import_dmabuf(&dmabuf, None).map(|_| ()).map_err(|e| format!("{e:?}")),
+            None => self.render.pixman_mut().import_dmabuf(&dmabuf, None).map(|_| ()).map_err(|e| format!("{e:?}")),
+        };
+        match res {
+            Ok(()) => {
+                let _ = notifier.successful::<State>();
+            }
+            Err(e) => {
+                log::warn!("client buffer {:?} not importable: {e}", dmabuf.format());
+                notifier.failed();
             }
         }
     }
@@ -455,6 +542,7 @@ impl OutputHandler for State {
 }
 
 delegate_compositor!(State);
+delegate_dmabuf!(State);
 delegate_shm!(State);
 delegate_seat!(State);
 delegate_xdg_shell!(State);

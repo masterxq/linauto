@@ -7,6 +7,7 @@
 #[cfg(feature = "moblix")]
 mod backnav;
 mod carbus;
+mod gpu;
 mod input;
 mod render;
 mod state;
@@ -28,6 +29,7 @@ use smithay::reexports::calloop::{EventLoop, Interest, LoopSignal, Mode as CMode
 use smithay::reexports::wayland_server::Display;
 use smithay::utils::Transform;
 use smithay::wayland::compositor::CompositorState;
+use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::output::OutputManagerState;
@@ -39,15 +41,31 @@ use smithay::wayland::socket::ListeningSocketSource;
 
 use state::{ClientState, State};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RendererChoice {
+    /// GLES if a render node works, else Pixman.
+    Auto,
+    Gles,
+    Pixman,
+}
+
 struct Options {
     shell: Vec<String>,
     socket: Option<String>,
     /// Output scale; `None`: from the display density of the car.
     scale: Option<f64>,
+    renderer: RendererChoice,
+    render_node: Option<std::path::PathBuf>,
 }
 
 fn parse_args() -> Result<Options> {
-    let mut o = Options { shell: vec!["linauto-shell".into()], socket: None, scale: None };
+    let mut o = Options {
+        shell: vec!["linauto-shell".into()],
+        socket: None,
+        scale: None,
+        renderer: RendererChoice::Auto,
+        render_node: None,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -58,8 +76,20 @@ fn parse_args() -> Result<Options> {
                 let v = args.next().context("--scale needs a value")?;
                 o.scale = if v == "auto" { None } else { Some(v.parse::<f64>()?.clamp(0.5, 4.0)) };
             }
+            "--renderer" => {
+                o.renderer = match args.next().context("--renderer needs a value")?.as_str() {
+                    "auto" => RendererChoice::Auto,
+                    "gles" => RendererChoice::Gles,
+                    "pixman" => RendererChoice::Pixman,
+                    v => anyhow::bail!("unknown renderer {v}"),
+                }
+            }
+            "--render-node" => o.render_node = Some(args.next().context("--render-node needs a path")?.into()),
             "-h" | "--help" => {
-                println!("usage: linauto-compositor [--shell COMMAND | --no-shell] [--socket NAME] [--scale auto|FACTOR]");
+                println!(
+                    "usage: linauto-compositor [--shell COMMAND | --no-shell] [--socket NAME] [--scale auto|FACTOR]\n\
+                     \x20                         [--renderer auto|gles|pixman] [--render-node PATH]"
+                );
                 std::process::exit(0);
             }
             other => anyhow::bail!("unknown argument {other}"),
@@ -142,8 +172,29 @@ fn main() -> Result<()> {
     })
     .map_err(|e| e.error)?;
 
+    let gpu = match opts.renderer {
+        RendererChoice::Pixman => None,
+        choice => match gpu::Gpu::open(opts.render_node.as_deref()) {
+            Ok(g) => Some(g),
+            Err(e) if choice == RendererChoice::Auto => {
+                log::info!("no GPU rendering ({e:#}), rendering with Pixman");
+                None
+            }
+            Err(e) => return Err(e),
+        },
+    };
+    let mut dmabuf_state = DmabufState::new();
+    let dmabuf_global = match &gpu {
+        Some(g) => {
+            let feedback = DmabufFeedbackBuilder::new(g.node.dev_id(), g.formats.iter().copied()).build()?;
+            Some(dmabuf_state.create_global_with_default_feedback::<State>(&dh, &feedback))
+        }
+        None => None,
+    };
+
     let mut st = State {
         start: std::time::Instant::now(),
+        loop_handle: event_loop.handle(),
         display: dh.clone(),
         socket_name,
         space: Space::default(),
@@ -154,6 +205,8 @@ fn main() -> Result<()> {
         xdg_decoration_state: XdgDecorationState::new::<State>(&dh),
         layer_shell_state: WlrLayerShellState::new::<State>(&dh),
         shm_state: ShmState::new::<State>(&dh, vec![]),
+        dmabuf_state,
+        dmabuf_global,
         output_manager_state: OutputManagerState::new_with_xdg_output::<State>(&dh),
         fractional_scale_state: FractionalScaleManagerState::new::<State>(&dh),
         viewporter_state: ViewporterState::new::<State>(&dh),
@@ -163,7 +216,8 @@ fn main() -> Result<()> {
         seat_state,
         seat,
         output: None,
-        render: render::Renderer::new()?,
+        render: render::Renderer::new(gpu)?,
+        frame_scheduled: false,
         shell_command: opts.shell,
         shell_started: false,
         children: Vec::new(),
@@ -213,9 +267,13 @@ fn main() -> Result<()> {
     // Picture clock. The period follows the configured frame rate and
     // counts from the previous deadline, so that the time a picture takes
     // does not lower the rate; after an overrun the next picture is due at
-    // once, without catching up on the missed ones.
+    // once, without catching up on the missed ones. A commit may produce a
+    // frame between two deadlines (State::schedule_frame); the next
+    // deadline then passes if it comes too early.
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), move |deadline, _, state| {
-        state.produce_frame();
+        if state.render.since_last_frame().saturating_add(CLOCK_SLACK) >= state.render.period() {
+            state.produce_frame();
+        }
         let next = deadline + state.render.period();
         TimeoutAction::ToInstant(next.max(std::time::Instant::now()))
     })
@@ -232,7 +290,7 @@ fn main() -> Result<()> {
         let _ = c.kill();
         let _ = c.wait();
     }
-    log::info!("{} pictures encoded", st.render.pictures);
+    log::info!("{} pictures encoded, {} of them from client buffers", st.render.pictures, st.render.direct_pictures);
     Ok(())
 }
 
@@ -247,6 +305,9 @@ mod tests {
         assert_eq!(super::scale_for_density(320), 2.0);
     }
 }
+
+/// Tolerance of the picture clock against the time of the previous frame.
+const CLOCK_SLACK: Duration = Duration::from_millis(2);
 
 fn quit(_state: &mut State, signal: &LoopSignal) {
     signal.stop();
@@ -263,7 +324,9 @@ fn handle_command(state: &mut State, m: ToCompositor) {
         ToCompositor::Configure { width, height, margin_w, margin_h, fps, density, encoder, converter } => {
             let scale = state.scale_option.unwrap_or_else(|| scale_for_density(density));
             let g = render::Geometry { width, height, margin_w, margin_h, fps: fps.max(1), scale };
-            if let Err(e) = state.render.configure(g.clone(), &encoder, &converter) {
+            let configured = state.render.configure(g.clone(), &encoder, &converter);
+            state.check_dmabuf_global();
+            if let Err(e) = configured {
                 log::error!("configure: {e:#}");
                 return;
             }
@@ -314,8 +377,18 @@ fn handle_command(state: &mut State, m: ToCompositor) {
             }
         }
         ToCompositor::Keyframe => state.render.keyframe = true,
-        ToCompositor::Touch { action, id, x, y } => input::touch(state, action, id, x, y),
-        ToCompositor::Key { code, down } => input::key(state, code, down),
+        ToCompositor::Touch { action, id, x, y } => {
+            if action == linauto_ipc::TouchAction::Down {
+                state.render.input();
+            }
+            input::touch(state, action, id, x, y)
+        }
+        ToCompositor::Key { code, down } => {
+            if down {
+                state.render.input();
+            }
+            input::key(state, code, down)
+        }
         ToCompositor::Relative { code, delta } => input::relative(state, code, delta),
     }
 }

@@ -14,7 +14,8 @@ moblix = ["dep:wayland-scanner"]
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
-smithay = { workspace = true, features = ["wayland_frontend", "desktop", "renderer_pixman"] }
+smithay = { workspace = true, features = ["wayland_frontend", "desktop", "renderer_pixman", "renderer_gl", "backend_egl", "backend_gbm"] }
+libc = "0.2"
 linauto-ipc.workspace = true
 linauto-encode.workspace = true
 tokio.workspace = true

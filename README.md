@@ -23,22 +23,40 @@ configurable certificate and key.
 | `crates/linauto-hu-sim` | Simulated head unit on TCP or USB (host side of accessory mode), for development |
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
 | `crates/linauto-capture` | Recording of car connections (`[capture]` in both configurations) and the tool `linauto-capture` that prints a recording (`dump`) or condenses it (`summary`) |
-| `shell/` | Car user interface (QML, Kirigami) |
+| `ui/` | `linauto-ui`, the car user interface (Qt Quick, KDE Frameworks), its data sources, and the settings module "Car" for Plasma |
 
 ## Building
 
     cargo build --release
-    cmake -S shell -B build-shell && cmake --build build-shell
+    cmake -S ui -B build-ui && cmake --build build-ui
 
 Requirements: Rust 1.85, OpenSSL, PipeWire, pixman, GBM and libxkbcommon
 development files, a C/C++ compiler (OpenH264 is built from source by the
-`openh264` crate). The shell needs Qt 6 (Quick, DBus), Kirigami and
-layer-shell-qt. `debian/build.sh` builds the Debian packages in a container.
+`openh264` crate). The user interface needs Qt 6.6 (Quick, DBus), KDE
+Frameworks 6.8 (I18n, Config, People, KCMUtils, CoreAddons, Kirigami at run
+time), extra-cmake-modules and layer-shell-qt. `debian/build.sh` builds the
+Debian packages in a container.
 
 Build option `moblix` (Cargo feature of `linauto-compositor`, CMake option
-`MOBLIX` of the shell): the compositor offers `kde_back_navigation_v1`, so
-that back from the car reaches applications that report where it has an
-effect.
+`MOBLIX` of the user interface): the compositor offers
+`kde_back_navigation_v1`, so that back from the car reaches applications
+that report where it has an effect.
+
+## Car user interface
+
+![Start screen](docs/images/ui-home.png)
+
+`linauto-ui` shows a start screen (what is playing, recent messages and
+calls, frequent contacts), phone (recent calls, frequent contacts, contacts,
+keypad; calls through ModemManager, the call audio stays on the phone),
+messages (SMS of the Spacebar service, notifications of applications,
+replies with prepared texts), media (MPRIS players) and settings (colours
+following the car's night mode or fixed, language, "do not disturb",
+privacy rules per application). Applications enabled for the car can still
+be shown by projecting their window. How it works and how applications
+appear in the car: [docs/architecture.md](docs/architecture.md).
+
+![Messages at night](docs/images/ui-messages-night.png)
 
 ## System requirements
 

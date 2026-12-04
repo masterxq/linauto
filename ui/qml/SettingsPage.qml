@@ -145,36 +145,45 @@ Item {
             property int showValue: { settings.revision; return settings.ownShow(""); }
             property int speakValue: { settings.revision; return settings.ownSpeak(""); }
             width: ListView.view ? ListView.view.width : 0
-            implicitHeight: Math.max(Theme.px(104), flow.implicitHeight + Theme.px(16))
+            implicitHeight: Math.max(Theme.px(104), grid.implicitHeight + Theme.px(16))
             Rectangle {
                 visible: rule.kind !== "default"
                 width: parent.width
                 height: 1
                 color: Theme.line
             }
-            RowLayout {
-                anchors.fill: parent
-                spacing: Theme.px(20)
-                Avatar {
-                    visible: rule.kind !== "default"
-                    size: 60
-                    icon: rule.icon
-                    colour: rule.kind === "phone" ? "#27ae60" : rule.kind === "sms" ? "#3498db" : "#7f8c8d"
-                }
-                Text {
-                    Layout.preferredWidth: Theme.px(rule.kind === "default" ? 300 : 220)
-                    text: rule.title
-                    color: Theme.text
-                    font.pixelSize: Theme.px(27)
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+            // Name and choices side by side, or below each other on narrow displays.
+            GridLayout {
+                id: grid
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                columns: rule.width > Theme.px(1100) ? 2 : 1
+                columnSpacing: Theme.px(20)
+                rowSpacing: Theme.px(8)
+                RowLayout {
+                    spacing: Theme.px(20)
+                    Avatar {
+                        visible: rule.kind !== "default"
+                        size: 60
+                        icon: rule.icon
+                        colour: rule.kind === "phone" ? "#27ae60" : rule.kind === "sms" ? "#3498db" : "#7f8c8d"
+                    }
+                    Text {
+                        Layout.preferredWidth: Theme.px(rule.kind === "default" ? 300 : 220)
+                        Layout.fillWidth: grid.columns === 1
+                        text: rule.title
+                        color: Theme.text
+                        font.pixelSize: Theme.px(27)
+                        font.weight: Font.DemiBold
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
                 }
                 Flow {
-                    id: flow
                     Layout.fillWidth: true
-                    layoutDirection: Qt.RightToLeft
+                    layoutDirection: grid.columns === 2 ? Qt.RightToLeft : Qt.LeftToRight
                     spacing: Theme.px(12)
                     Segmented {
                         visible: rule.kind !== "phone"

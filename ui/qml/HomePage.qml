@@ -34,15 +34,16 @@ Item {
 
         Card {
             id: mediaCard
-            Layout.preferredWidth: Theme.px(page.wide ? 780 : 640)
+            Layout.preferredWidth: Theme.px(page.wide ? 700 : 480)
             Layout.fillHeight: true
             RowLayout {
                 anchors.fill: parent
                 spacing: Theme.px(30)
                 Cover {
                     Layout.alignment: Qt.AlignVCenter
+                    visible: page.wide
                     source: media.artUrl
-                    size: page.wide ? 300 : 220
+                    size: page.wide ? 260 : 200
                 }
                 ColumnLayout {
                     Layout.fillWidth: true

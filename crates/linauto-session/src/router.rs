@@ -18,9 +18,10 @@ const IDLE: Duration = Duration::from_millis(800);
 const MAX_QUEUE: Duration = Duration::from_millis(500);
 /// Audio collected before the first samples of a stream go out. The car
 /// then holds this much ahead of its playback, which covers the jitter of
-/// capture and transport; a car that starts playing with the first samples
-/// would otherwise run dry between two packets.
-const LEAD: Duration = Duration::from_millis(100);
+/// capture and transport and a car that reads its buffer in large periods
+/// (openauto: about 105 ms at once); a car that starts playing with the
+/// first samples would otherwise run dry between two packets.
+const LEAD: Duration = Duration::from_millis(200);
 /// A stream that got no samples for this long sends what it collected
 /// even if that is less than [`LEAD`].
 const LEAD_FLUSH: Duration = Duration::from_millis(100);

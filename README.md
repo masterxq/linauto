@@ -30,7 +30,7 @@ configurable certificate and key.
     cargo build --release
     cmake -S shell -B build-shell && cmake --build build-shell
 
-Requirements: Rust 1.85, OpenSSL, PipeWire, pixman and libxkbcommon
+Requirements: Rust 1.85, OpenSSL, PipeWire, pixman, GBM and libxkbcommon
 development files, a C/C++ compiler (OpenH264 is built from source by the
 `openh264` crate). The shell needs Qt 6 (Quick, DBus), Kirigami and
 layer-shell-qt. `debian/build.sh` builds the Debian packages in a container.
@@ -47,14 +47,26 @@ effect.
   `linauto-usbd` can extend (it unbinds and binds it once at start).
 - Units: `linauto-usbd.service` (system), `linauto-session.service` (user,
   graphical session).
+- Rendering: with a DRM render node and EGL/GLES (Mesa), the compositor
+  renders with GLES and offers clients linux-dmabuf with linear 8-bit
+  buffers, so that applications draw with the GPU; a buffer takes effect
+  once the client's rendering into it has finished. Without a render node
+  (or with `--renderer pixman`) it renders with Pixman and clients render
+  in software.
 - Hardware video (optional, used when present): a V4L2 memory-to-memory
   H.264 encoder taking NV12 or NV12M. With a V4L2 memory-to-memory
   converter from XRGB8888 (`XR24`) to NV12M or NV12 next to it, the
-  compositor draws into a DMA-BUF (system DMA heap, else a memfd through
-  `/dev/udmabuf`) that the converter reads, and the encoder imports the
-  converter's buffers: no conversion or copy on the CPU. Otherwise the CPU
-  converts. The pictures use the Y'CbCr encoding the encoder signals in the
-  stream (BT.601 limited range is requested).
+  converter reads the rendered picture as a DMA-BUF (GPU: a linear GBM
+  buffer; Pixman: the system DMA heap, else a memfd through `/dev/udmabuf`)
+  and the encoder imports the converter's buffers: no conversion or copy on
+  the CPU. A client buffer (XRGB8888 or ARGB8888) that alone covers the
+  whole picture goes to the converter without composition. Otherwise the
+  CPU converts (the GPU picture is read back first). The pictures use the
+  Y'CbCr encoding the encoder signals in the stream (BT.601 limited range is
+  requested).
+- The compositor and its clients stay running between cars
+  (`video.resident`); the encoder devices are only open during a car
+  session.
 
 ## Configuration
 

@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -50,12 +50,17 @@ fn hex(p: &Path) -> Option<u16> {
     u16::from_str_radix(std::fs::read_to_string(p).ok()?.trim(), 16).ok()
 }
 
+/// Only the device at this port path (e.g. "1-6"), also after it switched
+/// to accessory mode.
+static PORT: OnceLock<String> = OnceLock::new();
+
 fn devices() -> Vec<Device> {
     let mut v = Vec::new();
     let Ok(rd) = std::fs::read_dir("/sys/bus/usb/devices") else { return v };
     for e in rd.flatten() {
         let p = e.path();
-        if e.file_name().to_string_lossy().contains(':') {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.contains(':') || PORT.get().is_some_and(|port| *port != name) {
             continue;
         }
         let (Some(vid), Some(pid)) = (hex(&p.join("idVendor")), hex(&p.join("idProduct"))) else { continue };
@@ -98,16 +103,20 @@ fn find_accessory() -> Option<Device> {
     devices().into_iter().find(|d| d.vid == ACCESSORY_VID && ACCESSORY_PIDS.contains(&d.pid))
 }
 
-/// Switches `target` ("auto" = the first device that is not a hub, or
-/// "VID:PID") to accessory mode unless an accessory is present already.
+/// Switches `target` ("auto" = the first device that is not a hub,
+/// "VID:PID", or "port:PATH" = the device at this port path) to accessory
+/// mode unless an accessory is present already.
 pub fn switch(target: &str, strings: &[&str; 6]) -> Result<()> {
+    if let Some(port) = target.strip_prefix("port:") {
+        let _ = PORT.set(port.to_string());
+    }
     if find_accessory().is_some() {
         return Ok(());
     }
-    let want = if target == "auto" {
+    let want = if target == "auto" || target.starts_with("port:") {
         None
     } else {
-        let (v, p) = target.split_once(':').context("--usb takes auto or VID:PID")?;
+        let (v, p) = target.split_once(':').context("--usb takes auto, VID:PID or port:PATH")?;
         Some((u16::from_str_radix(v, 16)?, u16::from_str_radix(p, 16)?))
     };
     let deadline = Instant::now() + Duration::from_secs(20);

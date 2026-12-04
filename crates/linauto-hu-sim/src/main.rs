@@ -109,7 +109,7 @@ fn main() -> Result<()> {
             "--at" => script.push(parse_action(&v()?)?),
             "-h" | "--help" => {
                 println!(
-                    "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID]\n\
+                    "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID|port:PATH]\n\
                      \x20      [--video-out FILE] [--profile small|wide]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]...\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\

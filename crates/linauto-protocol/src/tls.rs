@@ -126,6 +126,8 @@ pub struct TlsInfo {
     /// SHA-256 over the DER encoding of the peer certificate.
     pub peer_fingerprint: Option<Vec<u8>>,
     pub peer_subject: Option<String>,
+    /// Certificates the peer sent (its own first), PEM encoded.
+    pub peer_chain_pem: Vec<u8>,
 }
 
 pub struct Tls {
@@ -226,6 +228,17 @@ impl Tls {
                     .collect::<Vec<_>>()
                     .join(", ")
             }),
+            peer_chain_pem: {
+                let mut pem = peer.as_ref().and_then(|c| c.to_pem().ok()).unwrap_or_default();
+                // On the server side the chain does not include the peer certificate.
+                for c in ssl.peer_cert_chain().into_iter().flatten() {
+                    let p = c.to_pem().unwrap_or_default();
+                    if !pem.windows(p.len().max(1)).any(|w| w == p.as_slice()) {
+                        pem.extend_from_slice(&p);
+                    }
+                }
+                pem
+            },
         }
     }
 }

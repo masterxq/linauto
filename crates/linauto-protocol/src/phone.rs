@@ -9,7 +9,7 @@
 use prost::Message as _;
 
 use crate::ids::{self, codec, control, input, media, sensor, sensor_type};
-use crate::link::{Link, LinkEvent, Message, Role};
+use crate::link::{Link, LinkEvent, Message, Role, Tap};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
 use crate::Error;
@@ -248,6 +248,11 @@ impl PhoneSession {
 
     pub fn take_output(&mut self) -> Vec<u8> {
         self.link.take_output()
+    }
+
+    /// Reports every message of the connection to `tap`, see [`Tap`].
+    pub fn set_tap(&mut self, tap: Box<dyn Tap>) {
+        self.link.set_tap(tap);
     }
 
     pub fn has_output(&self) -> bool {

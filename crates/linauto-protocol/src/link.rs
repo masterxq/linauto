@@ -22,6 +22,25 @@ pub enum LinkEvent {
     Secure(TlsInfo),
 }
 
+/// Direction of a message seen by a [`Tap`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// From the peer.
+    Rx,
+    /// To the peer.
+    Tx,
+}
+
+/// Observer of the plaintext traffic of a link.
+pub trait Tap: Send {
+    /// A complete message as it was received or queued for sending. `body`
+    /// starts with the big endian message id; `flags` holds
+    /// [`FLAG_CONTROL`] and [`FLAG_ENCRYPTED`] as used on the wire.
+    fn message(&mut self, dir: Direction, channel: u8, flags: u8, body: &[u8]);
+    /// A received frame that could not be processed, body as received.
+    fn bad_frame(&mut self, channel: u8, flags: u8, body: &[u8], error: &str);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// Phone side: TLS server.
@@ -35,6 +54,7 @@ pub struct Link {
     decoder: FrameDecoder,
     assembler: Assembler,
     out: Vec<u8>,
+    tap: Option<Box<dyn Tap>>,
 }
 
 impl Link {
@@ -43,7 +63,12 @@ impl Link {
             Role::Phone => Tls::server(tls)?,
             Role::HeadUnit => Tls::client(tls)?,
         };
-        Ok(Self { tls, decoder: FrameDecoder::new(), assembler: Assembler::default(), out: Vec::new() })
+        Ok(Self { tls, decoder: FrameDecoder::new(), assembler: Assembler::default(), out: Vec::new(), tap: None })
+    }
+
+    /// Reports every message from now on to `tap`.
+    pub fn set_tap(&mut self, tap: Box<dyn Tap>) {
+        self.tap = Some(tap);
     }
 
     pub fn secure(&self) -> bool {
@@ -71,8 +96,33 @@ impl Link {
         while let Some(f) = self.decoder.next_frame() {
             let position = f.position();
             let control_flag = f.control();
-            let body = if f.encrypted() { self.tls.open(&f.body)? } else { f.body };
-            let Some(msg) = self.assembler.push(f.channel, position, body)? else { continue };
+            let flags = f.flags & (FLAG_CONTROL | FLAG_ENCRYPTED);
+            let body = if f.encrypted() {
+                match self.tls.open(&f.body) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        if let Some(t) = self.tap.as_mut() {
+                            t.bad_frame(f.channel, f.flags, &f.body, &e.to_string());
+                        }
+                        return Err(e);
+                    }
+                }
+            } else {
+                f.body
+            };
+            let msg = match self.assembler.push(f.channel, position, body) {
+                Ok(Some(m)) => m,
+                Ok(None) => continue,
+                Err(e) => {
+                    if let Some(t) = self.tap.as_mut() {
+                        t.bad_frame(f.channel, f.flags, &[], &e.to_string());
+                    }
+                    return Err(e);
+                }
+            };
+            if let Some(t) = self.tap.as_mut() {
+                t.message(Direction::Rx, f.channel, flags, &msg);
+            }
             if msg.len() < 2 {
                 return Err(Error::Framing("message shorter than its id"));
             }
@@ -104,12 +154,18 @@ impl Link {
     pub fn send_clear(&mut self, channel: u8, control: bool, id: u16, body: &[u8]) -> Result<(), Error> {
         let payload = with_id(id, body);
         let flags = if control { FLAG_CONTROL } else { 0 };
+        if let Some(t) = self.tap.as_mut() {
+            t.message(Direction::Tx, channel, flags, &payload);
+        }
         frame::write_message(&mut self.out, channel, flags, &payload, |c| Ok(c.to_vec()))
     }
 
     fn send_sealed(&mut self, channel: u8, control: bool, id: u16, body: &[u8]) -> Result<(), Error> {
         let payload = with_id(id, body);
         let flags = FLAG_ENCRYPTED | if control { FLAG_CONTROL } else { 0 };
+        if let Some(t) = self.tap.as_mut() {
+            t.message(Direction::Tx, channel, flags, &payload);
+        }
         let tls = &mut self.tls;
         frame::write_message(&mut self.out, channel, flags, &payload, |c| tls.seal(c))
     }

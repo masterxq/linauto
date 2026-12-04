@@ -617,6 +617,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "linauto-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "libc",
+ "linauto-protocol",
+ "log",
+ "openssl",
+ "prost",
+]
+
+[[package]]
 name = "linauto-compositor"
 version = "0.1.0"
 dependencies = [
@@ -684,9 +697,9 @@ name = "linauto-session"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "env_logger",
  "futures-util",
  "libc",
+ "linauto-capture",
  "linauto-encode",
  "linauto-ipc",
  "linauto-protocol",
@@ -703,8 +716,8 @@ name = "linauto-usbd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "env_logger",
  "libc",
+ "linauto-capture",
  "linauto-ipc",
  "log",
  "serde",

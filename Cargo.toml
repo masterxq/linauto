@@ -10,6 +10,7 @@ members = [
     "crates/linauto-compositor",
     "crates/linauto-ident",
     "crates/linauto-usbd",
+    "crates/linauto-capture",
 ]
 
 [workspace.package]
@@ -36,3 +37,4 @@ pipewire = "0.10"
 linauto-protocol = { path = "crates/linauto-protocol" }
 linauto-ipc = { path = "crates/linauto-ipc" }
 linauto-encode = { path = "crates/linauto-encode" }
+linauto-capture = { path = "crates/linauto-capture" }

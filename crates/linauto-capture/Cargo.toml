@@ -1,0 +1,25 @@
+[package]
+name = "linauto-capture"
+description = "Recording of car connections for analysis, and the tool that reads the recordings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# The command line tool (decoding needs the protocol definitions).
+tool = ["dep:linauto-protocol", "dep:prost", "dep:openssl", "dep:anyhow"]
+
+[dependencies]
+log.workspace = true
+env_logger.workspace = true
+libc = "0.2"
+anyhow = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
+openssl = { workspace = true, optional = true }
+linauto-protocol = { workspace = true, optional = true }
+
+[[bin]]
+name = "linauto-capture"
+path = "src/bin/linauto-capture/main.rs"
+required-features = ["tool"]

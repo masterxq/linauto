@@ -3,11 +3,12 @@ Section: misc
 Priority: optional
 Maintainer: masterxq <masterxq@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
-               cargo,
-               rustc (>= 1.85),
+               cargo:native,
+               rustc:native (>= 1.85),
+               libstd-rust-dev,
                pkgconf,
-               clang,
-               libclang-dev,
+               clang:native,
+               libclang-dev:native,
                libssl-dev,
                libpipewire-0.3-dev,
                libxkbcommon-dev,

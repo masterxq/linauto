@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # debian/build.sh [OUT]: build the Debian package of the committed HEAD in a
-# throwaway debian:forky container for this machine's architecture, into OUT
-# (default ../linauto-deb). The arm64 package comes from GitHub Actions, which
-# runs this on an arm64 machine; ARCH=arm64 on another machine emulates arm64
-# with qemu-user, which is very slow. Uncommitted changes are not part of
-# the build.
+# throwaway debian:forky container, into OUT (default ../linauto-deb). ARCH
+# (default: this machine's architecture) is the architecture of the packages.
+# A foreign ARCH is cross-built: the container runs natively and
+# dpkg-buildpackage -a ARCH uses the Debian cross toolchain and the ARCH
+# libraries installed through multiarch. EMULATE=1 builds a foreign ARCH
+# natively in an ARCH container under qemu-user instead, which is very slow.
+# Uncommitted changes are not part of the build.
 #
 # The version is <workspace version>+git<commit date UTC, YYYYMMDD.HHMMSS>
 # .g<commit>, so every later commit builds a higher version. The crates named
@@ -18,7 +20,13 @@
 # LINAUTO_DOCKER_OPTS adds options to docker run (e.g. --memory=6g).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ARCH=${ARCH:-$(case $(uname -m) in aarch64) echo arm64 ;; x86_64) echo amd64 ;; *) uname -m ;; esac)}
+NATIVE=$(case $(uname -m) in aarch64) echo arm64 ;; x86_64) echo amd64 ;; *) uname -m ;; esac)
+ARCH=${ARCH:-$NATIVE}
+if [ "$ARCH" = "$NATIVE" ] || [ "${EMULATE:-0}" = 1 ]; then
+	PLATFORM=$ARCH CROSS=
+else
+	PLATFORM=$NATIVE CROSS=$ARCH
+fi
 SUITE=${SUITE:-forky}
 OUT=$(mkdir -p "${1:-../linauto-deb}" && cd "${1:-../linauto-deb}" && pwd)
 CRATES=${LINAUTO_CRATES:-$HOME/.cache/linauto-crates}
@@ -31,7 +39,7 @@ up=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.t
 stamp=$(TZ=UTC git log -1 --date=format-local:%Y%m%d.%H%M%S --format=%cd HEAD)
 rev=$(git rev-parse --short=7 HEAD)
 V=$up+git$stamp.g$rev
-echo "linauto $V for $ARCH"
+echo "linauto $V for $ARCH${CROSS:+ (cross build on $NATIVE)}"
 
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -70,18 +78,20 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 	cat debian/changelog
 } > "$S/debian/changelog"
 
-docker run --rm --platform "linux/$ARCH" ${LINAUTO_DOCKER_OPTS:-} -e V="$V" -e HUID="$(id -u)" -e HGID="$(id -g)" -e PROFILES="${DEB_BUILD_PROFILES:-}" \
+docker run --rm --platform "linux/$PLATFORM" ${LINAUTO_DOCKER_OPTS:-} -e V="$V" -e HUID="$(id -u)" -e HGID="$(id -g)" -e PROFILES="${DEB_BUILD_PROFILES:-}" -e CROSS="$CROSS" \
 	-v "$W:/b" -v "$OUT:/out" "debian:$SUITE" sh -c '
 set -eu
 trap "chown -R \$HUID:\$HGID /out /b" EXIT
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+[ -z "$CROSS" ] || dpkg --add-architecture "$CROSS"
 apt-get update -qq > /tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
-apt-get install -y -qq --no-install-recommends build-essential dpkg-dev fakeroot ca-certificates xz-utils >> /tmp/apt.log 2>&1 \
-	|| { tail -20 /tmp/apt.log; exit 1; }
+apt-get install -y -qq --no-install-recommends build-essential dpkg-dev fakeroot ca-certificates xz-utils \
+	${CROSS:+crossbuild-essential-$CROSS} >> /tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
 cd /b/linauto-$V
-apt-get build-dep -y --arch-only --no-install-recommends ./ >> /tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
+apt-get build-dep -y --arch-only --no-install-recommends ${CROSS:+-a $CROSS} ./ >> /tmp/apt.log 2>&1 \
+	|| { tail -40 /tmp/apt.log; exit 1; }
 export DEB_BUILD_OPTIONS="nocheck noautodbgsym parallel=$(nproc)" DEB_BUILD_PROFILES="$PROFILES"
-dpkg-buildpackage --build=source,any -us -uc > /b/build.log 2>&1 || { tail -80 /b/build.log; exit 1; }
+dpkg-buildpackage --build=source,any -us -uc ${CROSS:+-a $CROSS} > /b/build.log 2>&1 || { tail -80 /b/build.log; exit 1; }
 cd /b
 cp linauto*_$V*.deb linauto_$V.dsc linauto_$V.tar.* linauto_$V*.buildinfo /out/
 cp build.log /out/linauto_${V}_build.log'

@@ -4,9 +4,17 @@
 # access. The moblix extensions are built in unless the build profile
 # pkg.linauto.generic is set.
 
+include /usr/share/dpkg/architecture.mk
+include /usr/share/rustc/architecture.mk
+
 export CARGO_HOME = $(CURDIR)/debian/cargo-home
 export CARGO_NET_OFFLINE = true
 export CARGO_TERM_COLOR = never
+# Cargo builds for the host architecture of the package (cross builds with
+# dpkg-buildpackage -a included), with the cross tools of the GNU triplet.
+export PKG_CONFIG = $(DEB_HOST_GNU_TYPE)-pkg-config
+export PKG_CONFIG_ALLOW_CROSS = 1
+RUST_OUT := target/$(DEB_HOST_RUST_TYPE)/release
 JOBS := $(patsubst parallel=%,-j %,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 
 ifneq (,$(filter pkg.linauto.generic,$(DEB_BUILD_PROFILES)))
@@ -24,24 +32,27 @@ BINS := linauto-session linauto-compositor linauto-usbd linauto-ident
 
 override_dh_auto_configure:
 	mkdir -p $(CARGO_HOME)
-	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s/vendor"\n' \
-		"$(CURDIR)" > $(CARGO_HOME)/config.toml
-	cmake -S shell -B build-shell -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DMOBLIX=$(MOBLIX)
+	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s/vendor"\n\n[build]\ntarget = "%s"\n\n[target.%s]\nlinker = "%s-gcc"\n' \
+		"$(CURDIR)" $(DEB_HOST_RUST_TYPE) $(DEB_HOST_RUST_TYPE) $(DEB_HOST_GNU_TYPE) > $(CARGO_HOME)/config.toml
+	dh_auto_configure --buildsystem=cmake --sourcedirectory=shell --builddirectory=build-shell -- \
+		-DCMAKE_BUILD_TYPE=Release -DMOBLIX=$(MOBLIX)
 
 override_dh_auto_build:
 	cargo build --release --frozen $(JOBS) $(CARGO_FEATURES) $(foreach b,$(BINS),--bin $(b))
-	cmake --build build-shell $(JOBS)
+	dh_auto_build --buildsystem=cmake --sourcedirectory=shell --builddirectory=build-shell
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+ifeq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
 	cargo test --release --frozen $(JOBS) --workspace
+endif
 endif
 
 override_dh_auto_install:
-	install -D -m 755 target/release/linauto-session debian/linauto/usr/bin/linauto-session
-	install -D -m 755 target/release/linauto-compositor debian/linauto/usr/bin/linauto-compositor
-	install -D -m 755 target/release/linauto-ident debian/linauto/usr/bin/linauto-ident
-	install -D -m 755 target/release/linauto-usbd debian/linauto/usr/sbin/linauto-usbd
+	install -D -m 755 $(RUST_OUT)/linauto-session debian/linauto/usr/bin/linauto-session
+	install -D -m 755 $(RUST_OUT)/linauto-compositor debian/linauto/usr/bin/linauto-compositor
+	install -D -m 755 $(RUST_OUT)/linauto-ident debian/linauto/usr/bin/linauto-ident
+	install -D -m 755 $(RUST_OUT)/linauto-usbd debian/linauto/usr/sbin/linauto-usbd
 	install -D -m 644 data/session.toml debian/linauto/etc/linauto/session.toml
 	install -D -m 644 data/usbd.toml debian/linauto/etc/linauto/usbd.toml
 	install -D -m 644 data/systemd/linauto-usbd.service debian/linauto/usr/lib/systemd/system/linauto-usbd.service

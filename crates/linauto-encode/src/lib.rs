@@ -14,7 +14,8 @@ pub mod v4l2;
 
 use anyhow::Result;
 
-pub use pipeline::{Canvas, Pipeline};
+pub use pipeline::{Canvas, FMT_ARGB8888, Frame, FrameLayout, Pipeline};
+pub use convert::FMT_XRGB8888;
 pub use software::SoftwareEncoder;
 
 /// Y'CbCr matrix.

@@ -39,6 +39,7 @@ const DMA_HEAP_IOCTL_ALLOC: u64 = ioc_type(R | W, b'H', 0, std::mem::size_of::<H
 const UDMABUF_CREATE: u64 = ioc_type(W, b'u', 0x42, std::mem::size_of::<UdmabufCreate>());
 const UDMABUF_FLAGS_CLOEXEC: u32 = 1;
 const DMA_BUF_IOCTL_SYNC: u64 = ioc_type(W, b'b', 0, std::mem::size_of::<Sync>());
+const DMA_BUF_SYNC_READ: u64 = 1;
 const DMA_BUF_SYNC_RW: u64 = 3;
 const DMA_BUF_SYNC_START: u64 = 0;
 const DMA_BUF_SYNC_END: u64 = 4;
@@ -117,10 +118,6 @@ impl DmaBuffer {
         self.dmabuf.as_raw_fd()
     }
 
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
     pub fn as_mut_ptr(&self) -> *mut u8 {
         self.ptr
     }
@@ -148,6 +145,46 @@ impl DmaBuffer {
 
 impl Drop for DmaBuffer {
     fn drop(&mut self) {
+        unsafe { libc::munmap(self.ptr as *mut _, self.len) };
+    }
+}
+
+/// Read-only CPU view of a DMA-BUF, with the access bracketed by
+/// DMA_BUF_IOCTL_SYNC (ignored for other memory, such as a memfd).
+pub struct ReadMapping {
+    fd: RawFd,
+    ptr: *const u8,
+    len: usize,
+}
+
+impl ReadMapping {
+    /// Maps the first `len` bytes of `fd`.
+    pub fn new(fd: RawFd, len: usize) -> io::Result<Self> {
+        let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd, 0) };
+        if ptr == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        let m = Self { fd, ptr: ptr as *const u8, len };
+        m.sync(DMA_BUF_SYNC_START);
+        Ok(m)
+    }
+
+    fn sync(&self, flags: u64) {
+        let mut s = Sync { flags: flags | DMA_BUF_SYNC_READ };
+        if let Err(e) = xioctl(self.fd, DMA_BUF_IOCTL_SYNC, &mut s) {
+            log::trace!("DMA_BUF_IOCTL_SYNC: {e}");
+        }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        // SAFETY: the mapping covers len bytes while self lives.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+impl Drop for ReadMapping {
+    fn drop(&mut self) {
+        self.sync(DMA_BUF_SYNC_END);
         unsafe { libc::munmap(self.ptr as *mut _, self.len) };
     }
 }

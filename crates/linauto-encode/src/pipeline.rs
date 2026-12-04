@@ -1,15 +1,18 @@
-//! From the compositor canvas (XRGB8888) to the encoded stream.
+//! From XRGB8888 pictures to the encoded stream.
 //!
-//! With a V4L2 encoder and a V4L2 RGB converter, the canvas is a DMA-BUF
-//! that the converter reads; the converter's NV12 buffers go to the
-//! encoder as DMA-BUFs. Otherwise the CPU converts the canvas to NV12.
+//! A picture is either drawn by the CPU into the pipeline's canvas or
+//! comes as a DMA-BUF from elsewhere (a GPU or a client). With a V4L2
+//! encoder and a V4L2 RGB converter, the converter reads the DMA-BUF (the
+//! canvas is one, too) and its NV12 buffers go to the encoder as DMA-BUFs.
+//! Otherwise the CPU converts the picture to NV12.
 
+use std::os::fd::RawFd;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::convert::V4l2Converter;
-use crate::dmabuf::DmaBuffer;
+use crate::convert::{self, V4l2Converter};
+use crate::dmabuf::{DmaBuffer, ReadMapping};
 use crate::v4l2::{FMT_H264, SourceMemory, V4l2Encoder};
 use crate::{Colorimetry, EncodedUnit, EncoderSettings, Nv12Frame, VideoEncoder, xrgb_to_nv12};
 
@@ -26,6 +29,30 @@ pub struct Canvas {
 /// Converter buffers in rotation: one with the encoder, one being written.
 const HARDWARE_BUFFERS: u32 = 2;
 
+/// DRM ARGB8888: XRGB8888 with alpha in the fourth byte.
+pub const FMT_ARGB8888: u32 = crate::v4l2::fourcc(b"AR24");
+
+/// A picture in a DMA-BUF (one plane, linear layout).
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub fd: RawFd,
+    pub offset: u32,
+    pub stride: u32,
+    pub width: u32,
+    pub height: u32,
+    /// DRM fourcc.
+    pub fourcc: u32,
+}
+
+/// Size and line pitch a [`Frame`] must have for the pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameLayout {
+    pub width: u32,
+    pub height: u32,
+    /// Required line pitch; `None`: any.
+    pub stride: Option<u32>,
+}
+
 struct Software {
     encoder: Box<dyn VideoEncoder>,
     canvas: Vec<u32>,
@@ -39,7 +66,8 @@ struct Hardware {
     // Dropped in this order: the encoder releases the converter's buffers.
     encoder: V4l2Encoder,
     converter: V4l2Converter,
-    canvas: DmaBuffer,
+    /// Allocated when first asked for.
+    canvas: Option<DmaBuffer>,
     stride: usize,
     width: u32,
     height: u32,
@@ -71,13 +99,14 @@ fn device_choice<'a>(value: &'a str, off: &str, what: &str) -> Result<Option<Opt
 impl Pipeline {
     /// `encoder`: see [`crate::create`]. `converter`: `auto` (a V4L2 RGB
     /// converter if one works together with a V4L2 encoder, else the CPU),
-    /// `cpu`, `v4l2` or `v4l2:/dev/videoN`.
-    pub fn new(encoder: &str, converter: &str, settings: &EncoderSettings) -> Result<Self> {
+    /// `cpu`, `v4l2` or `v4l2:/dev/videoN`. `source_pitch`: line pitch of
+    /// the pictures for a converter (default: four bytes per pixel).
+    pub fn new(encoder: &str, converter: &str, settings: &EncoderSettings, source_pitch: Option<usize>) -> Result<Self> {
         let wanted = device_choice(converter, "cpu", "converter")?;
         let encoder_device = device_choice(encoder, "software", "encoder")?;
         if let Some(conv) = wanted {
             match encoder_device {
-                Some(enc) => match Self::hardware(enc, conv, settings) {
+                Some(enc) => match Self::hardware(enc, conv, settings, source_pitch) {
                     Ok(p) => return Ok(p),
                     Err(e) if converter == "auto" => log::info!("no hardware conversion ({e:#}), converting on the CPU"),
                     Err(e) => return Err(e),
@@ -107,7 +136,12 @@ impl Pipeline {
         })
     }
 
-    fn hardware(encoder: Option<&Path>, converter: Option<&Path>, settings: &EncoderSettings) -> Result<Self> {
+    fn hardware(
+        encoder: Option<&Path>,
+        converter: Option<&Path>,
+        settings: &EncoderSettings,
+        source_pitch: Option<usize>,
+    ) -> Result<Self> {
         // Look for a converter first: without one the encoder is not needed.
         let converter_path = match converter {
             Some(p) => p.to_path_buf(),
@@ -116,21 +150,14 @@ impl Pipeline {
         let enc = V4l2Encoder::open(encoder, settings, FMT_H264, SourceMemory::Dmabuf { buffers: HARDWARE_BUFFERS })?;
         let layout = enc.source_layout();
         let colorimetry = enc.colorimetry();
-        let conv = V4l2Converter::new(Some(&converter_path), &layout, colorimetry, HARDWARE_BUFFERS)?;
-        let (stride, size) = conv.source_layout();
-        let canvas = DmaBuffer::allocate(size).context("canvas memory")?;
-        let description = format!(
-            "{} ({}) -> {}, {colorimetry}, canvas from {}",
-            conv.card(),
-            conv.path().display(),
-            enc.card(),
-            canvas.origin()
-        );
+        let conv = V4l2Converter::new(Some(&converter_path), &layout, colorimetry, HARDWARE_BUFFERS, source_pitch)?;
+        let (stride, _) = conv.source_layout();
+        let description = format!("{} ({}) -> {}, {colorimetry}", conv.card(), conv.path().display(), enc.card());
         Ok(Self {
             route: Route::Hardware(Box::new(Hardware {
                 encoder: enc,
                 converter: conv,
-                canvas,
+                canvas: None,
                 stride,
                 width: layout.width,
                 height: layout.height,
@@ -148,19 +175,31 @@ impl Pipeline {
         matches!(self.route, Route::Hardware(_))
     }
 
-    pub fn canvas(&mut self) -> Canvas {
-        match &mut self.route {
+    /// Memory for pictures drawn by the CPU, allocated on the first call.
+    pub fn canvas(&mut self) -> Result<Canvas> {
+        Ok(match &mut self.route {
             Route::Software(s) => {
                 Canvas { data: s.canvas.as_mut_ptr() as *mut u8, stride: s.width as usize * 4, width: s.width, height: s.height }
             }
-            Route::Hardware(h) => Canvas { data: h.canvas.as_mut_ptr(), stride: h.stride, width: h.width, height: h.height },
-        }
+            Route::Hardware(h) => {
+                if h.canvas.is_none() {
+                    let size = h.converter.source_layout().1;
+                    let c = DmaBuffer::allocate(size).context("canvas memory")?;
+                    log::info!("canvas from {}", c.origin());
+                    h.canvas = Some(c);
+                }
+                let c = h.canvas.as_ref().expect("allocated above");
+                Canvas { data: c.as_mut_ptr(), stride: h.stride, width: h.width, height: h.height }
+            }
+        })
     }
 
     /// Call before the CPU reads or writes the canvas.
     pub fn begin_cpu_access(&mut self) -> Result<()> {
         if let Route::Hardware(h) = &self.route {
-            h.canvas.begin_cpu_access().context("DMA_BUF_IOCTL_SYNC start")?;
+            if let Some(c) = &h.canvas {
+                c.begin_cpu_access().context("DMA_BUF_IOCTL_SYNC start")?;
+            }
         }
         Ok(())
     }
@@ -168,9 +207,69 @@ impl Pipeline {
     /// Call after the CPU wrote the canvas.
     pub fn end_cpu_access(&mut self) -> Result<()> {
         if let Route::Hardware(h) = &self.route {
-            h.canvas.end_cpu_access().context("DMA_BUF_IOCTL_SYNC end")?;
+            if let Some(c) = &h.canvas {
+                c.end_cpu_access().context("DMA_BUF_IOCTL_SYNC end")?;
+            }
         }
         Ok(())
+    }
+
+    /// Size and line pitch of the pictures the pipeline takes as DMA-BUF.
+    pub fn frame_layout(&self) -> FrameLayout {
+        match &self.route {
+            Route::Software(s) => FrameLayout { width: s.width, height: s.height, stride: None },
+            Route::Hardware(h) => FrameLayout { width: h.width, height: h.height, stride: Some(h.stride as u32) },
+        }
+    }
+
+    /// Whether `frame` can be encoded without a copy into the canvas.
+    pub fn accepts(&self, frame: &Frame) -> bool {
+        let l = self.frame_layout();
+        (frame.fourcc == convert::FMT_XRGB8888 || frame.fourcc == FMT_ARGB8888)
+            && frame.width == l.width
+            && frame.height == l.height
+            && frame.stride >= frame.width * 4
+            && l.stride.is_none_or(|s| s == frame.stride)
+            && frame.offset % 16 == 0
+    }
+
+    /// Encodes the picture in `frame` (see [`Self::accepts`]); alpha is
+    /// ignored. The frame must not change until this returns.
+    pub fn encode_frame(&mut self, frame: &Frame, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        anyhow::ensure!(self.accepts(frame), "picture {frame:?} does not fit {:?}", self.frame_layout());
+        match &mut self.route {
+            Route::Software(s) => {
+                let w = s.width as usize;
+                let len = frame.offset as usize + frame.stride as usize * frame.height as usize;
+                let map = ReadMapping::new(frame.fd, len).context("mapping a picture")?;
+                let src = &map.bytes()[frame.offset as usize..];
+                xrgb_to_nv12(src, frame.stride as usize, s.width, s.height, &mut s.y, w, &mut s.uv, w, s.encoder.colorimetry());
+                drop(map);
+                let f = Nv12Frame { width: s.width, height: s.height, y: &s.y, y_stride: w, uv: &s.uv, uv_stride: w };
+                s.encoder.encode(&f, force_keyframe)
+            }
+            Route::Hardware(h) => {
+                h.encoder.reclaim()?;
+                let Some(index) = (0..h.converter.buffers()).find(|&i| !h.encoder.source_busy(i)) else {
+                    log::warn!("encoder busy, frame dropped");
+                    return Ok(None);
+                };
+                h.converter.convert(convert::Source { fd: frame.fd, offset: frame.offset }, index)?;
+                h.encoder.encode_dmabuf(index, &h.converter.target(index), force_keyframe)
+            }
+        }
+    }
+
+    /// Encodes an XRGB8888 picture in memory, `stride` bytes per line, of
+    /// the size of [`Self::frame_layout`]; with a converter, the picture
+    /// must come as a DMA-BUF instead.
+    pub fn encode_pixels(&mut self, data: &[u8], stride: usize, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        let Route::Software(s) = &mut self.route else { anyhow::bail!("the converter reads DMA-BUFs only") };
+        let w = s.width as usize;
+        anyhow::ensure!(stride >= w * 4 && data.len() >= stride * (s.height as usize - 1) + w * 4, "picture too small");
+        xrgb_to_nv12(data, stride, s.width, s.height, &mut s.y, w, &mut s.uv, w, s.encoder.colorimetry());
+        let f = Nv12Frame { width: s.width, height: s.height, y: &s.y, y_stride: w, uv: &s.uv, uv_stride: w };
+        s.encoder.encode(&f, force_keyframe)
     }
 
     /// Encodes the current canvas. `None`: the encoder dropped the frame.
@@ -190,7 +289,8 @@ impl Pipeline {
                     log::warn!("encoder busy, frame dropped");
                     return Ok(None);
                 };
-                h.converter.convert(h.canvas.fd(), h.canvas.len(), index)?;
+                let canvas = h.canvas.as_ref().context("no canvas allocated")?;
+                h.converter.convert(convert::Source { fd: canvas.fd(), offset: 0 }, index)?;
                 h.encoder.encode_dmabuf(index, &h.converter.target(index), force_keyframe)
             }
         }
@@ -211,9 +311,9 @@ mod tests {
     #[test]
     fn software_pipeline() {
         let s = EncoderSettings { width: 64, height: 48, fps: 30, bitrate: 500_000 };
-        let mut p = Pipeline::new("software", "auto", &s).unwrap();
+        let mut p = Pipeline::new("software", "auto", &s, None).unwrap();
         assert!(!p.hardware_conversion());
-        let c = p.canvas();
+        let c = p.canvas().unwrap();
         assert_eq!((c.width, c.height, c.stride), (64, 48, 256));
         p.begin_cpu_access().unwrap();
         // SAFETY: the canvas holds stride * height bytes.
@@ -221,8 +321,36 @@ mod tests {
         p.end_cpu_access().unwrap();
         let u = p.encode(true).unwrap().unwrap();
         assert!(u.keyframe);
-        assert!(Pipeline::new("software", "v4l2", &s).is_err());
-        assert!(Pipeline::new("software", "gpu", &s).is_err());
-        assert!(Pipeline::new("software", "cpu", &s).is_ok());
+        assert!(Pipeline::new("software", "v4l2", &s, None).is_err());
+        assert!(Pipeline::new("software", "gpu", &s, None).is_err());
+        assert!(Pipeline::new("software", "cpu", &s, None).is_ok());
+    }
+
+    /// A picture in a memfd, as a DMA-BUF would come, with an offset and a
+    /// line pitch larger than the width.
+    #[test]
+    fn software_pipeline_frame() {
+        let s = EncoderSettings { width: 64, height: 48, fps: 30, bitrate: 500_000 };
+        let mut p = Pipeline::new("software", "cpu", &s, None).unwrap();
+        let (stride, offset) = (320usize, 64usize);
+        let len = offset + stride * 48;
+        let fd = unsafe { libc::memfd_create(c"frame".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(fd >= 0);
+        let mut data = vec![0u8; len];
+        for row in 0..48 {
+            for x in 0..64 {
+                data[offset + row * stride + x * 4..][..4].copy_from_slice(&[255, 255, 255, 0]);
+            }
+        }
+        assert_eq!(unsafe { libc::write(fd, data.as_ptr() as *const _, len) }, len as isize);
+        let f = Frame { fd, offset: offset as u32, stride: stride as u32, width: 64, height: 48, fourcc: FMT_ARGB8888 };
+        assert!(p.accepts(&f));
+        assert!(!p.accepts(&Frame { width: 32, ..f }));
+        let u = p.encode_frame(&f, true).unwrap().unwrap();
+        assert!(u.keyframe);
+        if let Route::Software(sw) = &p.route {
+            assert!(sw.y.iter().all(|&v| v == 235));
+        }
+        unsafe { libc::close(fd) };
     }
 }

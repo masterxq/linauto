@@ -4,8 +4,11 @@ mod audio;
 mod bus;
 mod capture;
 mod config;
+mod defaultsink;
+mod dnd;
 mod mpris;
 mod router;
+mod stream;
 mod transport;
 mod video;
 
@@ -110,24 +113,71 @@ fn tls_config(cfg: &Config) -> Result<TlsConfig> {
     Ok(t)
 }
 
-/// Picks the largest offered H.264 mode within the configured limits.
-fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video) -> Option<VideoModeInfo> {
-    modes
+/// Picks the offered H.264 mode within the configured limits whose visible
+/// area (picture without margins) comes closest to the car's touch screen,
+/// which has the size of the car display: the car then shows the picture
+/// without scaling. Among equal ones the smaller picture wins. Without a
+/// touch screen: the largest.
+fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video, display: Option<(u32, u32)>) -> Option<VideoModeInfo> {
+    let usable = modes
         .iter()
         .filter(|m| m.codec == ids::codec::VIDEO_H264_BP)
-        .filter(|m| m.width.max(m.height) <= cfg.max_width.max(cfg.max_height) && m.width.min(m.height) <= cfg.max_width.min(cfg.max_height))
-        .max_by_key(|m| (m.width * m.height, m.fps.min(cfg.max_fps)))
-        .cloned()
+        .filter(|m| m.width.max(m.height) <= cfg.max_width.max(cfg.max_height) && m.width.min(m.height) <= cfg.max_width.min(cfg.max_height));
+    match display.filter(|d| d.0 > 0 && d.1 > 0) {
+        Some((dw, dh)) => usable
+            .min_by_key(|m| {
+                let (vw, vh) = (m.width.saturating_sub(m.width_margin), m.height.saturating_sub(m.height_margin));
+                // Display pixels not covered by picture pixels (upscaling).
+                let missing = (dw as u64 * dh as u64).saturating_sub(vw as u64 * vh as u64);
+                (missing, m.width * m.height)
+            })
+            .cloned(),
+        None => usable.max_by_key(|m| (m.width * m.height, m.fps.min(cfg.max_fps))).cloned(),
+    }
 }
 
+/// A compositor that ended is started again after this pause.
+const SOURCE_RESTART: Duration = Duration::from_secs(2);
+
 struct VideoState {
-    channel: u8,
     mode: VideoModeInfo,
-    source: video::VideoSource,
-    started: bool,
-    pictures: u64,
+    source: Option<video::VideoSource>,
+    stream: stream::VideoStream,
+    source_since: Instant,
     last_report: Instant,
     reported: u64,
+}
+
+impl VideoState {
+    fn send(&self, m: ToCompositor) {
+        if let Some(s) = &self.source {
+            s.send(m);
+        }
+    }
+
+    fn send_all(&self, ms: Vec<ToCompositor>) {
+        for m in ms {
+            self.send(m);
+        }
+    }
+}
+
+fn start_source(cfg: &Config, mode: &VideoModeInfo) -> Result<video::VideoSource> {
+    let source = match cfg.video.source {
+        VideoSourceKind::Compositor => video::spawn_compositor(&cfg.video.compositor)?,
+        VideoSourceKind::TestPattern => video::test_pattern(),
+    };
+    source.send(ToCompositor::Configure {
+        width: mode.width,
+        height: mode.height,
+        margin_w: mode.width_margin,
+        margin_h: mode.height_margin,
+        fps: mode.fps.min(cfg.video.max_fps),
+        density: mode.density,
+        encoder: cfg.video.encoder.clone(),
+        converter: cfg.video.converter.clone(),
+    });
+    Ok(source)
 }
 
 /// State that outlives one session with a car.
@@ -138,6 +188,8 @@ struct Shared {
     lock: Option<watch::Receiver<bool>>,
     /// The phone was unlocked since the service started.
     unlocked_once: bool,
+    /// "Do not disturb" is on.
+    dnd: watch::Receiver<bool>,
 }
 
 impl Shared {
@@ -163,10 +215,21 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
         }
     };
     let lock = bus::lock_state().await;
+    let dnd = dnd::watch(bus_conn.clone()).await;
+    {
+        let (mut dnd, tx) = (dnd.clone(), state_tx.clone());
+        tx.send_modify(|s| s.do_not_disturb = *dnd.borrow());
+        tokio::spawn(async move {
+            while dnd.changed().await.is_ok() {
+                let on = *dnd.borrow_and_update();
+                tx.send_modify(|s| s.do_not_disturb = on);
+            }
+        });
+    }
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -283,7 +346,8 @@ async fn session(
     if let Some(c) = cap {
         capture::finish(&c, &r);
     }
-    sh.state_tx.send_modify(|s| *s = bus::State::default());
+    let dnd = *sh.dnd.borrow();
+    sh.state_tx.send_modify(|s| *s = bus::State { do_not_disturb: dnd, ..bus::State::default() });
     r
 }
 
@@ -310,6 +374,7 @@ async fn session_inner(
     let mut touch_size: Option<(u32, u32)> = None;
     let mut buf = vec![0u8; 256 * 1024];
     let mut last_rx = Instant::now();
+    let mut silence_logged = false;
     let started = Instant::now();
     let mut closing_since: Option<Instant> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -320,6 +385,7 @@ async fn session_inner(
     let (audio_tx, mut audio_rx) = mpsc::unbounded_channel();
     let mut audio: Option<audio::Audio> = None;
     let mut router: Option<router::Router> = None;
+    let mut system_channels: Vec<u8> = Vec::new();
 
     loop {
         let mut events = Vec::new();
@@ -337,25 +403,26 @@ async fn session_inner(
                 }
                 events = phone.feed(&buf[..n])?;
             }
-            m = async { video.as_mut().unwrap().source.output.recv().await }, if video.is_some() => {
+            m = async { video.as_mut().unwrap().source.as_mut().unwrap().output.recv().await }, if video.as_ref().is_some_and(|v| v.source.is_some()) => {
                 let v = video.as_mut().unwrap();
                 match m {
-                    Some(ToSession::CodecConfig(c)) => phone.media_codec_config(v.channel, &c)?,
-                    Some(ToSession::Picture { timestamp_us, data, .. }) => {
-                        if phone.media_can_send(v.channel) {
-                            phone.media_send(v.channel, timestamp_us, &data)?;
-                            v.pictures += 1;
-                        } else {
-                            log::warn!("picture without credit dropped");
-                            v.source.send(ToCompositor::Keyframe);
-                        }
+                    Some(ToSession::CodecConfig(c)) => v.stream.on_config(&mut phone, c)?,
+                    Some(ToSession::Picture { timestamp_us, keyframe, data }) => {
+                        let out = v.stream.on_picture(&mut phone, timestamp_us, keyframe, data)?;
+                        v.send_all(out);
                     }
-                    None => anyhow::bail!("video source ended"),
+                    None => {
+                        // The car keeps the session; the compositor is started again.
+                        log::warn!("video source ended, starting it again");
+                        v.source = None;
+                    }
                 }
             }
             Some(ev) = audio_rx.recv() => {
                 if let Some(r) = router.as_mut() {
                     match ev {
+                        // No notification sounds in the car while "do not disturb" is on.
+                        audio::AudioEvent::Pcm { channel, .. } if *sh.dnd.borrow() && system_channels.contains(&channel) => {}
                         audio::AudioEvent::Pcm { channel, data } => r.on_pcm(&mut phone, channel, data)?,
                         audio::AudioEvent::SinkIdle { channel } => r.on_sink_idle(&mut phone, channel)?,
                         audio::AudioEvent::MicWanted(w) => r.on_mic_wanted(&mut phone, w)?,
@@ -378,8 +445,10 @@ async fn session_inner(
             },
             _ = async { sh.lock.as_mut().unwrap().changed().await }, if watch_lock => {
                 locked = *sh.lock.as_mut().unwrap().borrow_and_update();
-                if let Some(v) = video.as_mut().filter(|v| v.started) {
-                    v.source.send(if locked { ToCompositor::Stop } else { ToCompositor::Start });
+                if let Some(v) = video.as_mut() {
+                    if let Some(m) = v.stream.set_blocked(locked) {
+                        v.send(m);
+                    }
                 }
             }
             _ = sigterm.recv() => { phone.bye_bye(ids::byebye::USER_SELECTION)?; closing_since.get_or_insert_with(Instant::now); }
@@ -388,8 +457,17 @@ async fn session_inner(
                 if let Some(c) = cap {
                     c.tick();
                 }
-                if last_rx.elapsed() > Duration::from_secs(10) {
+                // Over USB the end of the connection shows on the endpoints;
+                // a car that sends nothing for a while (USB suspended) may
+                // come back.
+                if usbd.is_none() && last_rx.elapsed() > Duration::from_secs(10) {
                     anyhow::bail!("no data from the car for 10 s");
+                }
+                if last_rx.elapsed() > Duration::from_secs(10) && !silence_logged {
+                    log::warn!("no data from the car for 10 s");
+                    silence_logged = true;
+                } else if last_rx.elapsed() < Duration::from_secs(10) {
+                    silence_logged = false;
                 }
                 if let Some(d) = opts.duration {
                     if closing_since.is_none() && started.elapsed().as_secs_f64() > d {
@@ -405,11 +483,33 @@ async fn session_inner(
                     r.tick(&mut phone)?;
                 }
                 if let Some(v) = video.as_mut() {
+                    if v.source.is_none() && v.source_since.elapsed() >= SOURCE_RESTART {
+                        v.source_since = Instant::now();
+                        match start_source(cfg, &v.mode) {
+                            Ok(s) => {
+                                v.source = Some(s);
+                                let out = v.stream.on_source_restarted(&phone);
+                                v.send_all(out);
+                            }
+                            Err(e) => log::warn!("starting the video source: {e:#}"),
+                        }
+                    }
+                    // A compositor that just started may take a moment for
+                    // its first picture.
+                    let recovery = if v.source.is_some() && v.source_since.elapsed() > Duration::from_secs(3) {
+                        v.stream.watchdog(&mut phone)?
+                    } else {
+                        stream::Recovery::None
+                    };
+                    match recovery {
+                        stream::Recovery::None | stream::Recovery::Setup => {}
+                        stream::Recovery::Restart(out) => v.send_all(out),
+                    }
                     let el = v.last_report.elapsed();
                     if el >= Duration::from_secs(5) {
-                        let n = v.pictures - v.reported;
-                        log::info!("video: {} pictures sent, {:.1}/s", v.pictures, n as f64 / el.as_secs_f64());
-                        v.reported = v.pictures;
+                        let n = v.stream.pictures - v.reported;
+                        log::info!("video: {} pictures sent, {:.1}/s, {} dropped", v.stream.pictures, n as f64 / el.as_secs_f64(), v.stream.dropped);
+                        v.reported = v.stream.pictures;
                         v.last_report = Instant::now();
                     }
                 }
@@ -464,25 +564,28 @@ async fn session_inner(
                         }
                     }
                     if let Some(vs) = &services.video {
-                        let mode = choose_mode(&vs.modes, &cfg.video).context("no usable video mode")?;
-                        log::info!("using video mode {}x{}@{}", mode.width, mode.height, mode.fps.min(cfg.video.max_fps));
-                        let source = match cfg.video.source {
-                            VideoSourceKind::Compositor => video::spawn_compositor(&cfg.video.compositor)?,
-                            VideoSourceKind::TestPattern => video::test_pattern(),
+                        let display = services.input.as_ref().and_then(|i| i.touchscreen);
+                        let mode = choose_mode(&vs.modes, &cfg.video, display).context("no usable video mode")?;
+                        log::info!(
+                            "using video mode {}x{}@{} (visible {}x{})",
+                            mode.width,
+                            mode.height,
+                            mode.fps.min(cfg.video.max_fps),
+                            mode.width - mode.width_margin,
+                            mode.height - mode.height_margin
+                        );
+                        let source = match start_source(cfg, &mode) {
+                            Ok(s) => Some(s),
+                            Err(e) => {
+                                log::warn!("starting the video source: {e:#}");
+                                None
+                            }
                         };
-                        source.send(ToCompositor::Configure {
-                            width: mode.width,
-                            height: mode.height,
-                            margin_w: mode.width_margin,
-                            margin_h: mode.height_margin,
-                            fps: mode.fps.min(cfg.video.max_fps),
-                            density: mode.density,
-                            encoder: cfg.video.encoder.clone(),
-                            converter: cfg.video.converter.clone(),
-                        });
-                        touch_size = services.input.as_ref().and_then(|i| i.touchscreen).or(Some((mode.width, mode.height)));
+                        touch_size = display.or(Some((mode.width - mode.width_margin, mode.height - mode.height_margin)));
                         phone.open_channel(vs.channel)?;
-                        video = Some(VideoState { channel: vs.channel, mode, source, started: false, pictures: 0, last_report: Instant::now(), reported: 0 });
+                        let mut stream = stream::VideoStream::new(vs.channel);
+                        stream.set_blocked(locked && !cfg.policy.project_while_locked);
+                        video = Some(VideoState { mode, source, stream, source_since: Instant::now(), last_report: Instant::now(), reported: 0 });
                     }
                     if let Some(i) = &services.input {
                         phone.open_channel(i.channel)?;
@@ -490,6 +593,7 @@ async fn session_inner(
                     if let Some(s) = &services.sensors {
                         phone.open_channel(s.channel)?;
                     }
+                    system_channels = services.audio.iter().filter(|a| a.stream == ids::audio_stream::SYSTEM).map(|a| a.channel).collect();
                     if cfg.audio.enabled {
                         let r = router::Router::new(&services, bus_conn.clone(), cfg.audio.pause_players, cfg.audio.microphone);
                         let sinks: Vec<audio::SinkSpec> = services
@@ -498,7 +602,8 @@ async fn session_inner(
                             .map(|a| audio::SinkSpec { channel: a.channel, stream: a.stream, format: a.format })
                             .collect();
                         let mic = r.mic_channel().and(services.microphone.as_ref().map(|m| m.format));
-                        match audio::Audio::start(sinks, mic, audio_tx.clone()) {
+                        let default_state = cfg.audio.default_output.then(|| config::state_dir().join("default-output"));
+                        match audio::Audio::start(sinks, mic, audio_tx.clone(), default_state) {
                             Ok(a) => {
                                 for a in &services.audio {
                                     phone.open_channel(a.channel)?;
@@ -523,13 +628,10 @@ async fn session_inner(
                     if let Some(r) = router.as_mut().filter(|r| r.is_audio(channel)) {
                         r.on_ready(channel);
                     }
-                    if let Some(v) = video.as_mut().filter(|v| v.channel == channel) {
+                    if let Some(v) = video.as_mut().filter(|v| v.stream.channel == channel) {
                         phone.media_start(channel, v.mode.index)?;
-                        v.started = true;
-                        if !locked || cfg.policy.project_while_locked {
-                            v.source.send(ToCompositor::Start);
-                        }
-                        v.source.send(ToCompositor::Credit(max_unacked));
+                        let out = v.stream.on_started(&mut phone)?;
+                        v.send_all(out);
                         log::info!("video stream started (max {max_unacked} unacknowledged)");
                     }
                 }
@@ -537,19 +639,17 @@ async fn session_inner(
                     if let Some(r) = router.as_mut().filter(|r| r.is_audio(channel)) {
                         r.pump(&mut phone)?;
                     }
-                    if let Some(v) = video.as_ref().filter(|v| v.channel == channel) {
-                        v.source.send(ToCompositor::Credit(1));
+                    if let Some(v) = video.as_mut().filter(|v| v.stream.channel == channel) {
+                        let out = v.stream.on_ack(&mut phone)?;
+                        v.send_all(out);
                     }
                 }
                 Event::VideoFocus { mode, unsolicited, .. } => {
                     log::info!("video focus {mode} (unsolicited {unsolicited})");
-                    if let Some(v) = video.as_ref().filter(|v| v.started) {
-                        if mode == video_focus::NATIVE || mode == video_focus::NATIVE_TRANSIENT {
-                            v.source.send(ToCompositor::Stop);
-                        } else {
-                            v.source.send(ToCompositor::Start);
-                            v.source.send(ToCompositor::Keyframe);
-                        }
+                    if let Some(v) = video.as_mut() {
+                        let native = mode == video_focus::NATIVE || mode == video_focus::NATIVE_TRANSIENT;
+                        let out = v.stream.on_focus(&mut phone, native)?;
+                        v.send_all(out);
                     }
                 }
                 Event::KeysBound { status } => log::info!("key binding status {status}"),
@@ -560,8 +660,8 @@ async fn session_inner(
                 }
                 Event::Input(InputEvent::Key { code, down: false, .. }) if media_action(code).is_some() => {}
                 Event::Input(i) => {
-                    if let Some(v) = video.as_ref() {
-                        forward_input(i, touch_size, &v.source);
+                    if let Some(src) = video.as_ref().and_then(|v| v.source.as_ref()) {
+                        forward_input(i, touch_size, src);
                     }
                 }
                 Event::Sensor(s) => match s {
@@ -657,5 +757,26 @@ fn forward_input(ev: InputEvent, touch: Option<(u32, u32)>, src: &video::VideoSo
                 src.send(ToCompositor::Relative { code, delta });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(index: u32, width: u32, height: u32, height_margin: u32) -> VideoModeInfo {
+        VideoModeInfo { index, width, height, fps: 60, width_margin: 0, height_margin, density: 160, codec: ids::codec::VIDEO_H264_BP }
+    }
+
+    #[test]
+    fn mode_fits_the_display() {
+        let offer = [mode(0, 1920, 1080, 360), mode(1, 1280, 720, 240), mode(2, 800, 480, 0)];
+        let cfg = config::Video::default();
+        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720))).unwrap().index, 0);
+        assert_eq!(choose_mode(&offer, &cfg, Some((800, 480))).unwrap().index, 2);
+        assert_eq!(choose_mode(&offer, &cfg, Some((1280, 480))).unwrap().index, 1);
+        assert_eq!(choose_mode(&offer, &cfg, None).unwrap().index, 0);
+        let small = config::Video { max_width: 1280, max_height: 720, ..config::Video::default() };
+        assert_eq!(choose_mode(&offer, &small, Some((1920, 720))).unwrap().index, 1);
     }
 }

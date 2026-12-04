@@ -121,7 +121,7 @@ impl Default for Video {
             source: VideoSourceKind::Compositor,
             max_width: 1920,
             max_height: 1080,
-            max_fps: 60,
+            max_fps: 30,
             encoder: "auto".into(),
             converter: "auto".into(),
             compositor: vec!["linauto-compositor".into()],
@@ -136,11 +136,14 @@ pub struct Audio {
     pub microphone: bool,
     /// Pause MPRIS players when the car takes the audio focus.
     pub pause_players: bool,
+    /// The car media output is the default output while a car is
+    /// connected; the previous default returns afterwards.
+    pub default_output: bool,
 }
 
 impl Default for Audio {
     fn default() -> Self {
-        Self { enabled: true, microphone: true, pause_players: true }
+        Self { enabled: true, microphone: true, pause_players: true, default_output: true }
     }
 }
 

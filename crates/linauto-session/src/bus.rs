@@ -16,6 +16,9 @@ pub struct State {
     pub night_mode: bool,
     pub driving_status: i32,
     pub audio_focus: i32,
+    /// "Do not disturb" of the phone is on: no messages, calls, contacts
+    /// or notification sounds in the car.
+    pub do_not_disturb: bool,
 }
 
 pub enum Request {
@@ -50,6 +53,13 @@ impl SessionIface {
         self.state.driving_status
     }
 
+    /// "Do not disturb" of the phone; the car shows no messages, calls or
+    /// contacts and plays no notification sounds while it is on.
+    #[zbus(property)]
+    fn do_not_disturb(&self) -> bool {
+        self.state.do_not_disturb
+    }
+
     fn disconnect(&self) {
         let _ = self.requests.send(Request::Disconnect);
     }
@@ -81,6 +91,9 @@ pub async fn serve(
             }
             if old.driving_status != new.driving_status {
                 let _ = i.driving_status_changed(e).await;
+            }
+            if old.do_not_disturb != new.do_not_disturb {
+                let _ = i.do_not_disturb_changed(e).await;
             }
         }
     });

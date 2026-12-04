@@ -16,6 +16,8 @@ pub struct VideoSource {
     pub commands: mpsc::UnboundedSender<ToCompositor>,
     pub output: mpsc::Receiver<ToSession>,
     child: Option<Child>,
+    /// The session end of the socket to the compositor.
+    socket: Option<OwnedFd>,
 }
 
 impl VideoSource {
@@ -26,6 +28,11 @@ impl VideoSource {
 
 impl Drop for VideoSource {
     fn drop(&mut self) {
+        if let Some(fd) = &self.socket {
+            // The socket halves belong to tasks that do not run while this
+            // blocks: shut it down so the compositor sees its end now.
+            unsafe { libc::shutdown(fd.as_raw_fd(), libc::SHUT_RDWR) };
+        }
         if let Some(mut c) = self.child.take() {
             // The compositor exits when the socket closes; give it a moment.
             let deadline = Instant::now() + Duration::from_secs(2);
@@ -59,6 +66,7 @@ pub fn spawn_compositor(argv: &[String]) -> Result<VideoSource> {
     }
     let child = cmd.spawn().with_context(|| format!("starting {}", argv[0]))?;
     drop(theirs);
+    let control: OwnedFd = ours.try_clone()?.into();
     ours.set_nonblocking(true)?;
     let stream = tokio::net::UnixStream::from_std(ours)?;
     let (mut rd, mut wr) = stream.into_split();
@@ -98,7 +106,7 @@ pub fn spawn_compositor(argv: &[String]) -> Result<VideoSource> {
         }
         log::warn!("compositor connection closed");
     });
-    Ok(VideoSource { commands: cmd_tx, output: out_rx, child: Some(child) })
+    Ok(VideoSource { commands: cmd_tx, output: out_rx, child: Some(child), socket: Some(control) })
 }
 
 /// Built-in test picture: moving colour bars and a running block, encoded
@@ -145,6 +153,7 @@ pub fn test_pattern() -> VideoSource {
                     }
                     ToCompositor::Stop => running = false,
                     ToCompositor::Credit(n) => credit += n,
+                    ToCompositor::SetCredit(n) => credit = n,
                     ToCompositor::Keyframe => keyframe = true,
                     _ => {}
                 }
@@ -177,7 +186,7 @@ pub fn test_pattern() -> VideoSource {
             }
         }
     });
-    VideoSource { commands: cmd_tx, output: out_rx, child: None }
+    VideoSource { commands: cmd_tx, output: out_rx, child: None, socket: None }
 }
 
 struct PatternState {

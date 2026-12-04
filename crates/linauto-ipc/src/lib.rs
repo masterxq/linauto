@@ -24,6 +24,9 @@ pub enum ToCompositor {
     Stop,
     /// Permission to send `n` more pictures.
     Credit(u32),
+    /// Replaces the credit: the session forgot the pictures in flight
+    /// (the car will not acknowledge them).
+    SetCredit(u32),
     /// Next picture must be a keyframe.
     Keyframe,
     /// Touch in coordinates normalised to the car touch screen (0..1).
@@ -174,6 +177,7 @@ impl ToCompositor {
             }
             ToCompositor::Key { code, down } => W::new(7).u32(*code).u8(*down as u8).finish(),
             ToCompositor::Relative { code, delta } => W::new(8).u32(*code).i32(*delta).finish(),
+            ToCompositor::SetCredit(n) => W::new(9).u32(*n).finish(),
         }
     }
 
@@ -193,6 +197,7 @@ impl ToCompositor {
             3 => ToCompositor::Stop,
             4 => ToCompositor::Credit(r.u32()?),
             5 => ToCompositor::Keyframe,
+            9 => ToCompositor::SetCredit(r.u32()?),
             6 => {
                 let action = match r.u8()? {
                     0 => TouchAction::Down,
@@ -291,6 +296,7 @@ mod tests {
         let msgs = vec![
             ToCompositor::Configure { width: 800, height: 480, margin_w: 0, margin_h: 0, fps: 30, density: 140, encoder: "auto".into(), converter: "auto".into() },
             ToCompositor::Credit(2),
+            ToCompositor::SetCredit(3),
             ToCompositor::Touch { action: TouchAction::Down, id: 1, x: 0.5, y: 0.25 },
             ToCompositor::Key { code: 4, down: true },
             ToCompositor::Relative { code: 65536, delta: -1 },

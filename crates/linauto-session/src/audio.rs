@@ -15,6 +15,8 @@ use pw::spa::pod::Pod;
 use pw::stream::{StreamBox, StreamFlags, StreamState};
 use tokio::sync::mpsc;
 
+use crate::defaultsink::DefaultSink;
+
 /// Events from the PipeWire thread.
 #[derive(Debug)]
 pub enum AudioEvent {
@@ -43,12 +45,19 @@ pub struct Audio {
 }
 
 impl Audio {
-    /// Creates the nodes; events arrive on `events`.
-    pub fn start(sinks: Vec<SinkSpec>, mic: Option<PcmFormat>, events: mpsc::UnboundedSender<AudioEvent>) -> Result<Self> {
+    /// Creates the nodes; events arrive on `events`. With `default_state`
+    /// the media sink becomes the default output until the end (the file
+    /// keeps the previous default).
+    pub fn start(
+        sinks: Vec<SinkSpec>,
+        mic: Option<PcmFormat>,
+        events: mpsc::UnboundedSender<AudioEvent>,
+        default_state: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         let (tx, rx) = pw::channel::channel::<Command>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let thread = std::thread::Builder::new().name("pipewire".into()).spawn(move || {
-            if let Err(e) = run(sinks, mic, events, rx, &ready_tx) {
+            if let Err(e) = run(sinks, mic, events, rx, &ready_tx, default_state) {
                 let _ = ready_tx.send(Err(format!("{e:#}")));
             }
         })?;
@@ -114,11 +123,50 @@ fn run(
     events: mpsc::UnboundedSender<AudioEvent>,
     rx: pw::channel::Receiver<Command>,
     ready: &std::sync::mpsc::Sender<Result<(), String>>,
+    default_state: Option<std::path::PathBuf>,
 ) -> Result<()> {
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&mainloop, None)?;
     let core = context.connect_rc(None)?;
+
+    let has_media = sinks.iter().any(|s| s.stream == audio_stream::MEDIA && s.format.bits == 16);
+    let default_sink = match default_state.filter(|_| has_media) {
+        Some(f) => match DefaultSink::new(&core, "linauto.media", f) {
+            Ok(d) => Some(Rc::new(d)),
+            Err(e) => {
+                log::warn!("default output: {e}");
+                None
+            }
+        },
+        None => None,
+    };
+    // Round trips: 1 lists the globals, 2 brings the metadata properties,
+    // 3 confirms the restored default before the end.
+    let seqs: Rc<RefCell<[Option<pw::spa::utils::result::AsyncSeq>; 3]>> = Rc::new(RefCell::new([None; 3]));
+    if default_sink.is_some() {
+        seqs.borrow_mut()[0] = Some(core.sync(0)?);
+    }
+    let _core_listener = {
+        let (seqs, core2, ds) = (seqs.clone(), core.clone(), default_sink.clone());
+        core.add_listener_local()
+            .done(move |id, seq| {
+                if id != pw::core::PW_ID_CORE {
+                    return;
+                }
+                let s = *seqs.borrow();
+                if s[0] == Some(seq) {
+                    seqs.borrow_mut()[1] = core2.sync(0).ok();
+                } else if s[1] == Some(seq) {
+                    if let Some(d) = &ds {
+                        d.on_ready();
+                    }
+                } else if s[2] == Some(seq) {
+                    seqs.borrow_mut()[2] = None;
+                }
+            })
+            .register()
+    };
 
     let mut keep = Vec::new();
     for s in sinks {
@@ -127,8 +175,8 @@ fn run(
             continue;
         }
         let (name, desc, role) = describe(s.stream);
-        // The media sink becomes the default output while the car is
-        // connected, unless the user chose another default.
+        // Preferred by the session manager when no output is configured as
+        // the default.
         let priority = if s.stream == audio_stream::MEDIA { "2000" } else { "0" };
         let props = pw::properties::properties! {
             *pw::keys::MEDIA_TYPE => "Audio",
@@ -244,6 +292,20 @@ fn run(
     });
     let _ = ready.send(Ok(()));
     mainloop.run();
+    // Put the previous default output back and wait for the server to take
+    // it, at most 500 ms.
+    if default_sink.as_ref().is_some_and(|d| d.restore()) {
+        seqs.borrow_mut()[2] = core.sync(0).ok();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        while seqs.borrow()[2].is_some() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                log::warn!("default output: no answer from PipeWire");
+                break;
+            }
+            mainloop.loop_().iterate(pw::loop_::Timeout::Finite(left));
+        }
+    }
     drop(mic_keep);
     drop(keep);
     Ok(())

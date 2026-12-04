@@ -307,6 +307,12 @@ fn handle_command(state: &mut State, m: ToCompositor) {
                 state.produce_frame();
             }
         }
+        ToCompositor::SetCredit(n) => {
+            state.render.credit = n;
+            if n > 0 && state.render.since_last_frame() >= state.render.period() {
+                state.produce_frame();
+            }
+        }
         ToCompositor::Keyframe => state.render.keyframe = true,
         ToCompositor::Touch { action, id, x, y } => input::touch(state, action, id, x, y),
         ToCompositor::Key { code, down } => input::key(state, code, down),

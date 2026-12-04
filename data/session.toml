@@ -30,9 +30,13 @@ kind = "usb"
 [video]
 # compositor: car user interface; test-pattern: built-in moving picture
 source = "compositor"
+# Largest picture the encoder gets; of the modes the car offers, the one
+# whose visible area fits the car display best is used.
 max_width = 1920
 max_height = 1080
-max_fps = 60
+# Upper bound of the picture rate while the picture changes; without
+# changes one picture per second.
+max_fps = 30
 # auto (hardware if available) | software | v4l2 | v4l2:/dev/videoN
 encoder = "auto"
 # colour conversion of the user interface for the encoder: auto (V4L2 RGB
@@ -48,6 +52,10 @@ enabled = true
 microphone = true
 # Pause MPRIS players while the car holds the audio focus.
 pause_players = true
+# The car media output is the configured default output of PipeWire while a
+# car is connected; the previous default returns when it leaves, unless
+# another one was chosen meanwhile.
+default_output = true
 
 [policy]
 # Accept a car only after the phone was unlocked once since the session

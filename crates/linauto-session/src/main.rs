@@ -374,7 +374,6 @@ async fn session_inner(
     let mut touch_size: Option<(u32, u32)> = None;
     let mut buf = vec![0u8; 256 * 1024];
     let mut last_rx = Instant::now();
-    let mut silence_logged = false;
     let started = Instant::now();
     let mut closing_since: Option<Instant> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -457,17 +456,11 @@ async fn session_inner(
                 if let Some(c) = cap {
                     c.tick();
                 }
-                // Over USB the end of the connection shows on the endpoints;
-                // a car that sends nothing for a while (USB suspended) may
-                // come back.
-                if usbd.is_none() && last_rx.elapsed() > Duration::from_secs(10) {
+                // The car pings every second. A silent car went away without
+                // a USB reset (head unit asleep or its software ended); a car
+                // that wakes up enumerates and connects again.
+                if last_rx.elapsed() > Duration::from_secs(10) {
                     anyhow::bail!("no data from the car for 10 s");
-                }
-                if last_rx.elapsed() > Duration::from_secs(10) && !silence_logged {
-                    log::warn!("no data from the car for 10 s");
-                    silence_logged = true;
-                } else if last_rx.elapsed() < Duration::from_secs(10) {
-                    silence_logged = false;
                 }
                 if let Some(d) = opts.duration {
                     if closing_since.is_none() && started.elapsed().as_secs_f64() > d {

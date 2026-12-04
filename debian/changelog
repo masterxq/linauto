@@ -7,8 +7,8 @@ linauto (0.1.1) unstable; urgency=medium
     per second by default.
   * Touch: coordinates of the car touch screen map to the visible area for
     every video mode.
-  * Session: a failing compositor is started again; over USB no end after
-    10 s without data; an undecodable message is dropped.
+  * Session: a failing compositor is started again; an undecodable message
+    is dropped.
   * Gadget service: the end of an earlier connection no longer ends the
     current one.
   * Audio: car media output is the default output during a car session.

@@ -336,7 +336,8 @@ impl Renderer {
             });
             self.credit -= 1;
             self.keyframe = false;
-            self.last_sent = Some(Instant::now());
+            // The period counts from the start of the frame, as the clock does.
+            self.last_sent = Some(started);
             self.pictures += 1;
             if direct {
                 self.direct_pictures += 1;

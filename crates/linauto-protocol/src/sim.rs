@@ -17,9 +17,10 @@ pub struct HeadUnitConfig {
     pub tls: TlsConfig,
     pub make: String,
     pub model: String,
-    /// Resolution code and frame rate code of the offered video mode.
-    pub video: (i32, i32),
-    pub density: u32,
+    /// Offered video modes, in the order of the offer.
+    pub video_modes: Vec<SimVideoMode>,
+    /// Unacknowledged video units the head unit accepts.
+    pub video_max_unacked: u32,
     pub touchscreen: (i32, i32),
     pub keycodes: Vec<i32>,
     pub sensors: Vec<i32>,
@@ -33,14 +34,42 @@ impl HeadUnitConfig {
             tls,
             make: "Simulated".into(),
             model: "Head unit".into(),
-            video: (1, ids::frame_rate::FPS_30),
-            density: 140,
+            video_modes: vec![SimVideoMode { resolution: 1, frame_rate: ids::frame_rate::FPS_30, margins: (0, 0), density: 140 }],
+            video_max_unacked: 1,
             touchscreen: (800, 480),
             keycodes: vec![3, 4, 19, 20, 21, 22, 23, 85, 87, 88, 65536],
             sensors: vec![sensor_type::DRIVING_STATUS, sensor_type::NIGHT_MODE, sensor_type::LOCATION],
             microphone: Some((16000, 1)),
         }
     }
+
+    /// Offer of a head unit with a wide display: 1920x720 visible, the
+    /// video modes carry margins that crop them to that aspect ratio
+    /// (as offered by a head unit of a 2021 car).
+    pub fn wide(tls: TlsConfig) -> Self {
+        let fps = ids::frame_rate::FPS_60;
+        Self {
+            video_modes: vec![
+                SimVideoMode { resolution: 3, frame_rate: fps, margins: (0, 360), density: 240 },
+                SimVideoMode { resolution: 2, frame_rate: fps, margins: (0, 240), density: 160 },
+                SimVideoMode { resolution: 1, frame_rate: fps, margins: (0, 0), density: 160 },
+            ],
+            video_max_unacked: 4,
+            touchscreen: (1920, 720),
+            ..Self::new(tls)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SimVideoMode {
+    /// Resolution code, see [`ids::resolution`].
+    pub resolution: i32,
+    /// Frame rate code, see [`ids::frame_rate`].
+    pub frame_rate: i32,
+    /// Width and height margins.
+    pub margins: (u32, u32),
+    pub density: u32,
 }
 
 pub const CH_SENSORS: u8 = 1;
@@ -62,6 +91,9 @@ pub enum SimEvent {
     MediaStopped { channel: u8 },
     CodecConfig { channel: u8, data: Vec<u8> },
     MediaData { channel: u8, timestamp: u64, data: Vec<u8> },
+    /// Video data the decoder discarded (no codec configuration since the
+    /// car showed its own screen); not acknowledged.
+    VideoDiscarded { timestamp: u64 },
     KeysRequested(Vec<i32>),
     SensorRequested(i32),
     AudioFocusRequested(i32),
@@ -77,12 +109,15 @@ pub struct HeadUnit {
     sessions: [i32; 256],
     mic_open: bool,
     ack_media: bool,
+    /// The video decoder was reset by the native screen and needs codec
+    /// configuration before it decodes (and acknowledges) again.
+    video_needs_config: bool,
 }
 
 impl HeadUnit {
     pub fn new(cfg: HeadUnitConfig) -> Result<Self, Error> {
         let link = Link::new(Role::HeadUnit, &cfg.tls)?;
-        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true })
+        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false })
     }
 
     /// Sends the version request that opens a session.
@@ -91,6 +126,18 @@ impl HeadUnit {
         body.extend_from_slice(&1u16.to_be_bytes());
         body.extend_from_slice(&6u16.to_be_bytes());
         self.link.send_clear(0, false, control::VERSION_REQUEST, &body)
+    }
+
+    /// Shows the native screen (`native`) or the projection again. Like a
+    /// head unit that resets its decoder, video is discarded after the
+    /// return until codec configuration arrives.
+    pub fn send_video_focus(&mut self, native: bool) -> Result<(), Error> {
+        let mode = if native { ids::video_focus::NATIVE } else { ids::video_focus::PROJECTED };
+        if native {
+            self.video_needs_config = true;
+        }
+        let n = VideoFocusNotification { mode: Some(mode), unsolicited: Some(true) };
+        self.send(CH_VIDEO, media::VIDEO_FOCUS_NOTIFICATION, &n)
     }
 
     /// Stops acknowledging media units (to test flow control).
@@ -196,7 +243,8 @@ impl HeadUnit {
             (ch, media::SETUP) => {
                 let r: MediaSetup = decode(&m.payload)?;
                 ev.push(SimEvent::MediaSetup { channel: ch, codec: r.codec });
-                let cfg = MediaConfig { status: MEDIA_CONFIG_READY, max_unacked: Some(1), config_indices: vec![0] };
+                let max = if ch == CH_VIDEO { self.cfg.video_max_unacked } else { 1 };
+                let cfg = MediaConfig { status: MEDIA_CONFIG_READY, max_unacked: Some(max), config_indices: vec![0] };
                 self.send(ch, media::CONFIG, &cfg)?;
                 if ch == CH_VIDEO {
                     let n = VideoFocusNotification { mode: Some(ids::video_focus::PROJECTED), unsolicited: Some(false) };
@@ -211,12 +259,24 @@ impl HeadUnit {
             (ch, media::STOP) => ev.push(SimEvent::MediaStopped { channel: ch }),
             (ch, media::CODEC_CONFIG) if ch != CH_INPUT && ch != CH_SENSORS => {
                 ev.push(SimEvent::CodecConfig { channel: ch, data: m.payload });
+                if ch == CH_VIDEO {
+                    self.video_needs_config = false;
+                }
+                // Head units acknowledge codec configuration like media data.
+                if self.ack_media {
+                    let session_id = self.sessions[ch as usize];
+                    self.send(ch, media::ACK, &MediaAck { session_id, count: Some(1) })?;
+                }
             }
             (ch, media::DATA) if ch != CH_MICROPHONE => {
                 if m.payload.len() < 8 {
                     return Err(Error::Decode("short media data".into()));
                 }
                 let timestamp = u64::from_be_bytes(m.payload[..8].try_into().unwrap());
+                if ch == CH_VIDEO && self.video_needs_config {
+                    ev.push(SimEvent::VideoDiscarded { timestamp });
+                    return Ok(());
+                }
                 ev.push(SimEvent::MediaData { channel: ch, timestamp, data: m.payload[8..].to_vec() });
                 if self.ack_media {
                     let session_id = self.sessions[ch as usize];
@@ -240,14 +300,18 @@ impl HeadUnit {
                 id: CH_VIDEO as i32,
                 media_sink: Some(MediaSinkService {
                     codec: Some(codec::VIDEO_H264_BP),
-                    video_modes: vec![VideoMode {
-                        resolution: Some(c.video.0),
-                        frame_rate: Some(c.video.1),
-                        width_margin: Some(0),
-                        height_margin: Some(0),
-                        density: Some(c.density),
-                        ..Default::default()
-                    }],
+                    video_modes: c
+                        .video_modes
+                        .iter()
+                        .map(|m| VideoMode {
+                            resolution: Some(m.resolution),
+                            frame_rate: Some(m.frame_rate),
+                            width_margin: Some(m.margins.0),
+                            height_margin: Some(m.margins.1),
+                            density: Some(m.density),
+                            ..Default::default()
+                        })
+                        .collect(),
                     ..Default::default()
                 }),
                 ..Default::default()

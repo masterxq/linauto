@@ -117,6 +117,10 @@ fn full_session() {
     let ch = sim::CH_VIDEO;
     pair.phone.media_start(ch, 0).unwrap();
     pair.phone.media_codec_config(ch, b"\0\0\0\x01\x67sps").unwrap();
+    // codec configuration takes the credit until the car acknowledges it
+    assert!(!pair.phone.media_can_send(ch));
+    pair.pump().unwrap();
+    assert!(pair.phone.media_can_send(ch));
     pair.car.set_ack_media(false);
     let big = vec![0x55u8; 50_000];
     pair.phone.media_send(ch, 0, &big).unwrap();

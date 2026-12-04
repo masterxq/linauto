@@ -53,6 +53,8 @@ enum Action {
     Night(bool),
     Driving(i32),
     Focus(i32),
+    /// The car shows its own screen (true) or the projection again.
+    Native(bool),
     ByeBye,
 }
 
@@ -70,6 +72,7 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         "night" => Action::Night(arg == "1" || arg == "on"),
         "driving" => Action::Driving(arg.parse()?),
         "focus" => Action::Focus(arg.parse()?),
+        "native" => Action::Native(arg == "1" || arg == "on"),
         "bye" => Action::ByeBye,
         _ => anyhow::bail!("unknown action {what}"),
     };
@@ -85,6 +88,7 @@ fn main() -> Result<()> {
     let mut audio_dir: Option<PathBuf> = None;
     let mut script = Vec::new();
     let mut tone = true;
+    let mut wide = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -97,13 +101,19 @@ fn main() -> Result<()> {
             "--video-out" => video_out = Some(v()?.into()),
             "--audio-dir" => audio_dir = Some(v()?.into()),
             "--no-tone" => tone = false,
+            "--profile" => match v()?.as_str() {
+                "wide" => wide = true,
+                "small" => wide = false,
+                other => anyhow::bail!("unknown profile {other}"),
+            },
             "--at" => script.push(parse_action(&v()?)?),
             "-h" | "--help" => {
                 println!(
                     "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID]\n\
-                     \x20      [--video-out FILE]\
+                     \x20      [--video-out FILE] [--profile small|wide]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]...\n\
-                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE bye"
+                     profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\
+                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye"
                 );
                 return Ok(());
             }
@@ -138,7 +148,7 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut hu = HeadUnit::new(HeadUnitConfig::new(tls))?;
+    let mut hu = HeadUnit::new(if wide { HeadUnitConfig::wide(tls) } else { HeadUnitConfig::new(tls) })?;
     hu.start()?;
     let mut video = video_out.map(File::create).transpose()?;
     let mut audio: HashMap<u8, File> = HashMap::new();
@@ -202,6 +212,9 @@ fn main() -> Result<()> {
                         done = true;
                     }
                     SimEvent::MicAcked => {}
+                    SimEvent::VideoDiscarded { .. } => {
+                        counts.entry(255).or_default().0 += 1;
+                    }
                     other => log::info!("{other:?}"),
                 }
             }
@@ -233,6 +246,7 @@ fn main() -> Result<()> {
                 Action::Night(n) => hu.send_night_mode(n)?,
                 Action::Driving(d) => hu.send_driving_status(d)?,
                 Action::Focus(f) => hu.send_audio_focus(f)?,
+                Action::Native(n) => hu.send_video_focus(n)?,
                 Action::ByeBye => hu.bye_bye(byebye::USER_SELECTION)?,
             }
         }

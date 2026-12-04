@@ -269,7 +269,18 @@ impl PhoneSession {
                     }
                     events.push(Event::Secure(info));
                 }
-                LinkEvent::Message(m) => self.handle(m, &mut events)?,
+                LinkEvent::Message(m) => {
+                    let (channel, id) = (m.channel, m.id);
+                    match self.handle(m, &mut events) {
+                        Ok(()) => {}
+                        // A message that does not decode is dropped once the
+                        // session runs; before that the session cannot go on.
+                        Err(Error::Decode(e)) if self.state == State::Running => {
+                            log::warn!("channel {channel}: message {id:#06x} dropped: {e}");
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
             }
         }
         Ok(events)
@@ -610,9 +621,42 @@ impl PhoneSession {
     }
 
     /// Sends codec configuration data (e.g. H.264 SPS/PPS) without timestamp.
+    /// Head units acknowledge it like a media unit, so it takes a credit.
     pub fn media_codec_config(&mut self, channel: u8, data: &[u8]) -> Result<(), Error> {
-        self.media(channel)?;
+        let st = self.media(channel)?;
+        if !st.started || st.unacked >= st.max_unacked {
+            return Err(Error::NoCredit);
+        }
+        st.unacked += 1;
         self.link.send(channel, false, media::CODEC_CONFIG, data)
+    }
+
+    /// Media units sent on `channel` and not acknowledged yet.
+    pub fn media_unacked(&self, channel: u8) -> u32 {
+        self.channels[channel as usize].as_ref().and_then(|c| c.media.as_ref()).map_or(0, |m| m.unacked)
+    }
+
+    /// Largest number of unacknowledged units the car accepts on `channel`.
+    pub fn media_max_unacked(&self, channel: u8) -> u32 {
+        self.channels[channel as usize].as_ref().and_then(|c| c.media.as_ref()).map_or(0, |m| m.max_unacked)
+    }
+
+    /// Forgets the units in flight: a head unit does not acknowledge what
+    /// it received before it showed its own screen.
+    pub fn media_reset_credit(&mut self, channel: u8) -> Result<(), Error> {
+        self.media(channel)?.unacked = 0;
+        Ok(())
+    }
+
+    /// Sets the channel up again; [`Event::MediaReady`] follows when the
+    /// car accepts, then the stream has to be started anew.
+    pub fn media_setup(&mut self, channel: u8) -> Result<(), Error> {
+        let st = self.media(channel)?;
+        let codec = st.codec;
+        st.ready = false;
+        st.started = false;
+        st.unacked = 0;
+        self.send(channel, media::SETUP, &MediaSetup { codec })
     }
 
     /// True if the car accepts another unacknowledged media unit.

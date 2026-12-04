@@ -210,10 +210,14 @@ fn main() -> Result<()> {
     )
     .map_err(|e| e.error)?;
 
-    // Picture clock. The period follows the configured frame rate.
-    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), move |_, _, state| {
+    // Picture clock. The period follows the configured frame rate and
+    // counts from the previous deadline, so that the time a picture takes
+    // does not lower the rate; after an overrun the next picture is due at
+    // once, without catching up on the missed ones.
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), move |deadline, _, state| {
         state.produce_frame();
-        TimeoutAction::ToDuration(state.render.period())
+        let next = deadline + state.render.period();
+        TimeoutAction::ToInstant(next.max(std::time::Instant::now()))
     })
     .map_err(|e| e.error)?;
 

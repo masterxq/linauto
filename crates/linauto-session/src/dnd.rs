@@ -16,6 +16,8 @@ use tokio::sync::watch;
 use zbus::{proxy, Connection};
 
 const FILE: &str = "plasmanotifyrc";
+/// Longest wait for the notification server at start.
+const SERVER_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[proxy(interface = "org.freedesktop.Notifications", default_service = "org.freedesktop.Notifications", default_path = "/org/freedesktop/Notifications")]
 trait Notifications {
@@ -132,8 +134,17 @@ pub async fn watch(bus: Option<Connection>) -> watch::Receiver<bool> {
         },
         None => false,
     };
+    // The notification server of Plasma does not answer while its process
+    // waits for the display (screen off): the start does not wait for it,
+    // the change signal brings the state later.
     let server_on = match &server {
-        Some(p) if running => p.inhibited().await.unwrap_or(false),
+        Some(p) if running => match tokio::time::timeout(SERVER_TIMEOUT, p.inhibited()).await {
+            Ok(r) => r.unwrap_or(false),
+            Err(_) => {
+                log::info!("notification server does not answer; its inhibition counts once it reports a change");
+                false
+            }
+        },
         _ => false,
     };
     let until = read_until(&path);

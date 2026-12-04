@@ -99,7 +99,6 @@ pub struct Renderer {
     pub direct_allowed: bool,
     last_sent: Option<Instant>,
     last_damage: Option<Instant>,
-    last_frame: Option<Instant>,
     /// Input from the car not yet followed by a changed picture.
     input_at: Option<Instant>,
     start: Instant,
@@ -127,7 +126,6 @@ impl Renderer {
             direct_allowed: true,
             last_sent: None,
             last_damage: None,
-            last_frame: None,
             input_at: None,
             start: Instant::now(),
             pictures: 0,
@@ -240,8 +238,10 @@ impl Renderer {
             .unwrap_or(Duration::from_millis(100))
     }
 
+    /// Time since the last picture went to the session: the frame rate
+    /// limits pictures, not rendering without a change.
     pub fn since_last_frame(&self) -> Duration {
-        self.last_frame.map(|l| l.elapsed()).unwrap_or(Duration::MAX)
+        self.last_sent.map(|l| l.elapsed()).unwrap_or(Duration::MAX)
     }
 
     /// Notes input from the car, for the time until the picture changes.
@@ -256,7 +256,7 @@ impl Renderer {
         if !self.running || self.credit == 0 {
             return Ok(Vec::new());
         }
-        self.last_frame = Some(Instant::now());
+        let started = Instant::now();
         let (damaged, picked) = match &mut t.surface {
             Surface::Canvas(image) => {
                 t.pipeline.begin_cpu_access()?;
@@ -288,7 +288,7 @@ impl Renderer {
             }
         };
         let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
-        log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", self.last_frame.map_or(0.0, |l| l.elapsed().as_secs_f64() * 1e3));
+        log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", started.elapsed().as_secs_f64() * 1e3);
         if damaged {
             self.last_damage = Some(Instant::now());
         }
@@ -323,7 +323,7 @@ impl Renderer {
             Err(e) => return Err(e),
         };
         drop(picked);
-        log::trace!("encoded after {:.1} ms", self.last_frame.map_or(0.0, |l| l.elapsed().as_secs_f64() * 1e3));
+        log::trace!("encoded after {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
         let mut out = Vec::new();
         if let Some(u) = encoded {
             if let Some(c) = u.config {
@@ -452,7 +452,8 @@ fn direct_frame(
         return reject("translucent buffer over other elements");
     }
     if !t.pipeline.accepts(&frame) {
-        return reject("buffer format or pitch");
+        log::trace!("composing: {frame:?} does not fit {:?}", t.pipeline.frame_layout());
+        return None;
     }
     Some((frame, dmabuf, (top.id().clone(), top.current_commit())))
 }

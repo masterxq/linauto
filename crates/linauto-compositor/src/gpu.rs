@@ -19,11 +19,26 @@ use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::DeviceFd;
 
+/// Formats offered to clients. Eight bits per component: the stream has
+/// eight, and the converter reads XRGB8888 and ARGB8888 client buffers
+/// without composition. Clients choose deeper formats when offered.
+const CLIENT_FORMATS: [Fourcc; 8] = [
+    Fourcc::Xrgb8888,
+    Fourcc::Argb8888,
+    Fourcc::Xbgr8888,
+    Fourcc::Abgr8888,
+    Fourcc::Rgb565,
+    Fourcc::Nv12,
+    Fourcc::Yuv420,
+    Fourcc::Yvu420,
+];
+
 pub struct Gpu {
     pub renderer: GlesRenderer,
     allocator: GbmAllocator<DeviceFd>,
     pub node: DrmNode,
-    /// Formats of client buffers: what the renderer imports, linear only.
+    /// Formats of client buffers: of `CLIENT_FORMATS` what the renderer
+    /// imports, linear only.
     pub formats: Vec<Format>,
 }
 
@@ -65,8 +80,13 @@ impl Gpu {
         let context = EGLContext::new(&display).context("EGL context")?;
         // SAFETY: the context is used by this renderer only.
         let renderer = unsafe { GlesRenderer::new(context) }.context("GLES renderer")?;
-        let mut formats: Vec<Format> =
-            renderer.egl_context().dmabuf_texture_formats().iter().filter(|f| f.modifier == Modifier::Linear).copied().collect();
+        let mut formats: Vec<Format> = renderer
+            .egl_context()
+            .dmabuf_texture_formats()
+            .iter()
+            .filter(|f| f.modifier == Modifier::Linear && CLIENT_FORMATS.contains(&f.code))
+            .copied()
+            .collect();
         formats.sort_by_key(|f| f.code as u32);
         anyhow::ensure!(
             formats.iter().any(|f| f.code == Fourcc::Xrgb8888),

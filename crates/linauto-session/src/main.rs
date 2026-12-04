@@ -142,6 +142,8 @@ const SOURCE_RESTART: Duration = Duration::from_secs(2);
 struct VideoState {
     mode: VideoModeInfo,
     source: Option<video::VideoSource>,
+    /// Takes the compositor when the session ends, if it stays resident.
+    park: Option<Parking>,
     stream: stream::VideoStream,
     source_since: Instant,
     last_report: Instant,
@@ -162,10 +164,32 @@ impl VideoState {
     }
 }
 
-fn start_source(cfg: &Config, mode: &VideoModeInfo) -> Result<video::VideoSource> {
-    let source = match cfg.video.source {
-        VideoSourceKind::Compositor => video::spawn_compositor(&cfg.video.compositor)?,
-        VideoSourceKind::TestPattern => video::test_pattern(),
+/// Compositor kept between car sessions (`video.resident`).
+type Parking = std::sync::Arc<std::sync::Mutex<Option<video::VideoSource>>>;
+
+impl Drop for VideoState {
+    fn drop(&mut self) {
+        if let (Some(mut s), Some(park)) = (self.source.take(), self.park.as_ref()) {
+            if s.reusable() {
+                s.send(ToCompositor::Release);
+                *park.lock().unwrap() = Some(s);
+            }
+        }
+    }
+}
+
+/// The video source for a car: the resident compositor if one runs, else
+/// a new one.
+fn start_source(cfg: &Config, mode: &VideoModeInfo, park: Option<&Parking>) -> Result<video::VideoSource> {
+    let parked = park.and_then(|p| p.lock().unwrap().take()).and_then(|mut s| s.reusable().then_some(s));
+    let source = match (cfg.video.source, parked) {
+        (VideoSourceKind::Compositor, Some(mut s)) => {
+            log::info!("video: resident compositor");
+            s.drain();
+            s
+        }
+        (VideoSourceKind::Compositor, None) => video::spawn_compositor(&cfg.video.compositor)?,
+        (VideoSourceKind::TestPattern, _) => video::test_pattern(),
     };
     source.send(ToCompositor::Configure {
         width: mode.width,
@@ -190,6 +214,8 @@ struct Shared {
     unlocked_once: bool,
     /// "Do not disturb" is on.
     dnd: watch::Receiver<bool>,
+    /// The resident compositor between cars.
+    park: Parking,
 }
 
 impl Shared {
@@ -229,7 +255,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default() };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -478,7 +504,7 @@ async fn session_inner(
                 if let Some(v) = video.as_mut() {
                     if v.source.is_none() && v.source_since.elapsed() >= SOURCE_RESTART {
                         v.source_since = Instant::now();
-                        match start_source(cfg, &v.mode) {
+                        match start_source(cfg, &v.mode, None) {
                             Ok(s) => {
                                 v.source = Some(s);
                                 let out = v.stream.on_source_restarted(&phone);
@@ -567,7 +593,8 @@ async fn session_inner(
                             mode.width - mode.width_margin,
                             mode.height - mode.height_margin
                         );
-                        let source = match start_source(cfg, &mode) {
+                        let park = cfg.video.resident.then(|| sh.park.clone());
+                        let source = match start_source(cfg, &mode, park.as_ref()) {
                             Ok(s) => Some(s),
                             Err(e) => {
                                 log::warn!("starting the video source: {e:#}");
@@ -578,7 +605,7 @@ async fn session_inner(
                         phone.open_channel(vs.channel)?;
                         let mut stream = stream::VideoStream::new(vs.channel);
                         stream.set_blocked(locked && !cfg.policy.project_while_locked);
-                        video = Some(VideoState { mode, source, stream, source_since: Instant::now(), last_report: Instant::now(), reported: 0 });
+                        video = Some(VideoState { mode, source, park, stream, source_since: Instant::now(), last_report: Instant::now(), reported: 0 });
                     }
                     if let Some(i) = &services.input {
                         phone.open_channel(i.channel)?;

@@ -29,6 +29,10 @@ pub enum ToCompositor {
     SetCredit(u32),
     /// Next picture must be a keyframe.
     Keyframe,
+    /// The car is gone: stop and release the encoder and its buffers. The
+    /// compositor and its clients keep running for the next car, which
+    /// starts with `Configure`.
+    Release,
     /// Touch in coordinates normalised to the car touch screen (0..1).
     Touch { action: TouchAction, id: u32, x: f32, y: f32 },
     /// Key with Android key code.
@@ -178,6 +182,7 @@ impl ToCompositor {
             ToCompositor::Key { code, down } => W::new(7).u32(*code).u8(*down as u8).finish(),
             ToCompositor::Relative { code, delta } => W::new(8).u32(*code).i32(*delta).finish(),
             ToCompositor::SetCredit(n) => W::new(9).u32(*n).finish(),
+            ToCompositor::Release => W::new(10).finish(),
         }
     }
 
@@ -198,6 +203,7 @@ impl ToCompositor {
             4 => ToCompositor::Credit(r.u32()?),
             5 => ToCompositor::Keyframe,
             9 => ToCompositor::SetCredit(r.u32()?),
+            10 => ToCompositor::Release,
             6 => {
                 let action = match r.u8()? {
                     0 => TouchAction::Down,
@@ -297,6 +303,7 @@ mod tests {
             ToCompositor::Configure { width: 800, height: 480, margin_w: 0, margin_h: 0, fps: 30, density: 140, encoder: "auto".into(), converter: "auto".into() },
             ToCompositor::Credit(2),
             ToCompositor::SetCredit(3),
+            ToCompositor::Release,
             ToCompositor::Touch { action: TouchAction::Down, id: 1, x: 0.5, y: 0.25 },
             ToCompositor::Key { code: 4, down: true },
             ToCompositor::Relative { code: 65536, delta: -1 },

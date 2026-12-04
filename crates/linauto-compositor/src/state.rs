@@ -89,6 +89,8 @@ pub struct State {
     pub seat: Seat<State>,
     pub output: Option<Output>,
     pub render: Renderer,
+    /// The picture clock, while pictures are wanted.
+    pub clock: Option<smithay::reexports::calloop::RegistrationToken>,
     /// A frame is queued to run once the event loop is idle.
     pub frame_scheduled: bool,
     pub shell_command: Vec<String>,
@@ -329,7 +331,9 @@ impl CompositorHandler for State {
             let Some(dmabuf) = dmabuf else { return };
             let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) else { return };
             let Some(client) = surface.client() else { return };
+            log::trace!("commit waits for the client's rendering");
             let res = state.loop_handle.insert_source(source, move |_, _, state| {
+                log::trace!("client rendering finished");
                 let dh = state.display.clone();
                 state.client_compositor_state(&client).blocker_cleared(state, &dh);
                 Ok(())
@@ -341,6 +345,7 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        log::trace!("commit");
         smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();

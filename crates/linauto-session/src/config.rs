@@ -113,6 +113,8 @@ pub struct Video {
     /// RGB -> NV12 converter, see `linauto_encode::Pipeline::new`.
     pub converter: String,
     pub compositor: Vec<String>,
+    /// The compositor and its clients keep running between cars.
+    pub resident: bool,
 }
 
 impl Default for Video {
@@ -125,6 +127,7 @@ impl Default for Video {
             encoder: "auto".into(),
             converter: "auto".into(),
             compositor: vec!["linauto-compositor".into()],
+            resident: true,
         }
     }
 }

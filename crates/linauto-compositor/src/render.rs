@@ -224,6 +224,15 @@ impl Renderer {
             surface: Surface::Gpu(picture), damage, age: 0, direct: None, readback: Vec::new(), pipeline })
     }
 
+    /// Stops and closes the encoding devices until the next configuration.
+    pub fn release(&mut self) {
+        self.running = false;
+        self.credit = 0;
+        self.keyframe = true;
+        self.target = None;
+        self.input_at = None;
+    }
+
     pub fn period(&self) -> Duration {
         self.target
             .as_ref()
@@ -279,7 +288,7 @@ impl Renderer {
             }
         };
         let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
-        log::trace!("rendered, damage {damaged}, direct {direct}");
+        log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", self.last_frame.map_or(0.0, |l| l.elapsed().as_secs_f64() * 1e3));
         if damaged {
             self.last_damage = Some(Instant::now());
         }
@@ -314,6 +323,7 @@ impl Renderer {
             Err(e) => return Err(e),
         };
         drop(picked);
+        log::trace!("encoded after {:.1} ms", self.last_frame.map_or(0.0, |l| l.elapsed().as_secs_f64() * 1e3));
         let mut out = Vec::new();
         if let Some(u) = encoded {
             if let Some(c) = u.config {

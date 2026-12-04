@@ -217,6 +217,7 @@ fn main() -> Result<()> {
         seat,
         output: None,
         render: render::Renderer::new(gpu)?,
+        clock: None,
         frame_scheduled: false,
         shell_command: opts.shell,
         shell_started: false,
@@ -264,21 +265,6 @@ fn main() -> Result<()> {
     )
     .map_err(|e| e.error)?;
 
-    // Picture clock. The period follows the configured frame rate and
-    // counts from the previous deadline, so that the time a picture takes
-    // does not lower the rate; after an overrun the next picture is due at
-    // once, without catching up on the missed ones. A commit may produce a
-    // frame between two deadlines (State::schedule_frame); the next
-    // deadline then passes if it comes too early.
-    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), move |deadline, _, state| {
-        if state.render.since_last_frame().saturating_add(CLOCK_SLACK) >= state.render.period() {
-            state.produce_frame();
-        }
-        let next = deadline + state.render.period();
-        TimeoutAction::ToInstant(next.max(std::time::Instant::now()))
-    })
-    .map_err(|e| e.error)?;
-
     event_loop.run(None, &mut st, |state| {
         state.space.refresh();
         state.popups.cleanup();
@@ -308,6 +294,34 @@ mod tests {
 
 /// Tolerance of the picture clock against the time of the previous frame.
 const CLOCK_SLACK: Duration = Duration::from_millis(2);
+
+/// Starts the picture clock unless it runs. The period follows the
+/// configured frame rate and counts from the previous deadline, so that the
+/// time a picture takes does not lower the rate; after an overrun the next
+/// picture is due at once, without catching up on the missed ones. A commit
+/// may produce a frame between two deadlines (State::schedule_frame); the
+/// next deadline then passes if it comes too early. The clock ends while
+/// no pictures are wanted.
+fn start_clock(state: &mut State) {
+    if state.clock.is_some() {
+        return;
+    }
+    let token = state.loop_handle.insert_source(Timer::immediate(), |deadline, _, state| {
+        if !state.render.running {
+            state.clock = None;
+            return TimeoutAction::Drop;
+        }
+        if state.render.since_last_frame().saturating_add(CLOCK_SLACK) >= state.render.period() {
+            state.produce_frame();
+        }
+        let next = deadline + state.render.period();
+        TimeoutAction::ToInstant(next.max(std::time::Instant::now()))
+    });
+    match token {
+        Ok(t) => state.clock = Some(t),
+        Err(e) => log::error!("picture clock: {}", e.error),
+    }
+}
 
 fn quit(_state: &mut State, signal: &LoopSignal) {
     signal.stop();
@@ -361,6 +375,11 @@ fn handle_command(state: &mut State, m: ToCompositor) {
         ToCompositor::Start => {
             state.render.running = true;
             state.render.keyframe = true;
+            start_clock(state);
+        }
+        ToCompositor::Release => {
+            log::info!("car gone: encoder released, clients stay");
+            state.render.release();
         }
         ToCompositor::Stop => state.render.running = false,
         ToCompositor::Credit(n) => {

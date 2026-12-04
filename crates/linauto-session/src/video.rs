@@ -24,6 +24,16 @@ impl VideoSource {
     pub fn send(&self, msg: ToCompositor) {
         let _ = self.commands.send(msg);
     }
+
+    /// Whether this is a compositor process that still runs and listens.
+    pub fn reusable(&mut self) -> bool {
+        self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) && !self.commands.is_closed()
+    }
+
+    /// Drops output that arrived for an earlier car.
+    pub fn drain(&mut self) {
+        while self.output.try_recv().is_ok() {}
+    }
 }
 
 impl Drop for VideoSource {

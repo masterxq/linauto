@@ -1,6 +1,6 @@
 //! linauto-compositor: headless Wayland compositor for the car display.
 //!
-//! Renders its clients (the car shell and applications) into memory,
+//! Renders its clients (the car user interface and applications) into memory,
 //! encodes the result and passes it to the session over the socket in
 //! `LINAUTO_IPC_FD`. Input from the car arrives on the same socket.
 
@@ -60,7 +60,7 @@ struct Options {
 
 fn parse_args() -> Result<Options> {
     let mut o = Options {
-        shell: vec!["linauto-shell".into()],
+        shell: vec!["linauto-ui".into()],
         socket: None,
         scale: None,
         renderer: RendererChoice::Auto,
@@ -364,6 +364,9 @@ fn handle_command(state: &mut State, m: ToCompositor) {
             output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Fractional(scale)), Some((0, 0).into()));
             log::info!("output scale {scale}");
             output.set_preferred(mode);
+            let (ox, oy) = g.offset();
+            let logical = |px: u32| (px as f64 / scale).round() as i32;
+            state.bus.margins((logical(oy), logical(width - cw - ox), logical(height - ch - oy), logical(ox)));
             smithay::desktop::layer_map_for_output(&output).arrange();
             state.arrange_windows();
             if !state.shell_started {

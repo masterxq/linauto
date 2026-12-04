@@ -413,26 +413,26 @@ fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Windo
 }
 
 /// The client buffer that makes the whole picture: the topmost element,
-/// covering the content area unscaled, opaque or with nothing behind it.
-/// Premultiplied alpha over the black background is the colour itself, so
-/// the alpha channel can be ignored then.
+/// covering the whole encoded picture unscaled (with margins: a surface
+/// reaching over the output edges by the margins), opaque or with nothing
+/// behind it. Premultiplied alpha over the black background is the colour
+/// itself, so the alpha channel can be ignored then.
 fn direct_frame(
     renderer: &mut GlesRenderer,
     elements: &[GlesElement],
     t: &Target,
     scale: f64,
 ) -> Option<(Frame, Dmabuf, (Id, CommitCounter))> {
-    if t.geometry.offset() != (0, 0) {
-        return None;
-    }
     let top = elements.first()?;
-    let (cw, ch) = t.geometry.content();
-    let full: Rectangle<i32, Physical> = Rectangle::from_size((cw as i32, ch as i32).into());
+    let (ox, oy) = t.geometry.offset();
+    let picture: Rectangle<i32, Physical> =
+        Rectangle::new((-(ox as i32), -(oy as i32)).into(), (t.geometry.width as i32, t.geometry.height as i32).into());
+    let full: Rectangle<i32, Physical> = Rectangle::from_size(picture.size);
     let reject = |why: &str| {
         log::trace!("composing: {why}");
         None
     };
-    if top.geometry(scale.into()) != full || top.transform() != Transform::Normal || top.alpha() < 1.0 {
+    if top.geometry(scale.into()) != picture || top.transform() != Transform::Normal || top.alpha() < 1.0 {
         return reject("topmost element does not cover the picture");
     }
     let dmabuf = match top.underlying_storage(renderer) {

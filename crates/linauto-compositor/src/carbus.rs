@@ -1,8 +1,9 @@
-//! D-Bus interface `org.linauto.Car1` for the car shell.
+//! D-Bus interface `org.linauto.Car1` for the car user interface.
 
 use smithay::reexports::calloop::channel::{self, Sender};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use zbus::interface;
+use zbus::object_server::SignalEmitter;
 
 pub const BUS_NAME: &str = "org.linauto.Car";
 pub const OBJECT_PATH: &str = "/org/linauto/Car";
@@ -18,23 +19,47 @@ struct Windows {
     active: String,
     all: Vec<String>,
     back: bool,
+    /// Parts of the encoded picture outside the output, in logical
+    /// pixels: top, right, bottom, left.
+    margins: (i32, i32, i32, i32),
 }
 
-/// Publishes the window list; cheap to call from the compositor loop.
+/// Signals for the user interface.
+enum Event {
+    HomeRequested,
+    Key(u32),
+}
+
+/// Publishes the window list and events; cheap to call from the
+/// compositor loop.
 pub struct Publisher {
-    tx: Option<watch::Sender<Windows>>,
+    tx: watch::Sender<Windows>,
+    events: mpsc::UnboundedSender<Event>,
 }
 
 impl Publisher {
     pub fn publish(&self, active: String, all: Vec<String>, back: bool) {
-        if let Some(tx) = &self.tx {
-            tx.send_if_modified(|w| {
-                let new = Windows { active: active.clone(), all: all.clone(), back };
-                let changed = *w != new;
-                *w = new;
-                changed
-            });
-        }
+        self.tx.send_if_modified(|w| {
+            let changed = w.active != active || w.all != all || w.back != back;
+            w.active = active;
+            w.all = all;
+            w.back = back;
+            changed
+        });
+    }
+
+    pub fn margins(&self, margins: (i32, i32, i32, i32)) {
+        self.tx.send_if_modified(|w| std::mem::replace(&mut w.margins, margins) != margins);
+    }
+
+    /// The car's home key while no application window is shown.
+    pub fn home_requested(&self) {
+        let _ = self.events.send(Event::HomeRequested);
+    }
+
+    /// A key of the car without a meaning in the compositor.
+    pub fn key(&self, code: u32) {
+        let _ = self.events.send(Event::Key(code));
     }
 }
 
@@ -80,6 +105,24 @@ impl CarIface {
     fn back_available(&self) -> bool {
         self.windows.back
     }
+
+    /// Parts of the picture sent to the car that lie outside the output
+    /// (top, right, bottom, left, logical pixels). The car does not show
+    /// them; a surface that extends over them by negative layer margins
+    /// covers the whole picture and can be encoded without composition.
+    #[zbus(property)]
+    fn picture_margins(&self) -> (i32, i32, i32, i32) {
+        self.windows.margins
+    }
+
+    /// The car's home key was pressed while the user interface was shown.
+    #[zbus(signal)]
+    async fn home_requested(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    /// A key of the car that the compositor does not handle (Android key
+    /// code), on press.
+    #[zbus(signal)]
+    async fn key(emitter: &SignalEmitter<'_>, code: u32) -> zbus::Result<()>;
 }
 
 /// Starts the D-Bus service in its own thread. Commands arrive on the
@@ -87,6 +130,7 @@ impl CarIface {
 pub fn start() -> (Publisher, channel::Channel<Command>) {
     let (cmd_tx, cmd_rx) = channel::channel();
     let (win_tx, mut win_rx) = watch::channel(Windows::default());
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
@@ -100,7 +144,21 @@ pub fn start() -> (Publisher, channel::Channel<Command>) {
             };
             log::info!("{BUS_NAME} registered on the session bus");
             let Ok(iref) = conn.object_server().interface::<_, CarIface>(OBJECT_PATH).await else { return };
-            while win_rx.changed().await.is_ok() {
+            loop {
+                tokio::select! {
+                    ev = ev_rx.recv() => {
+                        let res = match ev {
+                            Some(Event::HomeRequested) => CarIface::home_requested(iref.signal_emitter()).await,
+                            Some(Event::Key(code)) => CarIface::key(iref.signal_emitter(), code).await,
+                            None => break,
+                        };
+                        if let Err(e) = res {
+                            log::debug!("signal: {e}");
+                        }
+                        continue;
+                    }
+                    changed = win_rx.changed() => if changed.is_err() { break },
+                }
                 let new = win_rx.borrow_and_update().clone();
                 let old = std::mem::replace(&mut iref.get_mut().await.windows, new.clone());
                 let i = iref.get().await;
@@ -113,8 +171,11 @@ pub fn start() -> (Publisher, channel::Channel<Command>) {
                 if old.back != new.back {
                     let _ = i.back_available_changed(iref.signal_emitter()).await;
                 }
+                if old.margins != new.margins {
+                    let _ = i.picture_margins_changed(iref.signal_emitter()).await;
+                }
             }
         });
     });
-    (Publisher { tx: Some(win_tx) }, cmd_rx)
+    (Publisher { tx: win_tx, events: ev_tx }, cmd_rx)
 }

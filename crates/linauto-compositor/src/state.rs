@@ -188,10 +188,24 @@ impl State {
             }
             self.hidden.push(w);
         }
-        if let Some(k) = self.seat.get_keyboard() {
-            k.set_focus(self, None, Serial::from(0u32));
-        }
+        self.focus_ui();
         self.publish_windows();
+    }
+
+    /// Gives the keyboard focus to the layer surface that takes keyboard
+    /// input (the car user interface), if no application window is shown.
+    pub fn focus_ui(&mut self) {
+        if self.space.elements().next().is_some() {
+            return;
+        }
+        let ui = self.output().and_then(|o| {
+            layer_map_for_output(o).layers().find(|l| l.can_receive_keyboard_focus()).map(|l| l.wl_surface().clone())
+        });
+        if let Some(k) = self.seat.get_keyboard() {
+            if k.current_focus() != ui {
+                k.set_focus(self, ui, Serial::from(0u32));
+            }
+        }
     }
 
     /// Activates the window of `app_id`; false if there is none.
@@ -392,6 +406,7 @@ impl CompositorHandler for State {
                 if changed {
                     self.arrange_windows();
                 }
+                self.focus_ui();
             }
         }
         self.schedule_frame();
@@ -471,6 +486,7 @@ impl XdgShellHandler for State {
                 return;
             }
         }
+        self.focus_ui();
         self.publish_windows();
     }
 

@@ -96,6 +96,9 @@ pub fn key(state: &mut State, code: u32, down: bool) {
     let evdev = match code {
         AKEY_HOME => {
             if down {
+                if state.active_surface().is_none() {
+                    state.bus.home_requested();
+                }
                 state.show_home();
             }
             return;
@@ -112,7 +115,10 @@ pub fn key(state: &mut State, code: u32, down: bool) {
         AKEY_DPAD_RIGHT => KEY_RIGHT,
         AKEY_DPAD_CENTER | AKEY_ENTER => KEY_ENTER,
         other => {
-            log::debug!("key {other} not mapped");
+            log::debug!("key {other} for the user interface");
+            if down {
+                state.bus.key(other);
+            }
             return;
         }
     };
@@ -139,7 +145,9 @@ pub fn relative(state: &mut State, code: u32, delta: i32) {
 /// application reports where back has an effect (the home screen where it
 /// has none), else the Escape key.
 pub fn back(state: &mut State) {
-    let Some(surface) = state.active_surface() else { return };
+    // Without an application window, the user interface has the keyboard
+    // focus and takes Escape as back.
+    let Some(surface) = state.active_surface() else { return tap(state, KEY_ESC) };
     match state.back_effect(&surface) {
         Some(true) => {
             #[cfg(feature = "moblix")]

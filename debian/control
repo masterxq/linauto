@@ -15,8 +15,16 @@ Build-Depends: debhelper-compat (= 13),
                libpixman-1-dev,
                libgbm-dev,
                cmake,
+               extra-cmake-modules,
+               gettext,
                qt6-base-dev,
-               qt6-declarative-dev
+               qt6-declarative-dev,
+               libkf6i18n-dev,
+               libkf6people-dev,
+               libkf6config-dev,
+               libkf6coreaddons-dev,
+               libkf6kcmutils-dev,
+               liblayershellqtinterface-dev
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 
@@ -25,7 +33,7 @@ Architecture: linux-any
 Depends: ${shlibs:Depends},
          ${misc:Depends},
          libegl1
-Recommends: linauto-shell,
+Recommends: linauto-ui,
             pipewire
 Description: phone side of the car projection protocol for Linux phones
  linauto connects a Linux phone to car head units that project the phone
@@ -39,7 +47,7 @@ Description: phone side of the car projection protocol for Linux phones
  It needs FunctionFS (CONFIG_USB_CONFIGFS_F_FS) and a configfs gadget of
  the system.
 
-Package: linauto-shell
+Package: linauto-ui
 Architecture: linux-any
 Depends: ${shlibs:Depends},
          ${misc:Depends},
@@ -47,9 +55,21 @@ Depends: ${shlibs:Depends},
          qml6-module-qtquick,
          qml6-module-qtquick-layouts,
          qml6-module-qtquick-window,
+         qml6-module-qtquick-controls,
          qml6-module-qtqml-workerscript,
          qml6-module-org-kde-kirigami,
-         qml6-module-org-kde-layershell
+         qml6-module-org-kde-layershell,
+         qml6-module-org-kde-kcmutils
+Recommends: breeze-icon-theme
+Replaces: linauto-shell (<< 0.2)
+Breaks: linauto-shell (<< 0.2)
 Description: car user interface for linauto
- The user interface shown on the car display: a bar with home, back and
- clock, and a home screen with the applications enabled for the car.
+ The user interface shown on the car display: start screen with what is
+ playing, phone (calls through ModemManager, contacts through KPeople, call
+ history of the Plasma Mobile telephony service), messages (SMS of the
+ Spacebar service, notifications of applications), media players (MPRIS)
+ and settings, with privacy rules per application and the "do not disturb"
+ switch of the phone. Applications enabled for the car can still be shown
+ by projecting their window.
+ .
+ Includes the settings module "Car" for Plasma and Plasma Mobile.

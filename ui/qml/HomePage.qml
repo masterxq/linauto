@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Layouts
+
+// Start: what is playing, recent conversations and calls, frequent
+// contacts or shortcuts. With "do not disturb" the lists are empty and
+// look like a quiet day.
+Item {
+    id: page
+    signal showSection(string name)
+    signal openConversation(string key)
+    signal openNotification(var id)
+
+    readonly property bool wide: width > Theme.px(1500)
+    // Recent items of the communication card: conversations, then
+    // notifications, then the last call.
+    readonly property var recent: {
+        const items = [];
+        for (const c of host.conversations.slice(0, 3))
+            items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
+                         photo: c.photo, initials: c.initials, colour: c.colour });
+        for (const n of host.notifications.slice(0, Math.max(0, 3 - items.length)))
+            items.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
+                         icon: n.appIcon, badge: n.appName });
+        for (const r of host.recentCalls.slice(0, 1))
+            items.push({ kind: "call", number: r.number, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
+                         photo: r.photo, initials: r.initials, colour: r.colour });
+        return items;
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: Theme.px(24)
+
+        Card {
+            id: mediaCard
+            Layout.preferredWidth: Theme.px(page.wide ? 780 : 640)
+            Layout.fillHeight: true
+            RowLayout {
+                anchors.fill: parent
+                spacing: Theme.px(30)
+                Cover {
+                    Layout.alignment: Qt.AlignVCenter
+                    source: media.artUrl
+                    size: page.wide ? 300 : 220
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.px(8)
+                    RowLayout {
+                        spacing: Theme.px(12)
+                        CarIcon { source: "view-media-track"; size: 28; color: Theme.muted }
+                        Text {
+                            Layout.fillWidth: true
+                            text: media.hasPlayer ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Now playing")
+                            color: Theme.muted
+                            font.pixelSize: Theme.px(26)
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: media.hasPlayer ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
+                        color: Theme.text
+                        font.pixelSize: Theme.px(36)
+                        font.weight: Font.Bold
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: [media.artist, media.album].filter(s => s).join(" · ")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(25)
+                        elide: Text.ElideRight
+                    }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        spacing: Theme.px(18)
+                        visible: media.hasPlayer
+                        CarButton { round: true; icon: "media-skip-backward"; enabled: media.canPrevious; onClicked: media.previous() }
+                        CarButton { round: true; style: "primary"; icon: media.playing ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
+                        CarButton { round: true; icon: "media-skip-forward"; enabled: media.canNext; onClicked: media.next() }
+                    }
+                    CarButton {
+                        visible: !media.hasPlayer
+                        text: i18nc("@action:button", "Media")
+                        icon: "view-media-track"
+                        onClicked: page.showSection("media")
+                    }
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            title: i18nc("@title", "Communication")
+            icon: "mail-message"
+            ListView {
+                anchors.fill: parent
+                clip: true
+                interactive: contentHeight > height
+                model: page.recent
+                delegate: ListRow {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    separator: index > 0
+                    title: modelData.title
+                    subtitle: modelData.text
+                    italic: !!modelData.hidden
+                    meta: modelData.time
+                    count: modelData.unread
+                    alert: !!modelData.missed
+                    badge: modelData.badge || ""
+                    avatar.photo: modelData.photo || ""
+                    avatar.initials: modelData.initials || ""
+                    avatar.colour: modelData.colour || Theme.muted
+                    avatar.icon: modelData.kind === "notification" ? (modelData.icon || "notifications") : ""
+                    onClicked: {
+                        if (modelData.kind === "sms")
+                            page.openConversation(modelData.key);
+                        else if (modelData.kind === "notification")
+                            page.openNotification(modelData.id);
+                        else
+                            host.dial(modelData.number);
+                    }
+                }
+                EmptyNote {
+                    anchors.centerIn: parent
+                    visible: parent.count === 0
+                    icon: "mail-message"
+                    text: i18nc("@info", "No new messages")
+                }
+            }
+        }
+
+        Card {
+            visible: page.wide
+            Layout.preferredWidth: Theme.px(430)
+            Layout.fillHeight: true
+            title: host.frequent.length > 0 ? i18nc("@title", "Frequent") : i18nc("@title", "Shortcuts")
+            icon: host.frequent.length > 0 ? "call-start" : "view-list-icons"
+            GridView {
+                id: frequentGrid
+                anchors.fill: parent
+                interactive: false
+                cellWidth: width / 2
+                cellHeight: Theme.px(166)
+                model: host.frequent.length > 0 ? host.frequent.slice(0, 4) : shortcuts
+                readonly property var shortcuts: [
+                    { key: "phone", title: i18nc("@action", "Keypad"), icon: "input-dialpad" },
+                    { key: "messages", title: i18nc("@title section", "Messages"), icon: "mail-message" },
+                    { key: "apps", title: i18nc("@title section", "Apps"), icon: "view-list-icons" },
+                    { key: "settings", title: i18nc("@title section", "Settings"), icon: "configure" }
+                ]
+                delegate: Item {
+                    id: tile
+                    required property var modelData
+                    width: GridView.view.cellWidth
+                    height: GridView.view.cellHeight
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: Theme.px(8)
+                        radius: Theme.px(22)
+                        color: tileTap.pressed ? Theme.chip : Theme.surface2
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: parent.width - Theme.px(16)
+                            spacing: Theme.px(10)
+                            Avatar {
+                                Layout.alignment: Qt.AlignHCenter
+                                size: 72
+                                photo: tile.modelData.photo || ""
+                                initials: tile.modelData.initials || ""
+                                colour: tile.modelData.colour || Theme.accent
+                                icon: tile.modelData.icon || ""
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: tile.modelData.icon ? tile.modelData.title : tile.modelData.title.split(" ")[0]
+                                color: Theme.text
+                                font.pixelSize: Theme.px(24)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+                        }
+                        TapHandler {
+                            id: tileTap
+                            onTapped: tile.modelData.icon ? page.showSection(tile.modelData.key) : host.dial(tile.modelData.number)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

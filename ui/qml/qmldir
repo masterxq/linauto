@@ -1,0 +1,23 @@
+singleton Theme 1.0 Theme.qml
+Main 1.0 Main.qml
+Rail 1.0 Rail.qml
+ProjectionRail 1.0 ProjectionRail.qml
+TopBar 1.0 TopBar.qml
+HomePage 1.0 HomePage.qml
+PhonePage 1.0 PhonePage.qml
+MessagesPage 1.0 MessagesPage.qml
+MediaPage 1.0 MediaPage.qml
+AppsPage 1.0 AppsPage.qml
+SettingsPage 1.0 SettingsPage.qml
+CallBanner 1.0 CallBanner.qml
+Toast 1.0 Toast.qml
+ReplySheet 1.0 ReplySheet.qml
+Card 1.0 Card.qml
+CarButton 1.0 CarButton.qml
+ListRow 1.0 ListRow.qml
+Avatar 1.0 Avatar.qml
+Segmented 1.0 Segmented.qml
+TabRow 1.0 TabRow.qml
+CarIcon 1.0 CarIcon.qml
+Cover 1.0 Cover.qml
+EmptyNote 1.0 EmptyNote.qml

@@ -1,5 +1,5 @@
 #!/usr/bin/make -f
-# Rust workspace and the Qt shell. cargo builds from the vendored crates
+# Rust workspace and the Qt car user interface. cargo builds from the vendored crates
 # (vendor/, filled by debian/build.sh from Cargo.lock) without network
 # access. The moblix extensions are built in unless the build profile
 # pkg.linauto.generic is set.
@@ -34,12 +34,12 @@ override_dh_auto_configure:
 	mkdir -p $(CARGO_HOME)
 	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s/vendor"\n\n[build]\ntarget = "%s"\n\n[target.%s]\nlinker = "%s-gcc"\n' \
 		"$(CURDIR)" $(DEB_HOST_RUST_TYPE) $(DEB_HOST_RUST_TYPE) $(DEB_HOST_GNU_TYPE) > $(CARGO_HOME)/config.toml
-	dh_auto_configure --buildsystem=cmake --sourcedirectory=shell --builddirectory=build-shell -- \
-		-DCMAKE_BUILD_TYPE=Release -DMOBLIX=$(MOBLIX)
+	dh_auto_configure --buildsystem=cmake --sourcedirectory=ui --builddirectory=build-ui -- \
+		-DCMAKE_BUILD_TYPE=Release -DMOBLIX=$(MOBLIX) -DBUILD_TESTING=OFF
 
 override_dh_auto_build:
 	cargo build --release --frozen $(JOBS) $(CARGO_FEATURES) --features linauto-capture/tool $(foreach b,$(BINS),--bin $(b))
-	dh_auto_build --buildsystem=cmake --sourcedirectory=shell --builddirectory=build-shell
+	dh_auto_build --buildsystem=cmake --sourcedirectory=ui --builddirectory=build-ui
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
@@ -60,10 +60,10 @@ override_dh_auto_install:
 	install -D -m 644 data/systemd/linauto-session.service debian/linauto/usr/lib/systemd/user/linauto-session.service
 	sh debian/crate-licenses.sh vendor > debian/crate-licenses.txt
 	install -D -m 644 debian/crate-licenses.txt debian/linauto/usr/share/doc/linauto/crate-licenses.txt
-	DESTDIR=$(CURDIR)/debian/linauto-shell cmake --install build-shell
+	DESTDIR=$(CURDIR)/debian/linauto-ui cmake --install build-ui
 
 override_dh_installsystemd:
 	dh_installsystemd --name=linauto-usbd
 
 override_dh_auto_clean:
-	rm -rf target build-shell $(CARGO_HOME) debian/crate-licenses.txt
+	rm -rf target build-ui $(CARGO_HOME) debian/crate-licenses.txt

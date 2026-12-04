@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Layouts
+
+// Title of the section, back button, and what is playing.
+Item {
+    id: bar
+    property string section
+    property var page
+    signal back()
+    signal openMedia()
+    implicitHeight: Theme.px(96)
+
+    readonly property bool canGoBack: section === "settings" || (page && page.canGoBack === true)
+    readonly property string title: {
+        if (page && page.title)
+            return page.title;
+        switch (section) {
+        case "home": return now.toLocaleDateString(Qt.locale(settings.localeName), Locale.LongFormat);
+        case "phone": return i18nc("@title section", "Phone");
+        case "messages": return i18nc("@title section", "Messages");
+        case "media": return i18nc("@title section", "Media");
+        case "apps": return i18nc("@title section", "Apps");
+        case "settings": return i18nc("@title section", "Settings");
+        }
+        return "";
+    }
+    property date now: new Date()
+    Timer {
+        interval: 60000
+        running: host.active && bar.section === "home"
+        repeat: true
+        onTriggered: bar.now = new Date()
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Theme.px(32)
+        anchors.rightMargin: Theme.px(28)
+        spacing: Theme.px(18)
+
+        Rectangle {
+            visible: bar.canGoBack
+            implicitWidth: Theme.px(80)
+            implicitHeight: Theme.px(80)
+            radius: Theme.px(20)
+            color: backTap.pressed ? Theme.chip : Theme.surface
+            CarIcon { anchors.centerIn: parent; source: "go-previous"; size: 40 }
+            TapHandler { id: backTap; onTapped: bar.back() }
+        }
+        Text {
+            Layout.fillWidth: true
+            text: bar.title
+            color: Theme.text
+            font.pixelSize: Theme.px(40)
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+        }
+        // What is playing, outside home and media.
+        Rectangle {
+            visible: media.hasPlayer && bar.section !== "home" && bar.section !== "media"
+            Layout.maximumWidth: Theme.px(560)
+            implicitWidth: miniRow.implicitWidth + Theme.px(18)
+            implicitHeight: Theme.px(80)
+            radius: Theme.px(22)
+            color: Theme.surface
+            TapHandler { onTapped: bar.openMedia() }
+            RowLayout {
+                id: miniRow
+                anchors.fill: parent
+                anchors.leftMargin: Theme.px(8)
+                anchors.rightMargin: Theme.px(10)
+                spacing: Theme.px(14)
+                Cover { source: media.artUrl; size: 64 }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Theme.px(320)
+                    spacing: 0
+                    Text {
+                        Layout.fillWidth: true
+                        text: media.title || media.identity
+                        color: Theme.text
+                        font.pixelSize: Theme.px(24)
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: media.artist || media.identity
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(22)
+                        elide: Text.ElideRight
+                    }
+                }
+                CarButton {
+                    round: true
+                    size: 64
+                    icon: media.playing ? "media-playback-pause" : "media-playback-start"
+                    onClicked: media.playPause()
+                }
+            }
+        }
+    }
+}

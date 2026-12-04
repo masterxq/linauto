@@ -1,3 +1,20 @@
+linauto (0.2.0) unstable; urgency=medium
+
+  * linauto-ui replaces linauto-shell: start screen, phone (ModemManager,
+    KPeople contacts, call history), messages (Spacebar SMS, notifications
+    of applications, prepared replies), media (MPRIS), settings.
+  * Privacy rules per application and a default (show content, sender only
+    or nothing; reading aloud automatic, ask or never), stricter only in
+    the car; "do not disturb" of the phone switchable in the settings.
+  * Day and night colours following the car or fixed; German and English.
+  * Settings module "Car" for Plasma and Plasma Mobile.
+  * Compositor: a surface covering the whole picture including the margins
+    is encoded without composition; picture margins, unhandled car keys and
+    the home key are published on org.linauto.Car1; the keyboard focus goes
+    to the user interface while no application window is shown.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Fri, 04 Dec 2026 23:30:00 +0000
+
 linauto (0.1.1) unstable; urgency=medium
 
   * Video: codec configuration and keyframe with parameter sets after the

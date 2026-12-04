@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "sessionstate.h"
+#include "session.h"
+
+#include <KConfigGroup>
+#include <KSharedConfig>
+#include <QDateTime>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -62,6 +66,8 @@ void SessionState::apply(const QVariantMap &p)
         m_nightMode = p.value(QStringLiteral("NightMode")).toBool();
     if (p.contains(QStringLiteral("DrivingStatus")))
         m_drivingStatus = p.value(QStringLiteral("DrivingStatus")).toInt();
+    if (p.contains(QStringLiteral("DoNotDisturb")))
+        m_doNotDisturb = p.value(QStringLiteral("DoNotDisturb")).toBool();
     Q_EMIT changed();
 }
 
@@ -69,4 +75,21 @@ void SessionState::disconnectCar()
 {
     auto msg = QDBusMessage::createMethodCall(Service, Path, Interface, QStringLiteral("Disconnect"));
     QDBusConnection::sessionBus().asyncCall(msg);
+}
+
+void SessionState::setDoNotDisturb(bool on)
+{
+    auto msg = QDBusMessage::createMethodCall(QStringLiteral("org.kde.plasmashell"), QStringLiteral("/Mobile"), QStringLiteral("org.kde.plasmashell"),
+                                              QStringLiteral("setDoNotDisturb"));
+    msg << on;
+    QDBusConnection::sessionBus().asyncCall(msg, 25000);
+    // The value the shell writes: one year ahead.
+    auto config = KSharedConfig::openConfig(QStringLiteral("plasmanotifyrc"), KConfig::NoGlobals);
+    KConfigGroup g = config->group(QStringLiteral("DoNotDisturb"));
+    if (on)
+        g.writeEntry("Until", QDateTime::currentDateTime().addYears(1), KConfig::Notify);
+    else
+        g.deleteEntry("Until", KConfig::Notify);
+    config->sync();
+    apply({{QStringLiteral("DoNotDisturb"), on}});
 }

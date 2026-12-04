@@ -1,38 +1,92 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-shell VERSION 0.1.0 LANGUAGES CXX)
+project(linauto-ui VERSION 0.2.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
-include(GNUInstallDirs)
+find_package(ECM 6.0 REQUIRED NO_MODULE)
+list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
+include(KDEInstallDirs)
 
-# moblix: extensions for the moblix system. The shell consists of layer
-# surfaces without navigation of its own; back navigation of applications
-# runs through the compositor (Cargo feature "moblix"). QML files of
-# extensions go into the resources only with this option.
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+find_package(KF6 6.8 REQUIRED COMPONENTS I18n Config People KCMUtils CoreAddons)
+find_package(LayerShellQt 6 REQUIRED)
+
+# moblix: extensions for the moblix system. The user interface is a layer
+# surface of the car compositor without navigation of its own toward the
+# phone shell; back navigation of applications runs through the compositor
+# (Cargo feature "moblix"). Extension sources go into the build only with
+# this option.
 option(MOBLIX "Build with the moblix extensions" OFF)
-set(LINAUTO_SHELL_MOBLIX_QML)
+option(BUILD_TESTING "Build the tests" ON)
 
-add_executable(linauto-shell
-    src/main.cpp
-    src/sessionstate.cpp
-    src/car.cpp
-    src/appmodel.cpp
+add_definitions(-DTRANSLATION_DOMAIN="linauto")
+
+# Data sources, privacy rules and settings: everything without QML, shared
+# by the car user interface, the settings module and the tests.
+add_library(linauto-host STATIC
+    src/core/phonenumber.cpp
+    src/core/settings.cpp
+    src/core/applist.cpp
+    src/core/contacts.cpp
+    src/core/sms.cpp
+    src/core/callhistory.cpp
+    src/core/telephony.cpp
+    src/core/media.cpp
+    src/core/notifications.cpp
+    src/core/session.cpp
+    src/core/car.cpp
+    src/core/appmodel.cpp
+    src/core/host.cpp
+    src/core/dbustypes.cpp
 )
-qt_add_resources(linauto-shell "qml"
+set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(linauto-host PUBLIC src/core)
+target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend)
+if(MOBLIX)
+    target_compile_definitions(linauto-host PUBLIC MOBLIX)
+endif()
+
+add_executable(linauto-ui src/main.cpp)
+qt_add_resources(linauto-ui "qml"
     PREFIX "/linauto"
     BASE qml
     FILES
-        qml/main.qml
+        qml/Main.qml
+        qml/Theme.qml
         qml/Rail.qml
-        qml/Home.qml
-        qml/CarColors.qml
-        ${LINAUTO_SHELL_MOBLIX_QML}
+        qml/ProjectionRail.qml
+        qml/TopBar.qml
+        qml/HomePage.qml
+        qml/PhonePage.qml
+        qml/MessagesPage.qml
+        qml/MediaPage.qml
+        qml/AppsPage.qml
+        qml/SettingsPage.qml
+        qml/CallBanner.qml
+        qml/Toast.qml
+        qml/ReplySheet.qml
+        qml/Card.qml
+        qml/CarButton.qml
+        qml/ListRow.qml
+        qml/Avatar.qml
+        qml/Segmented.qml
+        qml/TabRow.qml
+        qml/CarIcon.qml
+        qml/Cover.qml
+        qml/EmptyNote.qml
+        qml/qmldir
 )
-if(MOBLIX)
-    target_compile_definitions(linauto-shell PRIVATE MOBLIX)
+target_link_libraries(linauto-ui PRIVATE linauto-host Qt6::Quick Qt6::Qml KF6::I18nQml LayerShellQt::Interface)
+install(TARGETS linauto-ui RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
+
+add_subdirectory(kcm)
+
+ki18n_install(po)
+
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
-target_link_libraries(linauto-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
-install(TARGETS linauto-shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

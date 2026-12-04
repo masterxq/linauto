@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "host.h"
+#include "applist.h"
+#include "media.h"
+#include "phonenumber.h"
+#include "session.h"
+#include "settings.h"
+#include "telephony.h"
+
+#include <KLocalizedString>
+#include <QLocale>
+#include <QTimer>
+
+static const int ConversationMessages = 50;
+static const int RecentCalls = 50;
+
+Host::Host(Settings *settings, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
+           Telephony *telephony, Media *media, Notifications *notifications, AppList *apps, QObject *parent)
+    : QObject(parent)
+    , m_settings(settings)
+    , m_session(session)
+    , m_contacts(contacts)
+    , m_sms(sms)
+    , m_history(history)
+    , m_telephony(telephony)
+    , m_media(media)
+    , m_notifications(notifications)
+    , m_apps(apps)
+{
+    connect(m_session, &SessionState::changed, this, [this] {
+        updateActive();
+        // "Do not disturb" and the rules decide what the lists show.
+        rebuildAll();
+    });
+    connect(m_settings, &Settings::changed, this, &Host::rebuildAll);
+    connect(m_contacts, &ContactSource::changed, this, [this] {
+        m_contactData = m_contacts->contacts();
+        rebuildContacts();
+        rebuildAll();
+    });
+    connect(m_sms, &SmsSource::availableChanged, this, [this] {
+        if (m_sms->available())
+            m_sms->fetchChats();
+        Q_EMIT listsChanged();
+    });
+    connect(m_sms, &SmsSource::chatsFetched, this, [this](const QList<SmsChat> &chats) {
+        m_chats = chats;
+        rebuildConversations();
+        recount();
+        Q_EMIT listsChanged();
+    });
+    connect(m_sms, &SmsSource::messagesFetched, this, [this](const QStringList &numbers, const QList<SmsMessage> &messages) {
+        if (numbers != m_openNumbers)
+            return;
+        m_openMessages = messages;
+        rebuildConversation();
+    });
+    connect(m_sms, &SmsSource::conversationChanged, this, [this](const QStringList &numbers, bool incoming) {
+        m_sms->fetchChats();
+        if (numbers == m_openNumbers)
+            m_sms->fetchMessages(numbers, ConversationMessages);
+        if (!incoming || doNotDisturb())
+            return;
+        // A received message: the newest one of the conversation, shown
+        // after the next fetch of the chats if it was not sent from here.
+        auto once = std::make_shared<QMetaObject::Connection>();
+        *once = connect(m_sms, &SmsSource::chatsFetched, this, [this, numbers, once](const QList<SmsChat> &chats) {
+            disconnect(*once);
+            for (const SmsChat &c : chats) {
+                if (c.numbers != numbers || c.lastSentByMe)
+                    continue;
+                const int show = m_settings->show(m_sms->ownerApp());
+                if (show == Settings::Nothing || doNotDisturb())
+                    return;
+                const QString title = numbers.size() == 1 ? displayName(numbers.first()) : i18nc("@title group SMS", "Group message");
+                Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("sms")},
+                               {QStringLiteral("key"), numbers.join(QLatin1Char('~'))},
+                               {QStringLiteral("title"), title},
+                               {QStringLiteral("text"), show == Settings::Content ? c.lastText : i18nc("@info", "New message")},
+                               {QStringLiteral("icon"), QStringLiteral("mail-message")}});
+                return;
+            }
+        });
+    });
+    connect(m_history, &CallHistorySource::fetched, this, [this](const QList<CallRecord> &calls) {
+        m_calls = calls;
+        rebuildCalls();
+        Q_EMIT listsChanged();
+    });
+    connect(m_history, &CallHistorySource::changed, m_history, &CallHistorySource::fetch);
+    connect(m_telephony, &Telephony::callChanged, this, &Host::rebuildCall);
+    connect(m_telephony, &Telephony::callEnded, this, [this] {
+        // The telephony service writes the record when the call ends.
+        QTimer::singleShot(1500, m_history, &CallHistorySource::fetch);
+    });
+    connect(m_notifications, &Notifications::changed, this, [this] {
+        rebuildNotifications();
+        recount();
+        Q_EMIT listsChanged();
+    });
+    connect(m_notifications, &Notifications::added, this, [this](const Notification &n) {
+        m_apps->note(n.app);
+        if (n.app == m_sms->ownerApp() || n.app == Settings::PhoneApp || doNotDisturb())
+            return;
+        const int show = Settings::capped(m_settings->show(n.app), n.visibility);
+        if (show == Settings::Nothing)
+            return;
+        ++m_unseenNotifications;
+        QString text = n.body;
+        if (show != Settings::Content)
+            text = n.publicSummary.isEmpty() ? i18nc("@info", "New notification") : n.publicSummary;
+        Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("notification")},
+                       {QStringLiteral("id"), n.id},
+                       {QStringLiteral("title"), n.summary.isEmpty() ? n.appName : n.summary},
+                       {QStringLiteral("text"), text},
+                       {QStringLiteral("appName"), n.appName},
+                       {QStringLiteral("icon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon}});
+    });
+    updateActive();
+}
+
+bool Host::doNotDisturb() const
+{
+    return m_session->doNotDisturb();
+}
+
+void Host::setForcedActive(bool on)
+{
+    m_forced = on;
+    updateActive();
+}
+
+void Host::updateActive()
+{
+    const bool active = m_forced || m_session->connected();
+    if (active == m_active)
+        return;
+    m_active = active;
+    m_contacts->setActive(active);
+    m_sms->setActive(active);
+    m_history->setActive(active);
+    m_telephony->setActive(active);
+    m_media->setActive(active);
+    m_notifications->setActive(active);
+    if (active) {
+        m_sms->fetchChats();
+        m_history->fetch();
+    } else {
+        // Nothing private stays in memory without a car.
+        m_contactData.clear();
+        m_byNumber.clear();
+        m_byId.clear();
+        m_chats.clear();
+        m_calls.clear();
+        m_openNumbers.clear();
+        m_openMessages.clear();
+        m_unseenNotifications = 0;
+        rebuildContacts();
+        rebuildAll();
+    }
+    Q_EMIT activeChanged();
+}
+
+static const char *const Colours[] = {"#e74c3c", "#8e44ad", "#2980b9", "#16a085", "#d35400", "#27ae60",
+                                      "#c0392b", "#2c3e50", "#7f8c8d", "#f39c12", "#1abc9c", "#9b59b6"};
+
+static QString initials(const QString &name)
+{
+    QString out;
+    for (const QString &w : name.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (w.at(0).isLetterOrNumber())
+            out += w.at(0).toUpper();
+        if (out.size() == 2)
+            break;
+    }
+    return out;
+}
+
+static QString colour(const QString &name)
+{
+    uint h = 0;
+    for (const QChar c : name)
+        h = h * 31 + c.unicode();
+    return QString::fromLatin1(Colours[h % (sizeof(Colours) / sizeof(*Colours))]);
+}
+
+Host::Person Host::person(const QString &number) const
+{
+    const auto it = m_byNumber.constFind(PhoneNumber::key(number));
+    if (it == m_byNumber.cend() || PhoneNumber::key(number).isEmpty())
+        return {QString(), number, false};
+    const Contact &c = m_contactData.at(*it);
+    return {c.id, c.name, !c.photo.isNull()};
+}
+
+QString Host::displayName(const QString &number) const
+{
+    return person(number).name;
+}
+
+QVariantMap Host::personFields(const QString &number) const
+{
+    const Person p = person(number);
+    return {{QStringLiteral("title"), p.name},
+            {QStringLiteral("photo"), p.hasPhoto ? QStringLiteral("image://contact/") + QString::fromLatin1(p.id.toUtf8().toPercentEncoding()) : QString()},
+            {QStringLiteral("initials"), initials(p.name)},
+            {QStringLiteral("colour"), colour(p.name)}};
+}
+
+QImage Host::photo(const QString &id) const
+{
+    const auto it = m_byId.constFind(id);
+    return it == m_byId.cend() ? QImage() : m_contactData.at(*it).photo;
+}
+
+QString Host::formatTime(const QDateTime &time)
+{
+    if (!time.isValid())
+        return {};
+    const QDate today = QDate::currentDate();
+    const QDate d = time.date();
+    const QLocale locale;
+    if (d == today)
+        return locale.toString(time.time(), QLocale::ShortFormat);
+    if (d == today.addDays(-1))
+        return i18nc("@info time of a message or call", "yesterday");
+    if (d > today.addDays(-7))
+        return locale.dayName(d.dayOfWeek(), QLocale::ShortFormat);
+    return locale.toString(d, QLocale::ShortFormat);
+}
+
+void Host::rebuildContacts()
+{
+    m_byNumber.clear();
+    m_byId.clear();
+    QList<int> order;
+    for (int i = 0; i < m_contactData.size(); ++i) {
+        const Contact &c = m_contactData.at(i);
+        m_byId.insert(c.id, i);
+        for (const QString &n : c.numbers) {
+            const QString k = PhoneNumber::key(n);
+            if (!k.isEmpty() && !m_byNumber.contains(k))
+                m_byNumber.insert(k, i);
+        }
+        if (!c.numbers.isEmpty())
+            order << i;
+    }
+    std::sort(order.begin(), order.end(), [this](int a, int b) { return m_contactData.at(a).name.localeAwareCompare(m_contactData.at(b).name) < 0; });
+    m_contactList.clear();
+    for (int i : std::as_const(order)) {
+        const Contact &c = m_contactData.at(i);
+        QVariantList numbers;
+        for (int k = 0; k < c.numbers.size(); ++k) {
+            const QString label = c.labels.value(k);
+            QString text;
+            if (label.contains(QLatin1String("cell")))
+                text = i18nc("@info phone number type", "Mobile");
+            else if (label.contains(QLatin1String("work")))
+                text = i18nc("@info phone number type", "Work");
+            else if (label.contains(QLatin1String("home")))
+                text = i18nc("@info phone number type", "Home");
+            numbers << QVariantMap{{QStringLiteral("number"), c.numbers.at(k)}, {QStringLiteral("label"), text}};
+        }
+        QString letter = c.name.left(1).toUpper();
+        if (letter.isEmpty() || !letter.at(0).isLetter())
+            letter = QStringLiteral("#");
+        m_contactList << QVariantMap{{QStringLiteral("id"), c.id},
+                                     {QStringLiteral("title"), c.name},
+                                     {QStringLiteral("letter"), letter},
+                                     {QStringLiteral("photo"), c.photo.isNull() ? QString() : QStringLiteral("image://contact/") + QString::fromLatin1(c.id.toUtf8().toPercentEncoding())},
+                                     {QStringLiteral("initials"), initials(c.name)},
+                                     {QStringLiteral("colour"), colour(c.name)},
+                                     {QStringLiteral("numbers"), numbers}};
+    }
+    Q_EMIT contactsChanged();
+}
+
+void Host::rebuildConversations()
+{
+    m_conversations.clear();
+    const int show = m_settings->show(m_sms->ownerApp());
+    if (doNotDisturb() || show == Settings::Nothing)
+        return;
+    QList<SmsChat> chats = m_chats;
+    std::sort(chats.begin(), chats.end(), [](const SmsChat &a, const SmsChat &b) { return a.lastTime > b.lastTime; });
+    for (const SmsChat &c : std::as_const(chats)) {
+        QVariantMap m = c.numbers.size() == 1 ? personFields(c.numbers.first()) : QVariantMap{};
+        if (c.numbers.size() != 1) {
+            QStringList names;
+            for (const QString &n : c.numbers)
+                names << displayName(n);
+            m = {{QStringLiteral("title"), names.join(QStringLiteral(", "))},
+                 {QStringLiteral("photo"), QString()},
+                 {QStringLiteral("initials"), QString::number(c.numbers.size())},
+                 {QStringLiteral("colour"), colour(names.join(QString()))}};
+        }
+        QString preview;
+        if (show == Settings::Content)
+            preview = c.lastSentByMe ? i18nc("@info own message in a preview", "You: %1", c.lastText) : c.lastText;
+        else
+            preview = c.unread ? i18nc("@info", "New message") : i18nc("@info", "Content hidden");
+        m.insert(QStringLiteral("key"), c.numbers.join(QLatin1Char('~')));
+        m.insert(QStringLiteral("preview"), preview);
+        m.insert(QStringLiteral("hidden"), show != Settings::Content);
+        m.insert(QStringLiteral("time"), formatTime(c.lastTime));
+        m.insert(QStringLiteral("unread"), c.unread);
+        m_conversations << m;
+    }
+}
+
+void Host::rebuildNotifications()
+{
+    m_notificationList.clear();
+    if (doNotDisturb())
+        return;
+    for (const Notification &n : m_notifications->list()) {
+        // Messages and calls appear through their built-in functions.
+        if (n.app == m_sms->ownerApp() || n.app == Settings::PhoneApp)
+            continue;
+        const int show = Settings::capped(m_settings->show(n.app), n.visibility);
+        if (show == Settings::Nothing)
+            continue;
+        QString text = n.body;
+        if (show != Settings::Content)
+            text = n.publicSummary.isEmpty() ? i18nc("@info", "New notification") : n.publicSummary;
+        m_notificationList << QVariantMap{{QStringLiteral("id"), n.id},
+                                          {QStringLiteral("app"), n.app},
+                                          {QStringLiteral("appName"), n.appName},
+                                          {QStringLiteral("appIcon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon},
+                                          {QStringLiteral("title"), n.summary.isEmpty() ? n.appName : n.summary},
+                                          {QStringLiteral("text"), text},
+                                          {QStringLiteral("hidden"), show != Settings::Content},
+                                          {QStringLiteral("time"), formatTime(n.time)},
+                                          {QStringLiteral("replyable"), n.replyable && show == Settings::Content}};
+    }
+}
+
+void Host::rebuildCalls()
+{
+    m_recentCalls.clear();
+    m_frequent.clear();
+    if (doNotDisturb() || m_settings->show(Settings::PhoneApp) == Settings::Nothing)
+        return;
+    QHash<QString, int> counts;
+    QHash<QString, QString> numberOf;
+    for (const CallRecord &r : std::as_const(m_calls)) {
+        if (m_recentCalls.size() < RecentCalls) {
+            QVariantMap m = personFields(r.number);
+            m.insert(QStringLiteral("number"), r.number);
+            m.insert(QStringLiteral("time"), formatTime(r.time));
+            m.insert(QStringLiteral("missed"), r.missed);
+            m.insert(QStringLiteral("incoming"), r.incoming);
+            m.insert(QStringLiteral("kind"), r.missed ? i18nc("@info call", "missed") : r.incoming ? i18nc("@info call", "incoming") : i18nc("@info call", "outgoing"));
+            m_recentCalls << m;
+        }
+        const Person p = person(r.number);
+        if (p.id.isEmpty())
+            continue;
+        counts[p.id] += 1;
+        if (!numberOf.contains(p.id))
+            numberOf.insert(p.id, r.number);
+    }
+    QStringList ids = counts.keys();
+    std::sort(ids.begin(), ids.end(), [&](const QString &a, const QString &b) { return counts[a] > counts[b] || (counts[a] == counts[b] && a < b); });
+    for (const QString &id : ids.mid(0, 12)) {
+        QVariantMap m = personFields(numberOf.value(id));
+        m.insert(QStringLiteral("number"), numberOf.value(id));
+        m_frequent << m;
+    }
+}
+
+void Host::rebuildConversation()
+{
+    m_conversation.clear();
+    if (m_openNumbers.isEmpty()) {
+        Q_EMIT conversationChanged();
+        return;
+    }
+    const int show = m_settings->show(m_sms->ownerApp());
+    if (doNotDisturb() || show == Settings::Nothing) {
+        Q_EMIT conversationChanged();
+        return;
+    }
+    QVariantMap m = m_openNumbers.size() == 1 ? personFields(m_openNumbers.first()) : QVariantMap{};
+    if (m_openNumbers.size() != 1)
+        for (const QVariant &c : std::as_const(m_conversations))
+            if (c.toMap().value(QStringLiteral("key")).toString() == m_openNumbers.join(QLatin1Char('~')))
+                m = c.toMap();
+    m.insert(QStringLiteral("key"), m_openNumbers.join(QLatin1Char('~')));
+    m.insert(QStringLiteral("numbers"), m_openNumbers);
+    m.insert(QStringLiteral("hidden"), show != Settings::Content);
+    QVariantList messages;
+    int received = 0;
+    for (const SmsMessage &s : std::as_const(m_openMessages)) {
+        if (!s.sentByMe)
+            ++received;
+        if (show != Settings::Content)
+            continue;
+        QString text = s.text;
+        if (s.attachment)
+            text = text.isEmpty() ? i18nc("@info MMS attachment", "[Attachment]") : text + QStringLiteral(" ") + i18nc("@info MMS attachment", "[Attachment]");
+        messages << QVariantMap{{QStringLiteral("text"), text},
+                                {QStringLiteral("time"), formatTime(s.time)},
+                                {QStringLiteral("mine"), s.sentByMe},
+                                {QStringLiteral("from"), m_openNumbers.size() > 1 && !s.sentByMe ? displayName(s.from) : QString()},
+                                {QStringLiteral("failed"), s.state == 4}};
+    }
+    m.insert(QStringLiteral("messages"), messages);
+    m.insert(QStringLiteral("received"), received);
+    m_conversation = m;
+    Q_EMIT conversationChanged();
+}
+
+void Host::rebuildCall()
+{
+    m_call.clear();
+    const int state = m_telephony->callState();
+    if (state != Telephony::None && state != Telephony::Terminated) {
+        const bool ringing = state == Telephony::RingingIn || state == Telephony::Waiting;
+        // "Do not disturb": incoming calls are not shown; calls the user
+        // made or answered on the phone are.
+        if (!(ringing && doNotDisturb())) {
+            const QString number = m_telephony->callNumber();
+            const bool hide = m_settings->show(Settings::PhoneApp) == Settings::Nothing;
+            if (hide) {
+                m_call = {{QStringLiteral("title"), i18nc("@title call without caller", "Call")},
+                          {QStringLiteral("photo"), QString()},
+                          {QStringLiteral("initials"), QString()},
+                          {QStringLiteral("colour"), QStringLiteral("#7f8c8d")}};
+            } else {
+                m_call = personFields(number);
+                if (m_call.value(QStringLiteral("title")).toString().isEmpty())
+                    m_call.insert(QStringLiteral("title"), i18nc("@title caller without number", "Unknown caller"));
+                if (displayName(number) != number)
+                    m_call.insert(QStringLiteral("number"), number);
+            }
+            m_call.insert(QStringLiteral("state"), state);
+            m_call.insert(QStringLiteral("incoming"), m_telephony->callIncoming());
+            m_call.insert(QStringLiteral("ringing"), ringing);
+            m_call.insert(QStringLiteral("activeSince"), m_telephony->activeSince());
+        }
+    }
+    Q_EMIT callChanged();
+}
+
+void Host::recount()
+{
+    int n = 0;
+    if (!doNotDisturb() && m_settings->show(m_sms->ownerApp()) != Settings::Nothing)
+        for (const SmsChat &c : std::as_const(m_chats))
+            n += c.unread;
+    if (!m_notificationList.isEmpty())
+        n += qMin(m_unseenNotifications, int(m_notificationList.size()));
+    m_unread = n;
+}
+
+void Host::rebuildAll()
+{
+    rebuildConversations();
+    rebuildNotifications();
+    rebuildCalls();
+    recount();
+    Q_EMIT listsChanged();
+    rebuildConversation();
+    rebuildCall();
+}
+
+void Host::retranslate()
+{
+    rebuildContacts();
+    rebuildAll();
+}
+
+void Host::openConversation(const QString &key)
+{
+    m_openNumbers = key.split(QLatin1Char('~'), Qt::SkipEmptyParts);
+    m_openMessages.clear();
+    rebuildConversation();
+    if (!m_openNumbers.isEmpty())
+        m_sms->fetchMessages(m_openNumbers, ConversationMessages);
+}
+
+void Host::closeConversation()
+{
+    m_openNumbers.clear();
+    m_openMessages.clear();
+    rebuildConversation();
+}
+
+void Host::sendSms(const QString &key, const QString &text)
+{
+    const QStringList numbers = key.split(QLatin1Char('~'), Qt::SkipEmptyParts);
+    if (numbers.isEmpty() || text.trimmed().isEmpty())
+        return;
+    m_sms->send(numbers, text);
+}
+
+void Host::markRead(const QString &key)
+{
+    const QStringList numbers = key.split(QLatin1Char('~'), Qt::SkipEmptyParts);
+    m_sms->markRead(numbers);
+    for (SmsChat &c : m_chats)
+        if (c.numbers == numbers)
+            c.unread = 0;
+    rebuildConversations();
+    recount();
+    Q_EMIT listsChanged();
+}
+
+void Host::replyToNotification(uint id, const QString &text)
+{
+    m_notifications->reply(id, text);
+}
+
+void Host::dismissNotification(uint id)
+{
+    m_notifications->dismiss(id);
+}
+
+void Host::notificationsSeen()
+{
+    if (m_unseenNotifications == 0)
+        return;
+    m_unseenNotifications = 0;
+    recount();
+    Q_EMIT listsChanged();
+}
+
+QString Host::conversationKey(const QString &number) const
+{
+    const QString k = PhoneNumber::key(number);
+    for (const SmsChat &c : m_chats)
+        if (c.numbers.size() == 1 && PhoneNumber::key(c.numbers.first()) == k)
+            return c.numbers.first();
+    return PhoneNumber::normalized(number);
+}
+
+void Host::dial(const QString &number)
+{
+    m_telephony->dial(PhoneNumber::normalized(number));
+}
+
+void Host::accept()
+{
+    m_telephony->accept();
+}
+
+void Host::hangUp()
+{
+    m_telephony->hangUp();
+}

@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Window
+
+// The car user interface: one surface over the whole picture sent to the
+// car; the visible area lies inside the picture margins.
+Window {
+    id: win
+    visible: false
+    color: Theme.bg
+    title: "linauto"
+
+    // Picture margins (layer surface) or none (window).
+    readonly property var margins: layerShell ? car.pictureMargins : ({ left: 0, top: 0, right: 0, bottom: 0 })
+    property string section: "home"
+    property string returnSection: "home"
+    readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, media: mediaPage, apps: appsPage, settings: settingsPage })
+
+    Binding { target: Theme; property: "u"; value: Math.max(0.3, screen.height / 720) }
+    Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
+
+    function show(name, from) {
+        if (name === "settings")
+            returnSection = from || section;
+        section = name;
+        if (name === "messages")
+            host.notificationsSeen();
+    }
+
+    // Back: the topmost state first (sheet, then page states), then the page.
+    function back() {
+        if (replySheet.opened) {
+            replySheet.close();
+            return true;
+        }
+        const page = pages[section].item;
+        if (page && page.back && page.back())
+            return true;
+        if (section === "settings") {
+            section = returnSection;
+            return true;
+        }
+        if (section !== "home") {
+            section = "home";
+            return true;
+        }
+        return false;
+    }
+
+    function openConversation(key) {
+        show("messages");
+        messagesPage.active = true;
+        messagesPage.item.openConversation(key);
+    }
+
+    function openNotification(id) {
+        show("messages");
+        messagesPage.active = true;
+        messagesPage.item.openNotification(id);
+    }
+
+    function reply(target) {
+        replySheet.target = target;
+        replySheet.open();
+    }
+
+    Connections {
+        target: car
+        function onHomeRequested() {
+            replySheet.close();
+            win.show("home");
+        }
+        function onKey(code) {
+            // Android key codes: 5 call, 6 end call; car keys 65537 media,
+            // 65538 navigation, 65540 phone.
+            if (code === 5 || code === 65540) {
+                if (host.call.ringing)
+                    host.accept();
+                else
+                    win.show("phone");
+            } else if (code === 6) {
+                host.hangUp();
+            } else if (code === 65537) {
+                win.show("media");
+            } else if (code === 65538) {
+                win.show("apps");
+            }
+        }
+    }
+    Connections {
+        target: hostInterface
+        function onShowSectionRequested(name) { win.show(name) }
+    }
+    // Leaving the car: start afresh next time.
+    Connections {
+        target: host
+        function onActiveChanged() {
+            if (!host.active) {
+                replySheet.close();
+                win.section = "home";
+            }
+        }
+        function onBanner(banner) { toast.show(banner) }
+        // A ringing call takes the screen from a projected application.
+        function onCallChanged() {
+            if (host.call.ringing && car.activeApp !== "")
+                car.showHome();
+        }
+    }
+
+    Item {
+        id: screen
+        x: win.margins.left
+        y: win.margins.top
+        width: win.width - win.margins.left - win.margins.right
+        height: win.height - win.margins.top - win.margins.bottom
+        focus: true
+        Keys.onEscapePressed: win.back()
+        Keys.onBackPressed: win.back()
+        Shortcut {
+            sequences: ["Alt+Left"]
+            onActivated: win.back()
+        }
+
+        Rail {
+            id: rail
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            current: win.section
+            onChosen: name => win.show(name)
+        }
+
+        Item {
+            id: main
+            anchors.left: rail.right
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+
+            TopBar {
+                id: topBar
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                section: win.section
+                page: win.pages[win.section].item
+                onBack: win.back()
+                onOpenMedia: win.show("media")
+            }
+
+            Item {
+                id: pagesArea
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: topBar.bottom
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Theme.px(32)
+                anchors.rightMargin: Theme.px(28)
+                anchors.bottomMargin: Theme.px(24)
+
+                // Pages load when first shown and stay loaded.
+                Loader {
+                    id: homePage
+                    anchors.fill: parent
+                    visible: win.section === "home"
+                    active: true
+                    sourceComponent: HomePage {
+                        onShowSection: name => win.show(name)
+                        onOpenConversation: key => win.openConversation(key)
+                        onOpenNotification: id => win.openNotification(id)
+                    }
+                }
+                Loader {
+                    id: phonePage
+                    anchors.fill: parent
+                    visible: win.section === "phone"
+                    active: visible || item !== null
+                    sourceComponent: PhonePage {
+                        onOpenConversation: key => win.openConversation(key)
+                    }
+                }
+                Loader {
+                    id: messagesPage
+                    anchors.fill: parent
+                    visible: win.section === "messages"
+                    active: visible || item !== null
+                    sourceComponent: MessagesPage {
+                        onReply: target => win.reply(target)
+                    }
+                }
+                Loader {
+                    id: mediaPage
+                    anchors.fill: parent
+                    visible: win.section === "media"
+                    active: visible || item !== null
+                    sourceComponent: MediaPage {}
+                }
+                Loader {
+                    id: appsPage
+                    anchors.fill: parent
+                    visible: win.section === "apps"
+                    active: visible || item !== null
+                    sourceComponent: AppsPage {
+                        onShowSection: name => win.show(name, "apps")
+                    }
+                }
+                Loader {
+                    id: settingsPage
+                    anchors.fill: parent
+                    visible: win.section === "settings"
+                    active: visible || item !== null
+                    sourceComponent: SettingsPage {}
+                }
+            }
+        }
+
+        Toast {
+            id: toast
+            onActivated: banner => {
+                if (banner.kind === "sms")
+                    win.openConversation(banner.key);
+                else
+                    win.openNotification(banner.id);
+            }
+        }
+
+        CallBanner {
+            id: callBanner
+        }
+
+        ReplySheet {
+            id: replySheet
+            anchors.fill: parent
+        }
+    }
+
+    // While an application window is projected: a rail of its own beside it.
+    Loader {
+        active: layerShell && car.activeApp !== ""
+        sourceComponent: ProjectionRail {}
+    }
+}

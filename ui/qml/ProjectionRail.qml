@@ -1,41 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import org.kde.layershell as LayerShell
 
-// Vertical bar at the driver side: home, back, clock.
+// Bar beside a projected application window: back to the user interface,
+// back in the application, clock.
 Window {
     id: rail
-    required property CarColors colors
-    width: Kirigami.Units.gridUnit * 5
-    color: colors.rail
+    width: Theme.px(120)
+    color: Theme.rail
     visible: true
-    LayerShell.Window.scope: "linauto-rail"
+    LayerShell.Window.scope: "linauto-projection"
     LayerShell.Window.layer: LayerShell.Window.LayerTop
     LayerShell.Window.anchors: LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
     LayerShell.Window.exclusionZone: width
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
 
-    component RailButton: Item {
+    component RailButton: Rectangle {
         id: button
-        property string iconName
+        property string icon
         signal activated()
-        Layout.fillWidth: true
-        Layout.preferredHeight: width
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.smallSpacing
-            radius: Kirigami.Units.cornerRadius
-            color: tap.pressed ? rail.colors.accent : "transparent"
-        }
-        Kirigami.Icon {
+        Layout.alignment: Qt.AlignHCenter
+        implicitWidth: Theme.px(96)
+        implicitHeight: Theme.px(96)
+        radius: Theme.px(22)
+        opacity: enabled ? 1 : 0.4
+        color: tap.pressed ? Theme.accent : "transparent"
+        CarIcon {
             anchors.centerIn: parent
-            width: Kirigami.Units.iconSizes.medium
-            height: width
-            source: button.iconName
-            color: rail.colors.railText
-            isMask: true
+            source: button.icon
+            size: 44
+            color: Theme.railText
         }
         TapHandler {
             id: tap
@@ -46,31 +41,31 @@ Window {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 0
+        anchors.topMargin: Theme.px(14)
+        anchors.bottomMargin: Theme.px(14)
+        spacing: Theme.px(6)
         RailButton {
-            iconName: "go-home"
+            icon: "go-home"
             onActivated: car.showHome()
         }
         RailButton {
-            iconName: "go-previous"
+            icon: "go-previous"
             enabled: car.backAvailable
-            opacity: enabled ? 1 : 0.4
             onActivated: car.back()
         }
         Item { Layout.fillHeight: true }
         Text {
             id: clock
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
-            color: rail.colors.railText
-            font.pixelSize: Kirigami.Units.gridUnit * 1.2
-            font.bold: true
-            text: Qt.formatTime(new Date(), "hh:mm")
+            color: Theme.railText
+            font.pixelSize: Theme.px(30)
+            font.weight: Font.Bold
+            text: new Date().toLocaleTimeString(Qt.locale(settings.localeName), Locale.ShortFormat)
             Timer {
-                interval: 10000
+                interval: 15000
                 running: true
                 repeat: true
-                onTriggered: clock.text = Qt.formatTime(new Date(), "hh:mm")
+                onTriggered: clock.text = new Date().toLocaleTimeString(Qt.locale(settings.localeName), Locale.ShortFormat)
             }
         }
     }

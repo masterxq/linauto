@@ -97,7 +97,7 @@ cp linauto*_$V*.deb linauto_$V.dsc linauto_$V.tar.* linauto_$V*.buildinfo /out/
 cp build.log /out/linauto_${V}_build.log'
 
 cd "$OUT"
-for p in linauto linauto-shell; do
+for p in linauto linauto-ui; do
 	[ -f "${p}_${V}_$ARCH.deb" ] || fail "no ${p}_${V}_$ARCH.deb"
 done
 dpkg-deb -x "linauto_${V}_$ARCH.deb" "$W/deb"

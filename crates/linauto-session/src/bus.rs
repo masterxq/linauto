@@ -1,4 +1,4 @@
-//! D-Bus: session state for the car shell, login session lock state.
+//! D-Bus: session state for the car user interface, login session lock state.
 
 use anyhow::Result;
 use tokio::sync::watch;

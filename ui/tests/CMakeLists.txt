@@ -1,0 +1,6 @@
+foreach(test settingstest sourcestest hosttest)
+    add_executable(${test} ${test}.cpp)
+    target_link_libraries(${test} PRIVATE linauto-host Qt6::Test)
+    add_test(NAME ${test} COMMAND ${test})
+    set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()

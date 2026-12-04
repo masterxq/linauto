@@ -6,7 +6,8 @@
 
 class QDBusServiceWatcher;
 
-/// Mirror of org.linauto.Session1 (connection state and car sensors).
+/// Mirror of org.linauto.Session1 (connection state and car sensors) and
+/// "do not disturb" of the phone.
 class SessionState : public QObject
 {
     Q_OBJECT
@@ -16,6 +17,8 @@ class SessionState : public QObject
     Q_PROPERTY(int drivingStatus READ drivingStatus NOTIFY changed)
     /// True while the car restricts interaction (any driving status bit).
     Q_PROPERTY(bool restricted READ restricted NOTIFY changed)
+    /// "Do not disturb" of the phone, as the session reports it.
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY changed)
 
 public:
     explicit SessionState(QObject *parent = nullptr);
@@ -25,8 +28,16 @@ public:
     bool nightMode() const { return m_nightMode; }
     int drivingStatus() const { return m_drivingStatus; }
     bool restricted() const { return m_drivingStatus != 0; }
+    bool doNotDisturb() const { return m_doNotDisturb; }
 
     Q_INVOKABLE void disconnectCar();
+    /// Switches "do not disturb" of the phone: the switch of the Plasma
+    /// Mobile shell, and Plasma's notification inhibition directly, which
+    /// takes effect while the shell does not answer (screen off).
+    Q_INVOKABLE void setDoNotDisturb(bool on);
+
+    /// Forces the state (simulator without a session).
+    void simulate(const QVariantMap &props) { apply(props); }
 
 Q_SIGNALS:
     void changed();
@@ -43,4 +54,5 @@ private:
     QString m_carName;
     bool m_nightMode = false;
     int m_drivingStatus = 0;
+    bool m_doNotDisturb = false;
 };

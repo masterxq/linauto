@@ -11,6 +11,7 @@ class Car;
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT
+    Q_PROPERTY(int count READ count CONSTANT)
 
 public:
     enum Roles { NameRole = Qt::UserRole + 1, IconRole, AppIdRole };
@@ -18,6 +19,7 @@ public:
     AppModel(Car *car, QObject *parent = nullptr);
 
     int rowCount(const QModelIndex &parent = {}) const override;
+    int count() const { return m_apps.size(); }
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 

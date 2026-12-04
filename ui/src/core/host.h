@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "callhistory.h"
+#include "contacts.h"
+#include "notifications.h"
+#include "sms.h"
+
+#include <QHash>
+#include <QImage>
+#include <QObject>
+#include <QVariantList>
+
+class AppList;
+class Media;
+class SessionState;
+class Settings;
+class Telephony;
+
+/// The data the car user interface shows, from the data sources, with the
+/// privacy rules and "do not disturb" applied. This is the only place where
+/// the rules are enforced: the user interface gets nothing it may not show.
+/// Sources are active only while a car is connected; without a car the
+/// lists are empty and nothing is kept.
+class Host : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active READ active NOTIFY activeChanged)
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY listsChanged)
+    Q_PROPERTY(bool smsAvailable READ smsAvailable NOTIFY listsChanged)
+    /// SMS conversations: key, title, photo, initials, colour, preview,
+    /// time, unread, hidden (content not shown).
+    Q_PROPERTY(QVariantList conversations READ conversations NOTIFY listsChanged)
+    /// Notifications of applications: id, app, appName, appIcon, title,
+    /// text, time, hidden, replyable.
+    Q_PROPERTY(QVariantList notifications READ notifications NOTIFY listsChanged)
+    Q_PROPERTY(QVariantList recentCalls READ recentCalls NOTIFY listsChanged)
+    /// Most called contacts.
+    Q_PROPERTY(QVariantList frequent READ frequent NOTIFY listsChanged)
+    Q_PROPERTY(QVariantList contacts READ contacts NOTIFY contactsChanged)
+    Q_PROPERTY(int unread READ unread NOTIFY listsChanged)
+    /// The open SMS conversation: key, title, photo, initials, colour,
+    /// numbers, hidden, messages (text, time, mine, failed).
+    Q_PROPERTY(QVariantMap conversation READ conversation NOTIFY conversationChanged)
+    /// The current call as shown: state, incoming, title, subtitle, photo,
+    /// initials, colour; empty without a call (or one not to be shown).
+    Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
+    Q_PROPERTY(bool canReplyToNotifications READ canReplyToNotifications NOTIFY listsChanged)
+
+public:
+    Host(Settings *settings, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
+         Telephony *telephony, Media *media, Notifications *notifications, AppList *apps, QObject *parent = nullptr);
+
+    bool active() const { return m_active; }
+    bool doNotDisturb() const;
+    bool smsAvailable() const { return m_sms->available(); }
+    QVariantList conversations() const { return m_conversations; }
+    QVariantList notifications() const { return m_notificationList; }
+    QVariantList recentCalls() const { return m_recentCalls; }
+    QVariantList frequent() const { return m_frequent; }
+    QVariantList contacts() const { return m_contactList; }
+    int unread() const { return m_unread; }
+    QVariantMap conversation() const { return m_conversation; }
+    QVariantMap call() const { return m_call; }
+    bool canReplyToNotifications() const { return m_notifications->canReply(); }
+
+    /// Photo of a contact for the image provider.
+    QImage photo(const QString &id) const;
+
+    Q_INVOKABLE void openConversation(const QString &key);
+    Q_INVOKABLE void closeConversation();
+    Q_INVOKABLE void sendSms(const QString &key, const QString &text);
+    Q_INVOKABLE void markRead(const QString &key);
+    Q_INVOKABLE void replyToNotification(uint id, const QString &text);
+    Q_INVOKABLE void dismissNotification(uint id);
+    Q_INVOKABLE void notificationsSeen();
+    /// Conversation key of a phone number (for "send message").
+    Q_INVOKABLE QString conversationKey(const QString &number) const;
+    Q_INVOKABLE void dial(const QString &number);
+    Q_INVOKABLE void accept();
+    Q_INVOKABLE void hangUp();
+
+    /// Name for a phone number, or the number.
+    QString displayName(const QString &number) const;
+    /// Formats a time for lists: clock time today, "yesterday", weekday,
+    /// date.
+    static QString formatTime(const QDateTime &time);
+
+    /// Forces the sources active without a car (simulator).
+    void setForcedActive(bool on);
+    /// Rebuilds all texts (language change).
+    void retranslate();
+
+Q_SIGNALS:
+    void activeChanged();
+    void listsChanged();
+    void contactsChanged();
+    void conversationChanged();
+    void callChanged();
+    /// A short notice for the car display: title, text, icon, kind ("sms",
+    /// "notification"), key or id.
+    void banner(const QVariantMap &banner);
+
+private:
+    struct Person {
+        QString id;
+        QString name;
+        bool hasPhoto = false;
+    };
+    void updateActive();
+    void rebuildContacts();
+    void rebuildConversations();
+    void rebuildNotifications();
+    void rebuildCalls();
+    void rebuildConversation();
+    void rebuildCall();
+    void rebuildAll();
+    void recount();
+    Person person(const QString &number) const;
+    QVariantMap personFields(const QString &number) const;
+
+    Settings *m_settings;
+    SessionState *m_session;
+    ContactSource *m_contacts;
+    SmsSource *m_sms;
+    CallHistorySource *m_history;
+    Telephony *m_telephony;
+    Media *m_media;
+    Notifications *m_notifications;
+    AppList *m_apps;
+
+    bool m_forced = false;
+    bool m_active = false;
+    QList<Contact> m_contactData;
+    QHash<QString, int> m_byNumber;
+    QHash<QString, int> m_byId;
+    QList<SmsChat> m_chats;
+    QList<CallRecord> m_calls;
+    QStringList m_openNumbers;
+    QList<SmsMessage> m_openMessages;
+    int m_unseenNotifications = 0;
+
+    QVariantList m_conversations;
+    QVariantList m_notificationList;
+    QVariantList m_recentCalls;
+    QVariantList m_frequent;
+    QVariantList m_contactList;
+    QVariantMap m_conversation;
+    QVariantMap m_call;
+    int m_unread = 0;
+};

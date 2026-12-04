@@ -47,7 +47,7 @@ converter = "auto"
 # display density of the car, "--renderer pixman" renders on the CPU instead
 # of the GPU (default auto: GLES on the first DRM render node if it works)
 compositor = ["linauto-compositor"]
-# The compositor and its clients (shell, applications) keep running after a
+# The compositor and its clients (user interface, applications) keep running after a
 # car disconnects, so that the next car gets a picture at once; false: they
 # end with each car session.
 resident = true

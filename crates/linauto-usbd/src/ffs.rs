@@ -121,6 +121,13 @@ pub struct Setup {
     pub length: u16,
 }
 
+/// As the kernel tracer prints it: type, request, value, index, length.
+impl std::fmt::Display for Setup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "setup {:02x} {:02x} {:04x} {:04x} {:04x}", self.request_type, self.request, self.value, self.index, self.length)
+    }
+}
+
 impl Setup {
     pub fn is_in(&self) -> bool {
         self.request_type & DIR_IN != 0

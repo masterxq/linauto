@@ -93,10 +93,15 @@ fn parse_args() -> Result<(Option<PathBuf>, bool)> {
 }
 
 fn main() -> ExitCode {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    linauto_capture::logtee::init("info");
     let r = parse_args().and_then(|(path, cleanup)| {
         let cfg = Config::load(path.as_deref())?;
-        if cleanup { cleanup_all(&cfg) } else { run(cfg) }
+        if cleanup {
+            cleanup_all(&cfg)
+        } else {
+            start_capture(&cfg);
+            run(cfg)
+        }
     });
     match r {
         Ok(()) => ExitCode::SUCCESS,
@@ -104,6 +109,29 @@ fn main() -> ExitCode {
             log::error!("{e:#}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Records every log line down to debug level, including each control
+/// request of the car, in a text log below `capture.dir`.
+fn start_capture(cfg: &Config) {
+    use linauto_capture::store;
+    let c = &cfg.capture;
+    if !c.enabled {
+        return;
+    }
+    if let Err(e) = store::ensure_root(&c.dir) {
+        log::warn!("recording directory {}: {e}", c.dir.display());
+        return;
+    }
+    store::prune(&c.dir, c.max_total_mb << 20, &[]);
+    let p = store::new_path(&c.dir, "usbd", ".log");
+    match store::create_new(&p, 0o600) {
+        Ok(f) => {
+            linauto_capture::logtee::record_to(f);
+            log::info!("recording in {}", p.display());
+        }
+        Err(e) => log::warn!("recording not possible: {}: {e}", p.display()),
     }
 }
 
@@ -261,15 +289,21 @@ fn probe_loop(ep0: ffs::Ep0, stop: RawFd, ready: Arc<AtomicBool>, tx: Sender<Eve
             log::debug!("probe: {ev:?}");
             continue;
         };
-        let r = match aoa::classify(&s, ready.load(Ordering::SeqCst)) {
+        let action = aoa::classify(&s, ready.load(Ordering::SeqCst));
+        log::debug!("probe: {s} -> {action:?}");
+        let r = match action {
             aoa::Action::Reply(d) => {
                 log::info!("car asks for the accessory protocol");
                 strings = CarStrings::default();
                 ep0.reply(&s, &d)
             }
-            aoa::Action::ReceiveString(i) => ep0.receive(&s).map(|d| aoa::store_string(&mut strings, i, &d)),
+            aoa::Action::ReceiveString(i) => ep0.receive(&s).map(|d| {
+                log::debug!("probe: string {i}: {:?} ({} bytes)", String::from_utf8_lossy(&d), d.len());
+                aoa::store_string(&mut strings, i, &d)
+            }),
             aoa::Action::Start => ep0.ack().map(|_| {
                 log::info!("car requests accessory mode ({} {})", strings.manufacturer, strings.model);
+                log::debug!("probe: accessory strings {strings:?}");
                 let _ = tx.send(Event::Start(std::mem::take(&mut strings)));
             }),
             aoa::Action::Stall { refused } => {
@@ -300,7 +334,13 @@ fn accessory_loop(ep0: ffs::Ep0, stop: RawFd, tx: Sender<Event>) {
                 return;
             }
         }
-        match ep0.event() {
+        let ev = ep0.event();
+        if let Ok(e) = &ev {
+            if !matches!(e, ffs::Event::Setup(_)) {
+                log::debug!("accessory: {e:?}");
+            }
+        }
+        match ev {
             Ok(ffs::Event::Enable) => {
                 let _ = tx.send(Event::AccessoryEnabled);
             }
@@ -308,7 +348,7 @@ fn accessory_loop(ep0: ffs::Ep0, stop: RawFd, tx: Sender<Event>) {
                 let _ = tx.send(Event::AccessoryDisabled);
             }
             Ok(ffs::Event::Setup(s)) => {
-                log::debug!("accessory: request {s:?} refused");
+                log::debug!("accessory: {s} refused");
                 ep0.stall(&s);
             }
             Ok(ev) => log::debug!("accessory: {ev:?}"),
@@ -629,7 +669,9 @@ fn run(cfg: Config) -> Result<()> {
                     Err(_) => break,
                 },
             };
-            match svc.handle(ev) {
+            let r = svc.handle(ev);
+            linauto_capture::logtee::sync();
+            match r {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(e) => {

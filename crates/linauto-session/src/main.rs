@@ -2,6 +2,7 @@
 
 mod audio;
 mod bus;
+mod capture;
 mod config;
 mod mpris;
 mod router;
@@ -46,11 +47,12 @@ fn parse_args() -> Result<Options> {
 }
 
 fn main() -> ExitCode {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    linauto_capture::logtee::init("info");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
     match rt.block_on(async {
         let opts = parse_args()?;
         let cfg = Config::load(opts.config.as_deref())?;
+        capture::start(&cfg.capture);
         ensure_identity(&cfg)?;
         run(cfg, opts).await
     }) {
@@ -174,7 +176,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 sh.unlocked_once = true;
             }
             let (rd, wr) = transport::tcp(address).await?;
-            session(&cfg, &opts, &mut sh, rd, wr, None).await
+            session(&cfg, &opts, &mut sh, rd, wr, None, format!("transport tcp {address}")).await
         }
         Transport::Usb { socket } => usb_service(&cfg, &opts, &mut sh, socket).await,
     }
@@ -224,7 +226,13 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                         };
                         log::info!("car connected over USB: {} {} {}", car.manufacturer, car.model, car.version);
                         let r = match transport::usb(ep_in, ep_out) {
-                            Ok((rd, wr)) => session(cfg, opts, sh, rd, wr, Some(&usbd)).await,
+                            Ok((rd, wr)) => {
+                                let origin = format!(
+                                    "transport usb; accessory strings: manufacturer {:?} model {:?} description {:?} version {:?} uri {:?} serial {:?}",
+                                    car.manufacturer, car.model, car.description, car.version, car.uri, car.serial
+                                );
+                                session(cfg, opts, sh, rd, wr, Some(&usbd), origin).await
+                            }
                             Err(e) => Err(e),
                         };
                         if let Err(e) = r {
@@ -265,11 +273,16 @@ async fn session(
     mut rd: transport::Reader,
     mut wr: transport::Writer,
     usbd: Option<&transport::Usbd>,
+    origin: String,
 ) -> Result<()> {
+    let cap = capture::car(&cfg.capture, &origin, cfg);
     // The connection to the car breaks if the phone suspends.
     let inhibitor = bus::inhibit_sleep().await;
-    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd).await;
+    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, cap.as_ref()).await;
     drop(inhibitor);
+    if let Some(c) = cap {
+        capture::finish(&c, &r);
+    }
     sh.state_tx.send_modify(|s| *s = bus::State::default());
     r
 }
@@ -281,6 +294,7 @@ async fn session_inner(
     rd: &mut transport::Reader,
     wr: &mut transport::Writer,
     usbd: Option<&transport::Usbd>,
+    cap: Option<&linauto_capture::CarCapture>,
 ) -> Result<()> {
     let state_tx = sh.state_tx.clone();
     let bus_conn = sh.bus_conn.clone();
@@ -288,6 +302,9 @@ async fn session_inner(
     pc.device_name = cfg.device_name.clone();
     pc.label = cfg.device_name.clone();
     let mut phone = PhoneSession::new(pc)?;
+    if let Some(c) = cap {
+        phone.set_tap(Box::new(capture::Tap(c.clone())));
+    }
 
     let mut video: Option<VideoState> = None;
     let mut touch_size: Option<(u32, u32)> = None;
@@ -315,6 +332,9 @@ async fn session_inner(
                     return Ok(());
                 }
                 last_rx = Instant::now();
+                if let Some(c) = cap {
+                    c.raw(linauto_capture::format::DIR_RX, &buf[..n]);
+                }
                 events = phone.feed(&buf[..n])?;
             }
             m = async { video.as_mut().unwrap().source.output.recv().await }, if video.is_some() => {
@@ -365,6 +385,9 @@ async fn session_inner(
             _ = sigterm.recv() => { phone.bye_bye(ids::byebye::USER_SELECTION)?; closing_since.get_or_insert_with(Instant::now); }
             _ = sigint.recv() => { phone.bye_bye(ids::byebye::USER_SELECTION)?; closing_since.get_or_insert_with(Instant::now); }
             _ = tick.tick() => {
+                if let Some(c) = cap {
+                    c.tick();
+                }
                 if last_rx.elapsed() > Duration::from_secs(10) {
                     anyhow::bail!("no data from the car for 10 s");
                 }
@@ -395,13 +418,18 @@ async fn session_inner(
 
         for ev in events {
             match ev {
-                Event::Secure(info) => log::info!(
-                    "TLS {} {}; car certificate {} ({})",
-                    info.version,
-                    info.cipher,
-                    info.peer_subject.as_deref().unwrap_or("none"),
-                    info.peer_fingerprint.as_deref().map(tls::fingerprint_hex).unwrap_or_default()
-                ),
+                Event::Secure(info) => {
+                    log::info!(
+                        "TLS {} {}; car certificate {} ({})",
+                        info.version,
+                        info.cipher,
+                        info.peer_subject.as_deref().unwrap_or("none"),
+                        info.peer_fingerprint.as_deref().map(tls::fingerprint_hex).unwrap_or_default()
+                    );
+                    if let Some(c) = cap.filter(|_| !info.peer_chain_pem.is_empty()) {
+                        c.save("car-chain.pem", &info.peer_chain_pem);
+                    }
+                }
                 Event::Discovered { car, services, .. } => {
                     log::info!("car: {} {} ({} {} {})", car.make, car.model, car.unit_make, car.unit_model, car.unit_version);
                     if let Some(v) = &services.video {
@@ -430,6 +458,11 @@ async fn session_inner(
                         s.car_name = name.trim().to_string();
                     });
 
+                    if let (Some(vs), Some(c)) = (&services.video, cap) {
+                        if cfg.capture.video_seconds > 0 {
+                            c.set_video_channel(vs.channel);
+                        }
+                    }
                     if let Some(vs) = &services.video {
                         let mode = choose_mode(&vs.modes, &cfg.video).context("no usable video mode")?;
                         log::info!("using video mode {}x{}@{}", mode.width, mode.height, mode.fps.min(cfg.video.max_fps));
@@ -558,7 +591,7 @@ async fn session_inner(
                 }
                 Event::CarClosed { reason } => {
                     log::info!("car ended the session (reason {reason})");
-                    flush(&mut phone, wr).await?;
+                    flush(&mut phone, wr, cap).await?;
                     return Ok(());
                 }
                 Event::Closed => {
@@ -567,7 +600,7 @@ async fn session_inner(
                 }
             }
         }
-        flush(&mut phone, wr).await?;
+        flush(&mut phone, wr, cap).await?;
     }
 }
 
@@ -582,9 +615,12 @@ fn media_action(code: u32) -> Option<mpris::Action> {
     })
 }
 
-async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer) -> Result<()> {
+async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer, cap: Option<&linauto_capture::CarCapture>) -> Result<()> {
     let out = phone.take_output();
     if !out.is_empty() {
+        if let Some(c) = cap {
+            c.raw(linauto_capture::format::DIR_TX, &out);
+        }
         wr.write_all(&out).await.context("writing to car")?;
         wr.flush().await?;
     }

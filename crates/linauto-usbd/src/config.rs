@@ -42,6 +42,23 @@ pub struct Config {
     /// returns.
     pub accessory_timeout: u64,
     pub reattach_timeout: u64,
+    pub capture: Capture,
+}
+
+/// Text log of every control request and state change, for analysis.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Capture {
+    pub enabled: bool,
+    pub dir: PathBuf,
+    /// Upper bound of the directory; the oldest logs go.
+    pub max_total_mb: u64,
+}
+
+impl Default for Capture {
+    fn default() -> Self {
+        Capture { enabled: false, dir: "/var/log/linauto".into(), max_total_mb: 50 }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -66,6 +83,7 @@ impl Default for Config {
             accessory: Accessory::default(),
             accessory_timeout: 10,
             reattach_timeout: 3,
+            capture: Capture::default(),
         }
     }
 }

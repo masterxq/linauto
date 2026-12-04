@@ -14,6 +14,7 @@ pub struct Config {
     pub video: Video,
     pub audio: Audio,
     pub policy: Policy,
+    pub capture: Capture,
     pub device_name: String,
 }
 
@@ -26,6 +27,7 @@ impl Default for Config {
             video: Video::default(),
             audio: Audio::default(),
             policy: Policy::default(),
+            capture: Capture::default(),
             device_name: "Linux phone".into(),
         }
     }
@@ -158,6 +160,28 @@ impl Default for Policy {
     }
 }
 
+/// Recording of car connections for analysis (see `linauto-capture`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Capture {
+    pub enabled: bool,
+    pub dir: PathBuf,
+    /// Upper bound of the recording directory; the oldest recordings go.
+    pub max_total_mb: u64,
+    /// Upper bound of the message record of one connection.
+    pub max_connection_mb: u64,
+    /// Seconds of the video stream that are kept per connection.
+    pub video_seconds: u32,
+    /// Transport bytes kept per direction from the start of a connection.
+    pub raw_kb: usize,
+}
+
+impl Default for Capture {
+    fn default() -> Self {
+        Self { enabled: false, dir: state_dir().join("capture"), max_total_mb: 300, max_connection_mb: 128, video_seconds: 10, raw_kb: 64 }
+    }
+}
+
 /// Replaces a leading `~/` with the home directory.
 pub fn expand_home(p: &Path) -> PathBuf {
     match (p.strip_prefix("~"), std::env::var_os("HOME")) {
@@ -170,6 +194,14 @@ pub fn data_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("linauto")
+}
+
+pub fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .unwrap_or_else(|| PathBuf::from("."))
         .join("linauto")
 }
@@ -208,6 +240,7 @@ impl Config {
         if let Some(ca) = c.peer.ca.as_mut() {
             *ca = expand_home(ca);
         }
+        c.capture.dir = expand_home(&c.capture.dir);
         Ok(c)
     }
 }
@@ -242,6 +275,9 @@ mod tests {
             max_height = 720
             [policy]
             require_unlock = false
+            [capture]
+            enabled = true
+            max_total_mb = 50
             "#,
         )
         .unwrap();
@@ -250,6 +286,7 @@ mod tests {
         assert_eq!(c.video.source, VideoSourceKind::TestPattern);
         assert_eq!(c.video.max_height, 720);
         assert!(!c.policy.require_unlock && c.policy.project_while_locked);
+        assert!(c.capture.enabled && c.capture.max_total_mb == 50 && c.capture.video_seconds == 10);
     }
 
     #[test]

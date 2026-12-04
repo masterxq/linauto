@@ -7,6 +7,9 @@ ExecStopPost=/usr/sbin/linauto-usbd --cleanup
 Restart=on-failure
 RestartSec=2
 RuntimeDirectory=linauto
+# recordings ([capture] in usbd.toml)
+LogsDirectory=linauto
+LogsDirectoryMode=0700
 # configfs and FunctionFS: mounting needs CAP_SYS_ADMIN
 CapabilityBoundingSet=CAP_SYS_ADMIN
 NoNewPrivileges=yes

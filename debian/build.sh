@@ -13,7 +13,7 @@
 # The version is <workspace version>+git<commit date UTC, YYYYMMDD.HHMMSS>
 # .g<commit>, so every later commit builds a higher version. The crates named
 # in Cargo.lock are fetched from crates.io once (cache: LINAUTO_CRATES,
-# default ~/.cache/linauto-crates), checked against Cargo.lock and put into
+# default OUT/crates), checked against Cargo.lock and put into
 # vendor/; cargo then builds without network access (debian/rules). The
 # container fetches only the Debian build dependencies. DEB_BUILD_PROFILES
 # is passed on (pkg.linauto.generic: without the moblix extensions).
@@ -29,7 +29,7 @@ else
 fi
 SUITE=${SUITE:-forky}
 OUT=$(mkdir -p "${1:-../linauto-deb}" && cd "${1:-../linauto-deb}" && pwd)
-CRATES=${LINAUTO_CRATES:-$HOME/.cache/linauto-crates}
+CRATES=${LINAUTO_CRATES:-$OUT/crates}
 fail() { echo "build.sh: $*" >&2; exit 1; }
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] \

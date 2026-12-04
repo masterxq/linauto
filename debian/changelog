@@ -1,3 +1,22 @@
+linauto (0.1.1) unstable; urgency=medium
+
+  * Video: codec configuration and keyframe with parameter sets after the
+    car returns from its own screen; watchdog restarts a stalled stream.
+  * Video: codec configuration counts against the credit of the car.
+  * Video: mode whose visible area fits the car display, at most 30 pictures
+    per second by default.
+  * Touch: coordinates of the car touch screen map to the visible area for
+    every video mode.
+  * Session: a failing compositor is started again; over USB no end after
+    10 s without data; an undecodable message is dropped.
+  * Gadget service: the end of an earlier connection no longer ends the
+    current one.
+  * Audio: car media output is the default output during a car session.
+  * Session: "do not disturb" state (DoNotDisturb property); no
+    notification sounds to the car while it is on.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Fri, 04 Dec 2026 20:00:00 +0000
+
 linauto (0.1.0) unstable; urgency=medium
 
   * Initial release.

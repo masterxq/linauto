@@ -5,7 +5,8 @@ use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -38,6 +39,7 @@ const fn ioc(dir: u64, nr: u64, size: usize) -> u64 {
 const USBDEVFS_CONTROL: u64 = ioc(3, 0, std::mem::size_of::<CtrlTransfer>());
 const USBDEVFS_BULK: u64 = ioc(3, 2, std::mem::size_of::<BulkTransfer>());
 const USBDEVFS_CLAIMINTERFACE: u64 = ioc(2, 15, 4);
+const USBDEVFS_RESET: u64 = ioc(0, 20, 0);
 
 #[derive(Debug, Clone)]
 struct Device {
@@ -153,6 +155,9 @@ pub struct Link {
     ep_out: u8,
     rx: mpsc::Receiver<io::Result<Vec<u8>>>,
     pending: Vec<u8>,
+    sys: PathBuf,
+    devnum: String,
+    reading: Arc<AtomicBool>,
 }
 
 impl Link {
@@ -196,9 +201,15 @@ impl Link {
         log::info!("accessory {:04x}:{:04x}, endpoints in 0x{ep_in:02x} out 0x{ep_out:02x}", dev.vid, dev.pid);
         let (tx, rx) = mpsc::channel();
         let raw = fd.as_raw_fd();
+        let reading = Arc::new(AtomicBool::new(true));
+        let r = reading.clone();
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 16 * 1024 + 64];
             loop {
+                if !r.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
                 match bulk(raw, ep_in, &mut buf, 1000) {
                     Ok(n) => {
                         if tx.send(Ok(buf[..n].to_vec())).is_err() {
@@ -213,7 +224,33 @@ impl Link {
                 }
             }
         });
-        Ok(Link { fd, ep_in, ep_out, rx, pending: Vec::new() })
+        let devnum = std::fs::read_to_string(dev.sys.join("devnum")).unwrap_or_default();
+        Ok(Link { fd, ep_in, ep_out, rx, pending: Vec::new(), sys: dev.sys, devnum, reading })
+    }
+
+    /// Stops or resumes reading the IN endpoint (a head unit whose software
+    /// hangs reads nothing).
+    pub fn set_reading(&self, on: bool) {
+        self.reading.store(on, Ordering::Relaxed);
+    }
+
+    /// The device is still the one that was opened (not gone or enumerated
+    /// again).
+    pub fn present(&self) -> bool {
+        std::fs::read_to_string(self.sys.join("devnum")).is_ok_and(|n| n == self.devnum)
+    }
+
+    /// Resets the port, as a head unit that starts again does. A device
+    /// that leaves during the reset (the phone left accessory mode) counts
+    /// as reset.
+    pub fn reset(&self) -> io::Result<()> {
+        if unsafe { libc::ioctl(self.fd.as_raw_fd(), USBDEVFS_RESET as _) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::ENODEV) {
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     /// Reads what arrived within `wait`; 0 if nothing.

@@ -56,6 +56,9 @@ enum Action {
     /// The car shows its own screen (true) or the projection again.
     Native(bool),
     ByeBye,
+    /// The software of the head unit stops: nothing sent, nothing read,
+    /// the USB device stays configured.
+    Hang,
 }
 
 fn parse_action(s: &str) -> Result<(f64, Action)> {
@@ -74,6 +77,7 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         "focus" => Action::Focus(arg.parse()?),
         "native" => Action::Native(arg == "1" || arg == "on"),
         "bye" => Action::ByeBye,
+        "hang" => Action::Hang,
         _ => anyhow::bail!("unknown action {what}"),
     };
     Ok((t, a))
@@ -89,6 +93,9 @@ fn main() -> Result<()> {
     let mut script = Vec::new();
     let mut tone = true;
     let mut wide = false;
+    let mut mute = false;
+    let mut reset_at: Option<f64> = None;
+    let mut version: Option<(u16, u16)> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -107,13 +114,24 @@ fn main() -> Result<()> {
                 other => anyhow::bail!("unknown profile {other}"),
             },
             "--at" => script.push(parse_action(&v()?)?),
+            "--mute" => mute = true,
+            "--reset-at" => reset_at = Some(v()?.parse()?),
+            "--version" => {
+                let s = v()?;
+                let (a, b) = s.split_once('.').context("--version takes MAJOR.MINOR")?;
+                version = Some((a.parse()?, b.parse()?));
+            }
             "-h" | "--help" => {
                 println!(
                     "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID|port:PATH]\n\
                      \x20      [--video-out FILE] [--profile small|wide]\
-                     \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]...\n\
+                     \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
+                     \x20      [--version MAJOR.MINOR]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\
-                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye"
+                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
+                     \x20        hang (the head unit software stops; USB stays configured)\n\
+                     --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
+                     --reset-at: USB only, reset the port at this time if still connected, then end"
                 );
                 return Ok(());
             }
@@ -148,12 +166,23 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut hu = HeadUnit::new(if wide { HeadUnitConfig::wide(tls) } else { HeadUnitConfig::new(tls) })?;
+    if mute || script.iter().any(|a| matches!(a.1, Action::Hang)) {
+        anyhow::ensure!(matches!(sock, Conn::Usb(_)), "--mute and hang need --usb");
+    }
+    let t0 = Instant::now();
+    if mute {
+        log::info!("silent: nothing sent, nothing read");
+        return hung(&sock, t0, reset_at);
+    }
+    let mut hc = if wide { HeadUnitConfig::wide(tls) } else { HeadUnitConfig::new(tls) };
+    if let Some(v) = version {
+        hc.version = v;
+    }
+    let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
     let mut video = video_out.map(File::create).transpose()?;
     let mut audio: HashMap<u8, File> = HashMap::new();
     let mut counts: HashMap<u8, (u64, u64)> = HashMap::new();
-    let t0 = Instant::now();
     let mut next_action = 0;
     let mut mic_on = false;
     let mut mic_sample = 0u64;
@@ -248,6 +277,7 @@ fn main() -> Result<()> {
                 Action::Focus(f) => hu.send_audio_focus(f)?,
                 Action::Native(n) => hu.send_video_focus(n)?,
                 Action::ByeBye => hu.bye_bye(byebye::USER_SELECTION)?,
+                Action::Hang => return hung(&sock, t0, reset_at),
             }
         }
         if last_report.elapsed() >= Duration::from_secs(5) {
@@ -269,4 +299,24 @@ fn main() -> Result<()> {
     v.sort();
     log::info!("total units per channel (count, bytes): {v:?}");
     Ok(())
+}
+
+/// A head unit whose software stopped: holds the USB device without
+/// reading or sending until the phone leaves (or the port is reset).
+fn hung(sock: &Conn, t0: Instant, reset_at: Option<f64>) -> Result<()> {
+    let Conn::Usb(l) = sock else { unreachable!() };
+    l.set_reading(false);
+    let hung_at = t0.elapsed().as_secs_f64();
+    loop {
+        if !l.present() {
+            log::info!("phone left after {:.1} s without data", t0.elapsed().as_secs_f64() - hung_at);
+            return Ok(());
+        }
+        if reset_at.is_some_and(|r| t0.elapsed().as_secs_f64() >= r) {
+            log::info!("still connected after {:.1} s; resetting the port", t0.elapsed().as_secs_f64());
+            l.reset().context("resetting the port")?;
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }

@@ -26,6 +26,8 @@ pub struct HeadUnitConfig {
     pub sensors: Vec<i32>,
     /// Microphone format (rate, channels).
     pub microphone: Option<(u32, u32)>,
+    /// Protocol version of the version request (major, minor).
+    pub version: (u16, u16),
 }
 
 impl HeadUnitConfig {
@@ -40,6 +42,7 @@ impl HeadUnitConfig {
             keycodes: vec![3, 4, 19, 20, 21, 22, 23, 85, 87, 88, 65536],
             sensors: vec![sensor_type::DRIVING_STATUS, sensor_type::NIGHT_MODE, sensor_type::LOCATION],
             microphone: Some((16000, 1)),
+            version: (1, 6),
         }
     }
 
@@ -123,8 +126,8 @@ impl HeadUnit {
     /// Sends the version request that opens a session.
     pub fn start(&mut self) -> Result<(), Error> {
         let mut body = Vec::new();
-        body.extend_from_slice(&1u16.to_be_bytes());
-        body.extend_from_slice(&6u16.to_be_bytes());
+        body.extend_from_slice(&self.cfg.version.0.to_be_bytes());
+        body.extend_from_slice(&self.cfg.version.1.to_be_bytes());
         self.link.send_clear(0, false, control::VERSION_REQUEST, &body)
     }
 

@@ -583,6 +583,16 @@ async fn session_inner(
                             Err(e) => log::warn!("starting the video source: {e:#}"),
                         }
                     }
+                    if v.source.is_some() && v.stream.source_silent(&phone, Instant::now()) {
+                        // Ends the compositor; its clients reconnect or are
+                        // started again, a new one follows after the pause.
+                        log::warn!(
+                            "video: no picture from the compositor for {} s although the car has room, starting a new one",
+                            stream::SOURCE_SILENCE.as_secs()
+                        );
+                        v.source = None;
+                        v.source_since = Instant::now();
+                    }
                     let el = v.last_report.elapsed();
                     if el >= Duration::from_secs(5) {
                         let n = v.stream.pictures - v.reported;

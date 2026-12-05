@@ -6,13 +6,21 @@
 //! queue here. Head units reset their decoder while they show their own
 //! screen: on the way back the stream starts over with the codec
 //! configuration and a keyframe. A car that does not acknowledge is waited
-//! for; the stream is not started over behind its back.
+//! for; the stream is not started over behind its back. A compositor that
+//! makes no pictures while the car has room for them is replaced
+//! ([`VideoStream::source_silent`]).
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use linauto_ipc::ToCompositor;
 use linauto_protocol::phone::PhoneSession;
 use linauto_protocol::Error;
+
+/// Longest time without a picture from the compositor while the car has
+/// room for one. With credit the compositor makes a picture at least every
+/// second; opening its encoder again takes about three seconds.
+pub const SOURCE_SILENCE: Duration = Duration::from_secs(6);
 
 enum Unit {
     Config(Vec<u8>),
@@ -31,6 +39,9 @@ pub struct VideoStream {
     blocked: bool,
     /// Pictures up to the next keyframe are dropped.
     await_keyframe: bool,
+    /// Last picture of the compositor taken into the stream, or the time
+    /// pictures were last asked for anew.
+    last_picture: Instant,
     pub pictures: u64,
     pub dropped: u64,
 }
@@ -49,6 +60,7 @@ impl VideoStream {
             projected: true,
             blocked: false,
             await_keyframe: false,
+            last_picture: Instant::now(),
             pictures: 0,
             dropped: 0,
         }
@@ -89,6 +101,7 @@ impl VideoStream {
             reserved = 1;
         }
         self.await_keyframe = self.config.is_some();
+        self.last_picture = Instant::now();
         self.flush(phone)?;
         // With a single unit in flight the picture waits for the
         // acknowledgement of the configuration.
@@ -107,6 +120,7 @@ impl VideoStream {
     pub fn on_source_restarted(&mut self, phone: &PhoneSession) -> Vec<ToCompositor> {
         self.queue.retain(|u| matches!(u, Unit::Config(_)));
         self.await_keyframe = self.config.is_some();
+        self.last_picture = Instant::now();
         let free = phone.media_max_unacked(self.channel).saturating_sub(phone.media_unacked(self.channel) + self.queue.len() as u32);
         if !self.started {
             return Vec::new();
@@ -150,6 +164,7 @@ impl VideoStream {
         if keyframe {
             self.await_keyframe = false;
         }
+        self.last_picture = Instant::now();
         self.queue.push_back(Unit::Picture { timestamp_us, data });
         self.flush(phone)?;
         let mut out = Vec::new();
@@ -199,7 +214,21 @@ impl VideoStream {
             return None;
         }
         self.blocked = blocked;
+        if !blocked {
+            self.last_picture = Instant::now();
+        }
         self.started.then(|| self.run_command())
+    }
+
+    /// Whether the compositor has made no picture for [`SOURCE_SILENCE`]
+    /// although pictures are wanted, none waits here and the car has room
+    /// for one: then it holds credit it does not use and is to be replaced.
+    /// A car that does not acknowledge is not the compositor's fault.
+    pub fn source_silent(&self, phone: &PhoneSession, now: Instant) -> bool {
+        self.producing()
+            && !self.queue.iter().any(|u| matches!(u, Unit::Picture { .. }))
+            && phone.media_can_send(self.channel)
+            && now.saturating_duration_since(self.last_picture) > SOURCE_SILENCE
     }
 }
 
@@ -375,4 +404,48 @@ mod tests {
         assert_eq!(p.phone.media_unacked(CH_VIDEO), 4);
     }
 
+
+    /// A compositor that stops making pictures is noticed once the car has
+    /// had room for SOURCE_SILENCE; a car that does not acknowledge, a
+    /// blocked stream or a new compositor is not.
+    #[test]
+    fn silent_compositor() {
+        let mut p = Pair::new();
+        p.phone.media_start(CH_VIDEO, 0).unwrap();
+        let mut s = VideoStream::new(CH_VIDEO);
+        s.on_started(&mut p.phone).unwrap();
+        s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
+        s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
+        p.pump();
+        p.acks(&mut s);
+        let later = || Instant::now() + SOURCE_SILENCE + Duration::from_millis(100);
+        assert!(!s.source_silent(&p.phone, Instant::now()));
+        assert!(s.source_silent(&p.phone, later()));
+        // A picture resets the time.
+        s.on_picture(&mut p.phone, 1, false, P.to_vec()).unwrap();
+        assert!(!s.source_silent(&p.phone, Instant::now() + SOURCE_SILENCE - Duration::from_millis(100)));
+        // The car does not acknowledge and its window fills: waiting for it.
+        p.car.set_ack_media(false);
+        p.pump();
+        for i in 2..6 {
+            s.on_picture(&mut p.phone, i, false, P.to_vec()).unwrap();
+        }
+        p.pump();
+        assert!(!p.phone.media_can_send(CH_VIDEO));
+        assert!(!s.source_silent(&p.phone, later()));
+        p.car.set_ack_media(true);
+        // Phone locked with projection not allowed: no pictures wanted.
+        let mut q = Pair::new();
+        q.phone.media_start(CH_VIDEO, 0).unwrap();
+        let mut t = VideoStream::new(CH_VIDEO);
+        t.on_started(&mut q.phone).unwrap();
+        t.set_blocked(true);
+        assert!(!t.source_silent(&q.phone, later()));
+        t.set_blocked(false);
+        assert!(!t.source_silent(&q.phone, Instant::now()));
+        assert!(t.source_silent(&q.phone, later()));
+        // A new compositor gets the full time again.
+        t.on_source_restarted(&q.phone);
+        assert!(!t.source_silent(&q.phone, Instant::now()));
+    }
 }

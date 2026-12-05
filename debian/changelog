@@ -1,3 +1,13 @@
+linauto (0.4.6) unstable; urgency=medium
+
+  * Video goes to the car only with projected video focus; the phone asks
+    for it at the start of the stream. A car with protocol 4.0 discarded
+    the codec configuration sent before its focus.
+  * Pictures no longer carry the parameter sets; they go only as codec
+    configuration. A car with protocol 4.0 stayed black.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 18:30:00 +0000
+
 linauto (0.4.5) unstable; urgency=medium
 
   * linauto-compositor: a client that hides a layer surface keeps its

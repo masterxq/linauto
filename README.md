@@ -91,7 +91,9 @@ window. How it works: [docs/architecture.md](docs/architecture.md).
   requested).
 - The compositor and its clients stay running between cars
   (`video.resident`); the encoder devices are only open during a car
-  session.
+  session. The compositor starts the car user interface again when it
+  ends or stops answering, and in safe mode after repeated crashes
+  ([docs/architecture.md](docs/architecture.md)).
 
 ## Configuration
 

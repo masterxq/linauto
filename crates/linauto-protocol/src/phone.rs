@@ -174,6 +174,8 @@ pub enum Event {
     MediaAcked { channel: u8 },
     VideoFocus { channel: u8, mode: i32, unsolicited: bool },
     AudioFocus { state: i32, unsolicited: bool },
+    /// The car answered a ping of the phone (time stamp of the request).
+    PingAnswered { timestamp: i64 },
     NavFocus(i32),
     KeysBound { status: i32 },
     MicResponse { status: i32 },
@@ -377,7 +379,10 @@ impl PhoneSession {
                 let r: PingRequest = decode(&m.payload)?;
                 self.send(0, control::PING_RESPONSE, &PingResponse { timestamp: r.timestamp, data: None })?;
             }
-            control::PING_RESPONSE => {}
+            control::PING_RESPONSE => {
+                let r: PingResponse = decode(&m.payload)?;
+                ev.push(Event::PingAnswered { timestamp: r.timestamp });
+            }
             control::AUDIO_FOCUS_NOTIFICATION => {
                 let r: AudioFocusNotification = decode(&m.payload)?;
                 ev.push(Event::AudioFocus { state: r.state, unsolicited: r.unsolicited.unwrap_or(false) });

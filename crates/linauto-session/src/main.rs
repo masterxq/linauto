@@ -7,6 +7,7 @@ mod config;
 mod defaultsink;
 mod dnd;
 mod mpris;
+mod ping;
 mod router;
 mod stream;
 mod transport;
@@ -472,6 +473,7 @@ async fn session_inner(
     // The connection to the car breaks if the phone suspends; taken once
     // the car sends something.
     let mut inhibitor = None;
+    let mut pinger: Option<ping::Pinger> = None;
 
     loop {
         if sh.car_spoke && inhibitor.is_none() {
@@ -566,6 +568,9 @@ async fn session_inner(
                 if let Some(r) = router.as_mut() {
                     r.tick(&mut phone)?;
                 }
+                if let Some(p) = pinger.as_mut().filter(|_| closing_since.is_none()) {
+                    p.tick(&mut phone)?;
+                }
                 if let Some(v) = video.as_mut() {
                     if v.source.is_none() && v.source_since.elapsed() >= SOURCE_RESTART {
                         v.source_since = Instant::now();
@@ -614,8 +619,11 @@ async fn session_inner(
                         c.save("car-chain.pem", &info.peer_chain_pem);
                     }
                 }
-                Event::Discovered { car, services, .. } => {
+                Event::Discovered { car, services, ping } => {
                     sh.car_discovered = true;
+                    if let Some((interval, timeout)) = ping {
+                        pinger = Some(ping::Pinger::new(interval, timeout));
+                    }
                     log::info!("car: {} {} ({} {} {})", car.make, car.model, car.unit_make, car.unit_model, car.unit_version);
                     if let Some(v) = &services.video {
                         for m in &v.modes {
@@ -761,6 +769,11 @@ async fn session_inner(
                     }
                     other => log::debug!("sensor {other:?}"),
                 },
+                Event::PingAnswered { timestamp } => {
+                    if let Some(p) = pinger.as_mut() {
+                        p.answered(timestamp);
+                    }
+                }
                 Event::AudioFocus { state, unsolicited } => {
                     log::info!("audio focus {state} (unsolicited {unsolicited})");
                     state_tx.send_modify(|st| st.audio_focus = state);

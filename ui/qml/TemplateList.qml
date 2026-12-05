@@ -173,16 +173,20 @@ Item {
                             onAction: a => list.view.action(list.view.screen, a, entry.modelData.row.id)
                         }
                     }
-                    footer: Text {
+                    footer: Item {
                         width: ListView.view ? ListView.view.width : 0
-                        visible: (list.c.hidden || 0) > 0
-                        height: visible ? implicitHeight : 0
-                        padding: Theme.px(14)
-                        text: i18ncp("@info", "%1 entry hidden by the visibility setting", "%1 entries hidden by the visibility setting", list.c.hidden || 0)
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(22)
-                        font.italic: true
-                        wrapMode: Text.Wrap
+                        height: hiddenNote.visible ? hiddenNote.implicitHeight : 0
+                        Text {
+                            id: hiddenNote
+                            width: parent.width
+                            visible: (list.c.hidden || 0) > 0
+                            padding: Theme.px(14)
+                            text: i18ncp("@info", "%1 entry hidden by the visibility setting", "%1 entries hidden by the visibility setting", list.c.hidden || 0)
+                            color: Theme.muted
+                            font.pixelSize: Theme.px(22)
+                            font.italic: true
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
 

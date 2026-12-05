@@ -45,6 +45,8 @@ flowchart LR
   the whole picture, its buffer goes to the converter as it is; otherwise the compositor composes with
   GLES into a linear buffer. The converter makes NV12 for the encoder; H.264 units go back to the session,
   which sends them within the credit the car grants. Without changes one picture per second is sent.
+  The stream starts once the car shows the projection (projected video focus) and stops while the car
+  shows its own screen; a car that grants focus only to a started stream gets the start after 1.5 s.
 - **Input.** Touch from the car maps to the visible area; keys go to the focused surface. Car keys the
   compositor does not handle (phone, media, navigation) are published as `org.linauto.Car1.Key`.
 - **Audio.** PipeWire sinks of the session carry media, guidance and system sounds to the car; the car

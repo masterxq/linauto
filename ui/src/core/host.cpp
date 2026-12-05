@@ -31,8 +31,15 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
         updateActive();
         // "Do not disturb" and the visibility decide what the lists show.
         rebuildAll();
+        if (m_session->doNotDisturb() != m_lastDoNotDisturb) {
+            m_lastDoNotDisturb = m_session->doNotDisturb();
+            Q_EMIT visibilityChanged();
+        }
     });
-    connect(m_privacy, &CarPrivacy::changed, this, &Host::rebuildAll);
+    connect(m_privacy, &CarPrivacy::changed, this, [this] {
+        rebuildAll();
+        Q_EMIT visibilityChanged();
+    });
     connect(m_contacts, &ContactSource::changed, this, [this] {
         m_contactData = m_contacts->contacts();
         rebuildContacts();
@@ -110,6 +117,8 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
         ++m_unseenNotifications;
         Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("notification")},
                        {QStringLiteral("id"), n.id},
+                       {QStringLiteral("app"), n.app},
+                       {QStringLiteral("conversation"), n.conversation},
                        {QStringLiteral("title"), shown.title},
                        {QStringLiteral("text"), shown.text},
                        {QStringLiteral("appName"), n.appName},
@@ -284,6 +293,22 @@ int Host::phoneVisibility() const
     return m_privacy->visibility(CarPrivacy::PhoneApp, CarPrivacy::PhoneNotifyRc);
 }
 
+int Host::appVisibility(const QString &desktopEntry, const QString &notifyRcName) const
+{
+    if (doNotDisturb())
+        return CarPrivacy::Hidden;
+    return m_privacy->visibility(desktopEntry, notifyRcName);
+}
+
+QVariantMap Host::resolveCaller(const QString &number) const
+{
+    // Callers are senders, as in the call lists.
+    if (!m_active || phoneVisibility() > CarPrivacy::Sender)
+        return {{QStringLiteral("name"), QString()}};
+    const Person p = person(number);
+    return {{QStringLiteral("name"), p.id.isEmpty() ? QString() : p.name}};
+}
+
 Host::Shown Host::shown(const Notification &n) const
 {
     int visibility = m_privacy->visibility(n.app, n.notifyRc, n.visibility);
@@ -390,7 +415,8 @@ void Host::rebuildNotifications()
                                           {QStringLiteral("text"), shown.text},
                                           {QStringLiteral("hidden"), !shown.content},
                                           {QStringLiteral("time"), formatTime(n.time)},
-                                          {QStringLiteral("replyable"), n.replyable && shown.content}};
+                                          {QStringLiteral("replyable"), n.replyable && shown.content},
+                                          {QStringLiteral("conversation"), n.conversation}};
     }
 }
 

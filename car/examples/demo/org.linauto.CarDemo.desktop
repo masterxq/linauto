@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Car Demo
+Name[de]=Auto-Demo
+Comment=Example application for the car display
+Comment[de]=Beispielanwendung für das Autodisplay
+Icon=applications-development
+Exec=linauto-car-demo
+NoDisplay=true
+X-Linauto-Car=template
+X-Linauto-BusName=org.linauto.CarDemo
+X-Linauto-Api=1
+X-Linauto-Categories=messaging;media;utility;

@@ -56,6 +56,18 @@ Item {
             font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
+        // Header actions of an application screen.
+        Repeater {
+            model: bar.page && bar.page.headerActions ? bar.page.headerActions : []
+            delegate: CarButton {
+                required property var modelData
+                icon: modelData.icon
+                text: modelData.title
+                style: modelData.style === "primary" ? "primary" : modelData.style === "destructive" ? "bad" : "normal"
+                enabled: modelData.enabled
+                onClicked: bar.page.runHeaderAction(modelData)
+            }
+        }
         // What is playing, outside home and media.
         Rectangle {
             visible: media.hasPlayer && bar.section !== "home" && bar.section !== "media"

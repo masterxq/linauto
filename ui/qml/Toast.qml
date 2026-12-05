@@ -59,6 +59,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: toast.banner.title || ""
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.pixelSize: Theme.px(26)
                 font.weight: Font.Bold
@@ -67,6 +68,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: toast.banner.text || ""
+                textFormat: Text.PlainText
                 color: Theme.muted
                 font.pixelSize: Theme.px(22)
                 elide: Text.ElideRight

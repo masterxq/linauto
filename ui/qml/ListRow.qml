@@ -66,6 +66,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Math.ceil(titleMetrics.advanceWidth) + 2
                     text: row.title
+                    textFormat: Text.PlainText
                     color: row.alert ? Theme.bad : Theme.text
                     font.pixelSize: Theme.px(29)
                     font.weight: Font.DemiBold
@@ -91,6 +92,7 @@ Item {
                 Layout.fillWidth: true
                 visible: row.subtitle !== ""
                 text: row.subtitle
+                textFormat: Text.PlainText
                 color: Theme.muted
                 font.pixelSize: Theme.px(24)
                 font.italic: row.italic

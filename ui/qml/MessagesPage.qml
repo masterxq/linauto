@@ -8,6 +8,9 @@ Item {
     id: page
     // A reply is wanted: {kind: "sms", key, title} or {kind: "notification", id, title}
     signal reply(var target)
+    // A notification of a template application with a conversation: its
+    // screen in the application.
+    signal openInApp(string app, string conversation, var id)
 
     property string selectedKey: ""
     property var selectedNotification: null
@@ -61,7 +64,8 @@ Item {
                         photo: c.photo, initials: c.initials, colour: c.colour, section: i18nc("@title list section", "SMS") });
         for (const n of host.notifications)
             list.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
-                        icon: n.appIcon, badge: n.appName, section: i18nc("@title list section", "Notifications") });
+                        icon: n.appIcon, badge: n.appName, app: n.app, conversation: n.conversation,
+                        section: i18nc("@title list section", "Notifications") });
         return list;
     }
 
@@ -110,7 +114,15 @@ Item {
                         avatar.initials: entry.modelData.initials || ""
                         avatar.colour: entry.modelData.colour || Theme.muted
                         avatar.icon: entry.modelData.kind === "notification" ? (entry.modelData.icon || "notifications") : ""
-                        onClicked: entry.modelData.kind === "sms" ? page.openConversation(entry.modelData.key) : page.openNotification(entry.modelData.id)
+                        onClicked: {
+                            const e = entry.modelData;
+                            if (e.kind === "sms")
+                                page.openConversation(e.key);
+                            else if (e.conversation && carApps.has(e.app))
+                                page.openInApp(e.app, e.conversation, e.id);
+                            else
+                                page.openNotification(e.id);
+                        }
                     }
                 }
                 header: Item {
@@ -201,6 +213,7 @@ Item {
                                     id: bubbleText
                                     Layout.fillWidth: true
                                     text: bubble.modelData.text
+                                    textFormat: Text.PlainText
                                     color: bubble.modelData.mine ? Theme.accentText : Theme.text
                                     font.pixelSize: Theme.px(27)
                                     wrapMode: Text.Wrap

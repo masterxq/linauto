@@ -19,7 +19,7 @@ Rectangle {
         implicitWidth: Theme.px(96)
         implicitHeight: Theme.px(96)
         radius: Theme.px(22)
-        readonly property bool on: rail.current === name || (name === "apps" && rail.current === "settings")
+        readonly property bool on: rail.current === name || (name === "apps" && (rail.current === "settings" || rail.current === "app"))
         color: on ? Theme.accent : tap.pressed ? Qt.lighter(Theme.rail, 1.8) : "transparent"
         CarIcon {
             anchors.centerIn: parent

@@ -21,7 +21,7 @@ find_package(LayerShellQt 6 REQUIRED)
 option(MOBLIX "Build with the moblix extensions" OFF)
 option(BUILD_TESTING "Build the tests" ON)
 
-add_definitions(-DTRANSLATION_DOMAIN="linauto")
+add_definitions(-DTRANSLATION_DOMAIN="linauto" -DLINAUTO_UI_VERSION="${PROJECT_VERSION}")
 
 # Data sources, visibility in the car and settings: everything without QML, shared
 # by the car user interface, the settings module and the tests.
@@ -41,10 +41,13 @@ add_library(linauto-host STATIC
     src/core/appmodel.cpp
     src/core/host.cpp
     src/core/dbustypes.cpp
+    src/core/cartemplate.cpp
+    src/core/carapps.cpp
+    src/core/hostinterface.cpp
 )
 set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(linauto-host PUBLIC src/core)
-target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend)
+target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend)
 if(MOBLIX)
     target_compile_definitions(linauto-host PUBLIC MOBLIX)
 endif()
@@ -77,12 +80,26 @@ qt_add_resources(linauto-ui "qml"
         qml/CarIcon.qml
         qml/Cover.qml
         qml/EmptyNote.qml
+        qml/CarAppPage.qml
+        qml/TemplateView.qml
+        qml/TemplateList.qml
+        qml/TemplateRow.qml
+        qml/TemplateTile.qml
+        qml/TemplatePane.qml
+        qml/TemplateMessage.qml
+        qml/TemplateTabs.qml
+        qml/TemplateConversation.qml
+        qml/AppImage.qml
+        qml/CarKeyboard.qml
         qml/qmldir
 )
 target_link_libraries(linauto-ui PRIVATE linauto-host Qt6::Quick Qt6::Qml KF6::I18nQml LayerShellQt::Interface)
 install(TARGETS linauto-ui RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
 
 add_subdirectory(kcm)
+
+# Library and example application for applications with car templates.
+add_subdirectory(../car car)
 
 ki18n_install(po)
 

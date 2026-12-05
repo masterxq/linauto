@@ -17,7 +17,8 @@ AppModel::AppModel(Car *car, QObject *parent)
 }
 
 // Minimal desktop entry reader: [Desktop Entry] keys Name, Icon, Exec,
-// NoDisplay, X-Linauto-Car. Exec field codes are dropped.
+// X-Linauto-Car ("projection", or "true" as before). Exec field codes are
+// dropped.
 bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey)
 {
     QFile f(path);
@@ -51,7 +52,7 @@ bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey
         else if (key == QLatin1String("Exec"))
             exec = value;
         else if (key == QLatin1String("X-Linauto-Car"))
-            car = value == QLatin1String("true");
+            car = value == QLatin1String("projection") || value == QLatin1String("true");
     }
     if (exec.isEmpty() || (requireCarKey && !car))
         return false;

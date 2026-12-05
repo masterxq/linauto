@@ -21,3 +21,14 @@ TabRow 1.0 TabRow.qml
 CarIcon 1.0 CarIcon.qml
 Cover 1.0 Cover.qml
 EmptyNote 1.0 EmptyNote.qml
+CarAppPage 1.0 CarAppPage.qml
+TemplateView 1.0 TemplateView.qml
+TemplateList 1.0 TemplateList.qml
+TemplateRow 1.0 TemplateRow.qml
+TemplateTile 1.0 TemplateTile.qml
+TemplatePane 1.0 TemplatePane.qml
+TemplateMessage 1.0 TemplateMessage.qml
+TemplateTabs 1.0 TemplateTabs.qml
+TemplateConversation 1.0 TemplateConversation.qml
+AppImage 1.0 AppImage.qml
+CarKeyboard 1.0 CarKeyboard.qml

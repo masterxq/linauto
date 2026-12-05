@@ -5,9 +5,10 @@
 
 class Car;
 
-/// Applications offered in the car. The list comes from
+/// Applications whose window is projected into the car (fallback for
+/// applications without templates). The list comes from
 /// $XDG_CONFIG_HOME/linauto/apps (one desktop file id per line); without
-/// that file, every desktop file with X-Linauto-Car=true is listed.
+/// that file, every desktop file with X-Linauto-Car=projection is listed.
 class AppModel : public QAbstractListModel
 {
     Q_OBJECT

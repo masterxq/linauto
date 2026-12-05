@@ -5,8 +5,10 @@
 #include "appmodel.h"
 #include "callhistory.h"
 #include "car.h"
+#include "carapps.h"
 #include "contacts.h"
 #include "host.h"
+#include "hostinterface.h"
 #include "media.h"
 #include "notifications.h"
 #include "session.h"
@@ -22,6 +24,8 @@
 #include <QDBusConnection>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMutex>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickImageProvider>
@@ -55,31 +59,68 @@ private:
     Host *m_host;
 };
 
-/// org.linauto.Host1: the user interface on the session bus (diagnostics:
-/// screenshots and switching sections).
-class HostInterface : public QObject
+/// Images of template applications for QML:
+/// image://carapp/<app id>/<rev>/<percent-encoded id>, fetched and decoded
+/// by CarImages without blocking the user interface.
+class CarAppImages : public QQuickAsyncImageProvider
 {
-    Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.linauto.Host1")
-
 public:
-    using QObject::QObject;
-    QQuickWindow *window = nullptr;
-
-public Q_SLOTS:
-    /// Saves the picture of the user interface as PNG.
-    Q_SCRIPTABLE bool Screenshot(const QString &path)
+    explicit CarAppImages(CarImages *images)
+        : m_images(images)
     {
-        return window && window->grabWindow().save(path, "PNG");
-    }
-    /// Shows a section: home, phone, messages, media, apps, settings.
-    Q_SCRIPTABLE void ShowSection(const QString &name)
-    {
-        Q_EMIT showSectionRequested(name);
     }
 
-Q_SIGNALS:
-    void showSectionRequested(const QString &name);
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override
+    {
+        auto *response = new Response;
+        auto state = response->state;
+        QPointer<CarImages> images(m_images);
+        QMetaObject::invokeMethod(m_images, [images, id, requestedSize, state] {
+            if (!images) {
+                Response::deliver(state, {});
+                return;
+            }
+            images->fetch(id, requestedSize, [state](const QImage &image) { Response::deliver(state, image); });
+        });
+        return response;
+    }
+
+private:
+    class Response : public QQuickImageResponse
+    {
+    public:
+        struct State {
+            QMutex mutex;
+            Response *response = nullptr;
+        };
+        Response()
+            : state(std::make_shared<State>())
+        {
+            state->response = this;
+        }
+        ~Response() override
+        {
+            QMutexLocker lock(&state->mutex);
+            state->response = nullptr;
+        }
+        static void deliver(const std::shared_ptr<State> &state, const QImage &image)
+        {
+            QMutexLocker lock(&state->mutex);
+            if (!state->response)
+                return;
+            state->response->m_image = image;
+            Q_EMIT state->response->finished();
+        }
+        QQuickTextureFactory *textureFactory() const override
+        {
+            return QQuickTextureFactory::textureFactoryForImage(m_image);
+        }
+        std::shared_ptr<State> state;
+
+    private:
+        QImage m_image;
+    };
+    CarImages *m_images;
 };
 
 static void applyLanguage(const QString &language)
@@ -108,6 +149,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("linauto-ui"));
     app.setDesktopFileName(QStringLiteral("org.linauto.ui"));
+    app.setApplicationVersion(QStringLiteral(LINAUTO_UI_VERSION));
     KLocalizedString::setApplicationDomain("linauto");
     // Started by the car compositor, possibly without a platform theme.
     if (QIcon::themeName().isEmpty() || QIcon::themeName() == QLatin1String("hicolor")) {
@@ -154,19 +196,20 @@ int main(int argc, char **argv)
         host.setForcedActive(true);
     }
 
-    HostInterface hostInterface;
-    auto bus = QDBusConnection::sessionBus();
-    bus.registerObject(QStringLiteral("/org/linauto/Host"), &hostInterface, QDBusConnection::ExportScriptableSlots);
-    bus.registerService(QStringLiteral("org.linauto.Host"));
+    CarApps carApps(&host, &session, &settings);
+    HostInterface hostInterface(&host, &session, &carApps);
+    hostInterface.registerOn(QDBusConnection::sessionBus());
 
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);
     engine.addImageProvider(QStringLiteral("contact"), new ContactImages(&host));
+    engine.addImageProvider(QStringLiteral("carapp"), new CarAppImages(carApps.images()));
     auto *ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("layerShell"), layerShell);
     ctx->setContextProperty(QStringLiteral("session"), &session);
     ctx->setContextProperty(QStringLiteral("car"), &car);
     ctx->setContextProperty(QStringLiteral("apps"), &apps);
+    ctx->setContextProperty(QStringLiteral("carApps"), &carApps);
     ctx->setContextProperty(QStringLiteral("appList"), &appList);
     ctx->setContextProperty(QStringLiteral("settings"), &settings);
     ctx->setContextProperty(QStringLiteral("privacy"), &privacy);
@@ -179,7 +222,9 @@ int main(int argc, char **argv)
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window)
         return 1;
-    hostInterface.window = window;
+    hostInterface.screenshot = [window](const QString &path) {
+        return window->grabWindow().save(path, "PNG");
+    };
 
     // Language of the car user interface: follows the setting at once.
     QString language = settings.language();
@@ -230,4 +275,3 @@ int main(int argc, char **argv)
     return app.exec();
 }
 
-#include "main.moc"

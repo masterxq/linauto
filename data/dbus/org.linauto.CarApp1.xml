@@ -1,0 +1,122 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+  org.linauto.CarApp1: an application describes screens for the car display.
+
+  Implemented by an application on the session bus, object /org/linauto/CarApp,
+  under the bus name its desktop entry names (X-Linauto-BusName). The car user
+  interface (linauto-ui) calls it only while a car is connected and the user
+  opens the application or one of its notifications; D-Bus activation starts
+  the application if it is not running.
+
+  The major version is part of the interface name; the minor version is the
+  ApiVersion property and the "api" key exchanged in Hello. Templates,
+  elements and their keys: docs/car-apps/ in the linauto sources.
+
+  Values inside templates are variants. Lists of elements may be sent as
+  "av" (each element an a{sv}) or "aa{sv}"; numbers may use any integer
+  type. Unknown keys are ignored.
+-->
+<node>
+  <interface name="org.linauto.CarApp1">
+    <!-- Minor version of the interface the application implements. -->
+    <property name="ApiVersion" type="u" access="read"/>
+
+    <!-- First call after activation and after every Goodbye. host: api,
+         host_version, locale, templates, features, limits, display.
+         Returns app: api, root, features, mpris.
+         Time limit 10 s including D-Bus activation. -->
+    <method name="Hello">
+      <arg name="host" type="a{sv}" direction="in"/>
+      <arg name="app" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In0" value="QVariantMap"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
+    <!-- The template of the screen at path. context: night, moving,
+         restrictions, locale, limits, width_class, driver_side.
+         The host shows a loading indicator after 1 s and gives up after
+         5 s. -->
+    <method name="GetScreen">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="context" type="a{sv}" direction="in"/>
+      <arg name="template" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In1" value="QVariantMap"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
+    <!-- Further rows of a paged list ("paged" in a template): count rows
+         starting at offset. Fewer rows than count end the list.
+         Time limit 5 s. -->
+    <method name="GetItems">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="list" type="s" direction="in"/>
+      <arg name="offset" type="u" direction="in"/>
+      <arg name="count" type="u" direction="in"/>
+      <arg name="items" type="aa{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QList&lt;QVariantMap&gt;"/>
+    </method>
+
+    <!-- The user chose an action on the screen at path. args: row (id of
+         the row), value (new state of a toggle). Returns what the host does
+         next: push, replace, pop, invalidate, toast, input, call,
+         open-on-phone. Time limit 5 s. -->
+    <method name="Activate">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="action" type="s" direction="in"/>
+      <arg name="args" type="a{sv}" direction="in"/>
+      <arg name="result" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In2" value="QVariantMap"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
+    <!-- Text the user entered for field on the screen at path (search,
+         reply), confirmed if the input asked for it. Returns a result like
+         Activate. Time limit 5 s. -->
+    <method name="SubmitText">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="field" type="s" direction="in"/>
+      <arg name="text" type="s" direction="in"/>
+      <arg name="result" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
+    <!-- An image named in a template, about size_px pixels on its longer
+         side: a file descriptor of PNG, JPEG or SVG data (a memfd or file
+         is read from offset 0, a pipe until its end), at most 8 MiB.
+         Time limit 5 s. -->
+    <method name="GetImage">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="size_px" type="u" direction="in"/>
+      <arg name="mime" type="s" direction="out"/>
+      <arg name="fd" type="h" direction="out"/>
+    </method>
+
+    <!-- The path of the screen of a conversation, for a notification that
+         carries x-kde-conversation-id. Time limit 5 s. -->
+    <method name="ResolveConversation">
+      <arg name="conversation_id" type="s" direction="in"/>
+      <arg name="path" type="s" direction="out"/>
+    </method>
+
+    <!-- The screen at path left the host's stack. -->
+    <method name="ScreenClosed">
+      <arg name="path" type="s" direction="in"/>
+      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
+    </method>
+
+    <!-- The host stops using the application (car gone, or 5 minutes
+         unused). An application started only for the car may quit. -->
+    <method name="Goodbye">
+      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
+    </method>
+
+    <!-- Screens whose content changed; an empty list means all. The host
+         fetches visible screens again, at most 4 times a second each. -->
+    <signal name="Invalidated">
+      <arg name="paths" type="as"/>
+    </signal>
+  </interface>
+</node>

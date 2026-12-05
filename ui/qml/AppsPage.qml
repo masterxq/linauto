@@ -2,11 +2,12 @@
 import QtQuick
 import QtQuick.Layouts
 
-// The functions of the car user interface, and applications whose window
-// is projected (fallback).
+// The functions of the car user interface, applications with car templates,
+// and applications whose window is projected (fallback).
 Item {
     id: page
     signal showSection(string name)
+    signal openApp(string appId)
 
     readonly property int columns: Math.max(3, Math.floor(width / Theme.px(280)))
 
@@ -16,8 +17,10 @@ Item {
         property string icon
         property color colour
         property string kind
+        property string note
         signal activated()
         implicitHeight: Theme.px(230)
+        Layout.maximumWidth: (page.width - Theme.px(22) * (page.columns - 1)) / page.columns
         radius: Theme.px(26)
         color: tileTap.pressed ? Theme.chip : Theme.surface
         ColumnLayout {
@@ -30,7 +33,7 @@ Item {
                 implicitHeight: Theme.px(110)
                 radius: Theme.px(28)
                 color: tile.colour
-                CarIcon { anchors.centerIn: parent; source: tile.icon; size: 58; color: "white"; isMask: tile.kind !== "projection" }
+                CarIcon { anchors.centerIn: parent; source: tile.icon; size: 58; color: "white"; isMask: tile.kind === "" }
             }
             Text {
                 Layout.fillWidth: true
@@ -38,6 +41,15 @@ Item {
                 color: Theme.text
                 font.pixelSize: Theme.px(26)
                 font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: tile.note !== ""
+                text: tile.note
+                color: Theme.muted
+                font.pixelSize: Theme.px(20)
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
             }
@@ -73,6 +85,37 @@ Item {
                         icon: modelData.icon
                         colour: modelData.colour
                         onActivated: page.showSection(modelData.key)
+                    }
+                }
+            }
+            Text {
+                Layout.topMargin: Theme.px(10)
+                Layout.leftMargin: Theme.px(4)
+                visible: carApps.count > 0
+                text: i18nc("@title", "Applications")
+                color: Theme.muted
+                font.pixelSize: Theme.px(22)
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: page.columns
+                rowSpacing: Theme.px(22)
+                columnSpacing: Theme.px(22)
+                Repeater {
+                    model: carApps
+                    delegate: Tile {
+                        required property string appId
+                        required property string name
+                        required property string iconName
+                        required property bool compatible
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        kind: "template"
+                        title: name
+                        icon: iconName
+                        colour: Theme.surface2
+                        note: compatible ? "" : i18nc("@info", "Needs another version")
+                        onActivated: page.openApp(appId)
                     }
                 }
             }

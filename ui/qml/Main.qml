@@ -14,7 +14,7 @@ Window {
     readonly property var margins: layerShell ? car.pictureMargins : ({ left: 0, top: 0, right: 0, bottom: 0 })
     property string section: "home"
     property string returnSection: "home"
-    readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, media: mediaPage, apps: appsPage, settings: settingsPage })
+    readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, media: mediaPage, apps: appsPage, settings: settingsPage, app: appPage })
 
     Binding { target: Theme; property: "u"; value: Math.max(0.3, screen.height / 720) }
     Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
@@ -27,17 +27,33 @@ Window {
             host.notificationsSeen();
     }
 
+    // A template application: its root and the given paths above it.
+    function openApp(appId, paths) {
+        replySheet.close();
+        appPage.active = true;
+        appPage.item.open(appId, paths || []);
+        show("app");
+    }
+
+    // The visible area for the applications (Hello, context).
+    function updateDisplay() {
+        carApps.setDisplay(screen.width, screen.height, Screen.pixelDensity * 25.4, screen.width / Theme.u > 1500);
+    }
+
     // Back: the topmost state first (sheet, then page states), then the page.
     function back() {
-        if (replySheet.opened) {
-            replySheet.close();
-            return true;
-        }
+        if (replySheet.opened)
+            return replySheet.back();
         const page = pages[section].item;
         if (page && page.back && page.back())
             return true;
         if (section === "settings") {
             section = returnSection;
+            return true;
+        }
+        if (section === "app") {
+            appPage.item.closeAll();
+            section = "apps";
             return true;
         }
         if (section !== "home") {
@@ -54,10 +70,21 @@ Window {
     }
 
     function openNotification(id) {
+        for (const n of host.notifications)
+            if (n.id === id && n.conversation && carApps.has(n.app)) {
+                carApps.resolveConversation(n.app, n.conversation);
+                pendingNotification = id;
+                return;
+            }
+        showNotification(id);
+    }
+    function showNotification(id) {
         show("messages");
         messagesPage.active = true;
         messagesPage.item.openNotification(id);
     }
+    // Notification waiting for its conversation screen in the application.
+    property var pendingNotification: null
 
     function reply(target) {
         replySheet.target = target;
@@ -91,6 +118,32 @@ Window {
         target: hostInterface
         function onShowSectionRequested(name) { win.show(name) }
     }
+    Connections {
+        target: carApps
+        function onConversationResolved(appId, path) {
+            win.pendingNotification = null;
+            win.openApp(appId, [path]);
+        }
+        function onConversationFailed(appId, conversationId) {
+            if (win.pendingNotification !== null)
+                win.showNotification(win.pendingNotification);
+            win.pendingNotification = null;
+        }
+        function onOpenRequested(appId, path) { win.openApp(appId, [path]) }
+        function onOpenAsked(appId, path, appName) {
+            toast.show({ kind: "open", app: appId, path: path, title: appName, icon: "window-new",
+                         text: i18nc("@info", "Wants to show something. Tap to open.") });
+        }
+        function onReset() {
+            if (win.section === "app")
+                win.section = "home";
+        }
+    }
+    Binding {
+        target: carApps
+        property: "frontApp"
+        value: win.section === "app" && appPage.item ? appPage.item.appId : ""
+    }
     // Leaving the car: start afresh next time.
     Connections {
         target: host
@@ -115,6 +168,8 @@ Window {
         width: win.width - win.margins.left - win.margins.right
         height: win.height - win.margins.top - win.margins.bottom
         focus: true
+        onWidthChanged: win.updateDisplay()
+        onHeightChanged: win.updateDisplay()
         Keys.onEscapePressed: win.back()
         Keys.onBackPressed: win.back()
         Shortcut {
@@ -187,6 +242,10 @@ Window {
                     active: visible || item !== null
                     sourceComponent: MessagesPage {
                         onReply: target => win.reply(target)
+                        onOpenInApp: (app, conversation, id) => {
+                            win.pendingNotification = id;
+                            carApps.resolveConversation(app, conversation);
+                        }
                     }
                 }
                 Loader {
@@ -203,6 +262,19 @@ Window {
                     active: visible || item !== null
                     sourceComponent: AppsPage {
                         onShowSection: name => win.show(name, "apps")
+                        onOpenApp: appId => win.openApp(appId, [])
+                    }
+                }
+                Loader {
+                    id: appPage
+                    anchors.fill: parent
+                    visible: win.section === "app"
+                    active: false
+                    sourceComponent: CarAppPage {
+                        onInput: target => win.reply(target)
+                        onNotice: text => toast.show({ kind: "info", title: appName, text: text, icon: "dialog-information" })
+                        onLeave: win.show("apps")
+                        readonly property string appName: carApps.name(appId)
                     }
                 }
                 Loader {
@@ -220,7 +292,9 @@ Window {
             onActivated: banner => {
                 if (banner.kind === "sms")
                     win.openConversation(banner.key);
-                else
+                else if (banner.kind === "open")
+                    win.openApp(banner.app, [banner.path]);
+                else if (banner.kind === "notification")
                     win.openNotification(banner.id);
             }
         }

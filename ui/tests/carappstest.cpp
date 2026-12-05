@@ -1,0 +1,659 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// org.linauto.CarApp1 between the host (CarApps) and an application built
+// with liblinauto-car, over a private session bus: activation and Hello,
+// templates checked and filtered by the visibility setting, time limits,
+// floods of Invalidated, an application leaving the bus, images, callers
+// that are not the host.
+#include "applist.h"
+#include "carapps.h"
+#include "cartemplate.h"
+#include "host.h"
+#include "hostinterface.h"
+#include "media.h"
+#include "privacy.h"
+#include "session.h"
+#include "settings.h"
+#include "telephony.h"
+
+#include <linauto-car/linauto-car.h>
+
+#include <QDBusConnectionInterface>
+#include <QElapsedTimer>
+#include <QRegularExpression>
+#include <QTimer>
+#include <tuple>
+#include <QDBusReply>
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <unistd.h>
+
+using namespace Linauto;
+
+namespace
+{
+
+class NoContacts : public ContactSource
+{
+public:
+    void setActive(bool) override {}
+    QList<Contact> contacts() const override { return {}; }
+};
+
+class NoSms : public SmsSource
+{
+public:
+    QString ownerApp() const override { return QStringLiteral("org.kde.spacebar"); }
+    bool available() const override { return false; }
+    void setActive(bool) override {}
+    void fetchChats() override {}
+    void fetchMessages(const QStringList &, int) override {}
+    void send(const QStringList &, const QString &) override {}
+    void markRead(const QStringList &) override {}
+};
+
+class NoHistory : public CallHistorySource
+{
+public:
+    void setActive(bool) override {}
+    void fetch() override {}
+};
+
+const QString AppBus = QStringLiteral("org.linauto.TestApp");
+const QString AppId = QStringLiteral("org.linauto.TestApp");
+
+/// The application side, on its own connection.
+class TestApp : public CarAppService
+{
+public:
+    int screens = 0;
+    int delayMs = 0;
+    bool hang = false;
+    QVariantMap lastHello;
+    QStringList closed;
+    int goodbyes = 0;
+    QString imageMode = QStringLiteral("png");
+
+protected:
+    QVariantMap hello(const QVariantMap &host) override
+    {
+        lastHello = host;
+        return CarAppService::hello(host);
+    }
+    QVariantMap screen(const QString &path, const QVariantMap &) override
+    {
+        ++screens;
+        if (hang) {
+            defer();
+            return {};
+        }
+        QVariantMap t;
+        if (path == QLatin1String("/"))
+            t = ListTemplate(QStringLiteral("Chats"))
+                    .add(Row(QStringLiteral("c1"), QStringLiteral("Alice Example"))
+                             .text(QStringLiteral("secret text"))
+                             .image(Image(QStringLiteral("avatar:c1"), 1, QStringLiteral("avatar")))
+                             .push(QStringLiteral("/chat/c1"))
+                             .privacy({QStringLiteral("Alice Example"), QStringLiteral("New message"), false}))
+                    .add(Row(QStringLiteral("settings"), QStringLiteral("Settings")).push(QStringLiteral("/settings")))
+                    .addAction(Action(QStringLiteral("refresh"), QStringLiteral("Refresh")));
+        else if (path == QLatin1String("/chat/c1"))
+            t = ConversationTemplate(QStringLiteral("c1"), QStringLiteral("Alice Example"))
+                    .add(Message(QStringLiteral("m1"), QStringLiteral("Alice Example"), QStringLiteral("secret text"), QDateTime::currentDateTime()))
+                    .addAction(Action(QStringLiteral("reply"), QStringLiteral("Reply")).kind(QStringLiteral("reply")).input(QStringLiteral("reply"), QStringLiteral("Reply")));
+        else {
+            fail(Error::NotFound, QStringLiteral("no such screen"));
+            return {};
+        }
+        if (delayMs > 0) {
+            const Deferred d = defer();
+            QTimer::singleShot(delayMs, this, [d, t] { d.reply(t); });
+            return {};
+        }
+        return t;
+    }
+    QVariantMap activate(const QString &path, const QString &action, const QVariantMap &) override
+    {
+        if (action == QLatin1String("refresh"))
+            return Result::combine({Result::toast(QStringLiteral("done")), Result::invalidate({path})});
+        return CarAppService::activate(path, action, {});
+    }
+    QVariantMap submitText(const QString &, const QString &field, const QString &text) override
+    {
+        return Result::toast(field + QLatin1Char(':') + text);
+    }
+    QImage image(const QString &id, int sizePx) override
+    {
+        if (imageMode == QLatin1String("pipe")) {
+            // A pipe whose writer never closes: the host gives up.
+            int fds[2];
+            if (pipe(fds) != 0)
+                return {};
+            m_keep = fds[1];
+            const Deferred d = defer();
+            d.replyFd(QStringLiteral("image/png"), QDBusUnixFileDescriptor(fds[0]));
+            ::close(fds[0]);
+            return {};
+        }
+        if (imageMode == QLatin1String("huge")) {
+            QImage big(5000, 5000, QImage::Format_RGB32);
+            big.fill(Qt::red);
+            return big;
+        }
+        if (!id.startsWith(QLatin1String("avatar:")))
+            return {};
+        QImage img(sizePx * 2, sizePx * 2, QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        return img;
+    }
+    QString resolveConversation(const QString &id) override
+    {
+        return id == QLatin1String("c1") ? QStringLiteral("/chat/c1") : QString();
+    }
+    void screenClosed(const QString &path) override
+    {
+        closed << path;
+    }
+    void goodbye() override
+    {
+        ++goodbyes;
+    }
+
+public:
+    int m_keep = -1;
+};
+
+}
+
+class CarAppsTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_dir;
+    CarPrivacy *m_privacy = nullptr;
+    SessionState *m_session = nullptr;
+    Settings *m_settings = nullptr;
+    NoContacts m_contacts;
+    NoSms m_sms;
+    NoHistory m_history;
+    Telephony *m_telephony = nullptr;
+    Media *m_media = nullptr;
+    Notifications *m_notifications = nullptr;
+    AppList *m_appList = nullptr;
+    Host *m_host = nullptr;
+    CarApps *m_apps = nullptr;
+    HostInterface *m_hostInterface = nullptr;
+    TestApp *m_app = nullptr;
+    QDBusConnection m_appBus{QString()};
+
+    CarScreen *openRoot()
+    {
+        CarScreen *s = m_apps->open(AppId, QString());
+        s->setShown(true);
+        return s;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY(m_dir.isValid());
+        QVERIFY(QDBusConnection::sessionBus().isConnected());
+        qputenv("XDG_CONFIG_HOME", (m_dir.path() + QStringLiteral("/config")).toUtf8());
+        qputenv("XDG_DATA_DIRS", (m_dir.path() + QStringLiteral("/data")).toUtf8());
+        qputenv("XDG_DATA_HOME", (m_dir.path() + QStringLiteral("/home-data")).toUtf8());
+        QDir().mkpath(m_dir.path() + QStringLiteral("/data/applications"));
+        QDir().mkpath(m_dir.path() + QStringLiteral("/config"));
+        QFile desktop(m_dir.path() + QStringLiteral("/data/applications/") + AppId + QStringLiteral(".desktop"));
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nType=Application\nName=Test App\nExec=true\nX-Linauto-Car=template\nX-Linauto-BusName=org.linauto.TestApp\n"
+                      "X-Linauto-Api=1\n");
+        desktop.close();
+        QFile other(m_dir.path() + QStringLiteral("/data/applications/org.linauto.Future.desktop"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.write("[Desktop Entry]\nType=Application\nName=Future\nExec=true\nX-Linauto-Car=template\nX-Linauto-BusName=org.linauto.Future\nX-Linauto-Api=2\n");
+        other.close();
+    }
+
+    void init()
+    {
+        QFile::remove(m_dir.path() + QStringLiteral("/config/plasmanotifyrc"));
+        m_appBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("app"));
+        QVERIFY(m_appBus.isConnected());
+        m_app = new TestApp;
+        QVERIFY(m_app->registerService(AppBus, m_appBus));
+        m_privacy = new CarPrivacy(false);
+        m_session = new SessionState;
+        m_settings = new Settings(false);
+        m_telephony = new Telephony;
+        m_media = new Media;
+        m_notifications = new Notifications;
+        m_appList = new AppList(m_privacy);
+        m_host = new Host(m_privacy, m_session, &m_contacts, &m_sms, &m_history, m_telephony, m_media, m_notifications, m_appList);
+        m_apps = new CarApps(m_host, m_session, m_settings);
+        m_hostInterface = new HostInterface(m_host, m_session, m_apps);
+        QVERIFY(m_hostInterface->registerOn(QDBusConnection::sessionBus()));
+        m_privacy->set(QString(), CarPrivacy::Full);
+        m_session->simulate({{QStringLiteral("Connected"), true}});
+        QCOMPARE(m_apps->count(), 2);
+    }
+
+    void cleanup()
+    {
+        delete m_apps;
+        delete m_hostInterface;
+        QDBusConnection::sessionBus().unregisterService(QStringLiteral("org.linauto.Host"));
+        QDBusConnection::sessionBus().unregisterObject(QStringLiteral("/org/linauto/Host"));
+        delete m_host;
+        delete m_appList;
+        delete m_notifications;
+        delete m_media;
+        delete m_telephony;
+        delete m_settings;
+        delete m_session;
+        delete m_privacy;
+        m_appBus.unregisterService(AppBus);
+        m_appBus.unregisterObject(QStringLiteral("/org/linauto/CarApp"));
+        delete m_app;
+        QDBusConnection::disconnectFromBus(QStringLiteral("app"));
+    }
+
+    void listsApplications()
+    {
+        QCOMPARE(m_apps->data(m_apps->index(0), CarApps::NameRole).toString(), QStringLiteral("Future"));
+        QVERIFY(!m_apps->data(m_apps->index(0), CarApps::CompatibleRole).toBool());
+        QCOMPARE(m_apps->data(m_apps->index(1), CarApps::AppIdRole).toString(), AppId);
+        QVERIFY(m_apps->data(m_apps->index(1), CarApps::CompatibleRole).toBool());
+        // Another major version is not called.
+        CarScreen *s = m_apps->open(QStringLiteral("org.linauto.Future"), QString());
+        QVERIFY(!s->error().isEmpty());
+    }
+
+    void helloAndRoot()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QCOMPARE(s->path(), QStringLiteral("/"));
+        QCOMPARE(m_app->lastHello.value(QStringLiteral("api")).toUInt(), CarTemplate::ApiMinor);
+        QVERIFY(m_app->lastHello.value(QStringLiteral("templates")).toStringList().contains(QStringLiteral("conversation")));
+        QVERIFY(m_app->hostConnected());
+        const QVariantList rows = s->content().value(QStringLiteral("sections")).toList().first().toMap().value(QStringLiteral("rows")).toList();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toMap().value(QStringLiteral("text")).toStringList(), QStringList{QStringLiteral("secret text")});
+        QVERIFY(rows.first().toMap().value(QStringLiteral("image")).toMap().value(QStringLiteral("source")).toString().startsWith(AppId + QStringLiteral("/1/")));
+        m_apps->close(s);
+    }
+
+    void visibilityFiltersPrivateElements()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        auto rows = [s] {
+            return s->content().value(QStringLiteral("sections")).toList().first().toMap().value(QStringLiteral("rows")).toList();
+        };
+        m_privacy->set(QString(), CarPrivacy::Sender);
+        QCOMPARE(rows().first().toMap().value(QStringLiteral("text")).toStringList(), QStringList{QStringLiteral("New message")});
+        QVERIFY(rows().first().toMap().value(QStringLiteral("reduced")).toBool());
+        // The row without privacy data is no content.
+        QCOMPARE(rows().last().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Settings"));
+        m_privacy->set(QString(), CarPrivacy::Application);
+        QCOMPARE(rows().size(), 1);
+        QCOMPARE(s->content().value(QStringLiteral("hidden")).toInt(), 1);
+        // The application's own entry can only be stricter.
+        m_privacy->set(QString(), CarPrivacy::Full);
+        m_privacy->set(QStringLiteral("Applications/") + AppId, CarPrivacy::Hidden);
+        QCOMPARE(rows().size(), 1);
+        m_privacy->set(QStringLiteral("Applications/") + AppId, CarPrivacy::Full);
+        QCOMPARE(rows().size(), 2);
+        // "Do not disturb" hides private content.
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), true}});
+        QCOMPARE(rows().size(), 1);
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), false}});
+        QCOMPARE(rows().size(), 2);
+
+        CarScreen *chat = m_apps->open(AppId, QStringLiteral("/chat/c1"));
+        chat->setShown(true);
+        QTRY_COMPARE(chat->type(), QStringLiteral("conversation"));
+        QCOMPARE(chat->content().value(QStringLiteral("messages")).toList().size(), 1);
+        m_privacy->set(QString(), CarPrivacy::Sender);
+        QVERIFY(chat->content().value(QStringLiteral("messages")).toList().isEmpty());
+        QCOMPARE(chat->content().value(QStringLiteral("received")).toInt(), 1);
+        m_privacy->set(QString(), CarPrivacy::Application);
+        QCOMPARE(chat->type(), QStringLiteral("message"));
+        m_apps->close(chat);
+        m_apps->close(s);
+    }
+
+    void slowApplication()
+    {
+        m_app->delayMs = 1500;
+        CarScreen *s = openRoot();
+        QTRY_VERIFY_WITH_TIMEOUT(s->slow(), 1400);
+        QVERIFY(s->type().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(s->type(), QStringLiteral("list"), 2000);
+        QVERIFY(!s->slow());
+        m_apps->close(s);
+    }
+
+    void hangingApplication()
+    {
+        m_app->hang = true;
+        CarScreen *s = openRoot();
+        QElapsedTimer t;
+        t.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!s->error().isEmpty(), 7000);
+        QVERIFY(t.elapsed() >= 4500);
+        QCOMPARE(m_apps->client(AppId)->state(), CarAppClient::Unresponsive);
+        // Changes of a hanging application are not fetched by themselves.
+        const int before = m_app->screens;
+        m_app->invalidate();
+        QTest::qWait(600);
+        QCOMPARE(m_app->screens, before);
+        // The user can try again; an answer makes the application ready.
+        m_app->hang = false;
+        s->refresh();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QCOMPARE(m_apps->client(AppId)->state(), CarAppClient::Ready);
+        m_apps->close(s);
+    }
+
+    void floodOfInvalidations()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        const int before = m_app->screens;
+        for (int i = 0; i < 500; ++i)
+            Q_EMIT m_app->Invalidated({QStringLiteral("/")});
+        m_appBus.interface()->serviceOwner(AppBus);
+        QTest::qWait(1500);
+        // Merged and limited: a few fetches, not hundreds.
+        QVERIFY2(m_app->screens - before <= 3, qPrintable(QString::number(m_app->screens - before)));
+        QVERIFY(m_app->screens - before >= 1);
+        m_apps->close(s);
+    }
+
+    void invalidateFromOtherSenderIgnored()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        const int before = m_app->screens;
+        // Another connection sends the same signal: not the owner of the name.
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("other"));
+        QDBusMessage sig = QDBusMessage::createSignal(QStringLiteral("/org/linauto/CarApp"), QStringLiteral("org.linauto.CarApp1"), QStringLiteral("Invalidated"));
+        sig << QStringList();
+        other.send(sig);
+        QTest::qWait(800);
+        QCOMPARE(m_app->screens, before);
+        QDBusConnection::disconnectFromBus(QStringLiteral("other"));
+        m_apps->close(s);
+    }
+
+    void applicationLeavesBus()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        m_appBus.unregisterService(AppBus);
+        QTRY_COMPARE(m_apps->client(AppId)->state(), CarAppClient::Inactive);
+        // Back on the bus: the next fetch says Hello again.
+        m_app->lastHello.clear();
+        QVERIFY(m_appBus.registerService(AppBus));
+        s->refresh();
+        QTRY_VERIFY(!m_app->lastHello.isEmpty());
+        QTRY_COMPARE(m_apps->client(AppId)->state(), CarAppClient::Ready);
+        m_apps->close(s);
+    }
+
+    void actionsAndText()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QSignalSpy results(s, &CarScreen::result);
+        const int before = m_app->screens;
+        s->activate(QStringLiteral("refresh"));
+        QTRY_COMPARE(results.size(), 1);
+        QCOMPARE(results.first().first().toMap().value(QStringLiteral("toast")).toString(), QStringLiteral("done"));
+        // The result invalidates the screen: fetched again.
+        QTRY_VERIFY(m_app->screens > before);
+        s->activate(QStringLiteral("unknown"));
+        QTRY_COMPARE(results.size(), 2);
+        QVERIFY(!results.last().first().toMap().value(QStringLiteral("toast")).toString().isEmpty());
+        s->submitText(QStringLiteral("reply"), QStringLiteral("hello"));
+        QTRY_COMPARE(results.size(), 3);
+        QCOMPARE(results.last().first().toMap().value(QStringLiteral("toast")).toString(), QStringLiteral("reply:hello"));
+        m_apps->close(s);
+        QTRY_COMPARE(m_app->closed, QStringList{QStringLiteral("/")});
+    }
+
+    void resolvesConversation()
+    {
+        QSignalSpy resolved(m_apps, &CarApps::conversationResolved);
+        QSignalSpy failed(m_apps, &CarApps::conversationFailed);
+        m_apps->resolveConversation(AppId, QStringLiteral("c1"));
+        QTRY_COMPARE(resolved.size(), 1);
+        QCOMPARE(resolved.first().at(1).toString(), QStringLiteral("/chat/c1"));
+        m_apps->resolveConversation(AppId, QStringLiteral("nope"));
+        QTRY_COMPARE(failed.size(), 1);
+    }
+
+    void images()
+    {
+        QImage got;
+        bool done = false;
+        m_apps->images()->fetch(AppId + QStringLiteral("/1/avatar%3Ac1"), QSize(96, 96), [&](const QImage &img) {
+            got = img;
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QCOMPARE(got.size(), QSize(96, 96));
+        // Unknown image: nothing, no hang.
+        done = false;
+        m_apps->images()->fetch(AppId + QStringLiteral("/1/none"), QSize(96, 96), [&](const QImage &img) {
+            got = img;
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QVERIFY(got.isNull());
+        // A large picture is scaled down on decoding.
+        m_app->imageMode = QStringLiteral("huge");
+        done = false;
+        m_apps->images()->fetch(AppId + QStringLiteral("/2/big"), QSize(64, 64), [&](const QImage &img) {
+            got = img;
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY(got.width() <= 64);
+        // A pipe that never ends: given up after the read time limit.
+        m_app->imageMode = QStringLiteral("pipe");
+        done = false;
+        QElapsedTimer t;
+        t.start();
+        m_apps->images()->fetch(AppId + QStringLiteral("/3/pipe"), QSize(64, 64), [&](const QImage &img) {
+            got = img;
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+        QVERIFY(got.isNull());
+        QVERIFY(t.elapsed() >= 1900);
+        // Local files: only image data within the limits.
+        done = false;
+        m_apps->images()->fetch(AppId + QStringLiteral("/file/") + QString::fromLatin1(QByteArray("/etc/hostname").toPercentEncoding()), QSize(64, 64),
+                                [&](const QImage &img) {
+                                    got = img;
+                                    done = true;
+                                });
+        QTRY_VERIFY(done);
+        QVERIFY(got.isNull());
+    }
+
+    void onlyTheHostMayCall()
+    {
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("other"));
+        QDBusMessage call = QDBusMessage::createMethodCall(AppBus, QStringLiteral("/org/linauto/CarApp"), QStringLiteral("org.linauto.CarApp1"), QStringLiteral("GetScreen"));
+        call << QStringLiteral("/") << QVariantMap();
+        QDBusMessage reply = other.call(call, QDBus::BlockWithGui, 3000);
+        QCOMPARE(reply.errorName(), Error::Denied);
+        // Names of callers only for the session.
+        QDBusMessage resolve = QDBusMessage::createMethodCall(QStringLiteral("org.linauto.Host"), QStringLiteral("/org/linauto/Host"), QStringLiteral("org.linauto.Host1"),
+                                                              QStringLiteral("ResolveCaller"));
+        resolve << QStringLiteral("+15550100");
+        reply = other.call(resolve, QDBus::BlockWithGui, 3000);
+        QCOMPARE(reply.errorName(), QStringLiteral("org.linauto.Error.Denied"));
+        QDBusConnection::disconnectFromBus(QStringLiteral("other"));
+    }
+
+    void interfacesMatchTheirDescription()
+    {
+        // What the library and the host export is what the XML describes.
+        for (const auto &[service, path, file] : {std::tuple{AppBus, QStringLiteral("/org/linauto/CarApp"), QStringLiteral("org.linauto.CarApp1.xml")},
+                                                   std::tuple{QStringLiteral("org.linauto.Host"), QStringLiteral("/org/linauto/Host"), QStringLiteral("org.linauto.Host1.xml")}}) {
+            QDBusMessage call = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Introspectable"), QStringLiteral("Introspect"));
+            const QDBusReply<QString> exported = QDBusConnection::sessionBus().call(call, QDBus::BlockWithGui, 3000);
+            QVERIFY(exported.isValid());
+            QFile xml(QStringLiteral(LINAUTO_DBUS_DIR "/") + file);
+            QVERIFY(xml.open(QIODevice::ReadOnly));
+            const QString described = QString::fromUtf8(xml.readAll());
+            auto members = [](const QString &text) {
+                QStringList out;
+                static const QRegularExpression member(QStringLiteral("<(method|signal|property) name=\"(\\w+)\"([^>]*)>"));
+                static const QRegularExpression arg(QStringLiteral("<arg (?:name=\"\\w+\" )?type=\"([^\"]+)\"(?: direction=\"(in|out)\")?"));
+                const int start = text.indexOf(QStringLiteral("<interface name=\"org.linauto."));
+                const int end = text.indexOf(QStringLiteral("</interface>"), start);
+                const QString iface = text.mid(start, end - start);
+                auto it = member.globalMatch(iface);
+                while (it.hasNext()) {
+                    const auto m = it.next();
+                    QString sig = m.captured(1) + QLatin1Char(' ') + m.captured(2);
+                    if (m.captured(1) == QLatin1String("property")) {
+                        static const QRegularExpression type(QStringLiteral("type=\"([^\"]+)\""));
+                        sig += QLatin1Char(' ') + type.match(m.captured(3)).captured(1);
+                    } else {
+                        const int close = iface.indexOf(QStringLiteral("</") + m.captured(1) + QLatin1Char('>'), m.capturedEnd());
+                        const bool selfClosing = m.captured(3).endsWith(QLatin1Char('/'));
+                        const QString body = selfClosing ? QString() : iface.mid(m.capturedEnd(), close - m.capturedEnd());
+                        // D-Bus orders in and out arguments separately.
+                        QStringList ins, outs;
+                        auto a = arg.globalMatch(body);
+                        while (a.hasNext()) {
+                            const auto am = a.next();
+                            (am.captured(2) == QLatin1String("in") ? ins : outs) << am.captured(1);
+                        }
+                        sig += QStringLiteral(" in:") + ins.join(QLatin1Char(',')) + QStringLiteral(" out:") + outs.join(QLatin1Char(','));
+                    }
+                    out << sig;
+                }
+                out.sort();
+                return out;
+            };
+            QCOMPARE(members(exported.value()), members(described));
+        }
+    }
+
+    void goodbyeWhenTheCarLeaves()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QSignalSpy reset(m_apps, &CarApps::reset);
+        m_session->simulate({{QStringLiteral("Connected"), false}});
+        QCOMPARE(reset.size(), 1);
+        QTRY_COMPARE(m_app->goodbyes, 1);
+        QVERIFY(!m_app->hostConnected());
+        QCOMPARE(m_apps->count(), 0);
+    }
+};
+
+class CarTemplateTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void plainTextAndLimits()
+    {
+        CarTemplate::Options o;
+        QVariantList rows;
+        for (int i = 0; i < 1000; ++i)
+            rows << QVariantMap{{QStringLiteral("id"), QString::number(i)},
+                                {QStringLiteral("title"), QStringLiteral("<b>x</b>\u202Eabc\x01") + QString(5000, QLatin1Char('y'))},
+                                {QStringLiteral("actions"), QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("a")}, {QStringLiteral("title"), QStringLiteral("A")}},
+                                                                         QVariantMap{{QStringLiteral("id"), QStringLiteral("b")}, {QStringLiteral("title"), QStringLiteral("B")}},
+                                                                         QVariantMap{{QStringLiteral("id"), QStringLiteral("c")}, {QStringLiteral("title"), QStringLiteral("C")}}}}};
+        QStringList warnings;
+        const QVariantMap t = CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("list")}, {QStringLiteral("rows"), rows}}, o, &warnings);
+        const QVariantList out = t.value(QStringLiteral("sections")).toList().first().toMap().value(QStringLiteral("rows")).toList();
+        QCOMPARE(out.size(), o.limits.rowsPerPage * 4);
+        const QVariantMap r = out.first().toMap();
+        // Markup stays text (the views show plain text); overrides and
+        // control characters are gone; long texts are cut.
+        QVERIFY(r.value(QStringLiteral("title")).toString().startsWith(QStringLiteral("<b>x</b>abc ")));
+        QCOMPARE(r.value(QStringLiteral("title")).toString().size(), o.limits.title + 1);
+        QCOMPARE(r.value(QStringLiteral("actions")).toList().size(), o.limits.rowActions);
+        QVERIFY(!warnings.isEmpty());
+    }
+
+    void unknownAndBroken()
+    {
+        CarTemplate::Options o;
+        QCOMPARE(CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("hologram")}}, o).value(QStringLiteral("type")).toString(), QStringLiteral("message"));
+        QCOMPARE(CarTemplate::screen(QVariant(42), o).value(QStringLiteral("type")).toString(), QStringLiteral("message"));
+        // Rows without id, remote images and odd icon names are dropped.
+        const QVariantMap t = CarTemplate::screen(
+            QVariantMap{{QStringLiteral("type"), QStringLiteral("list")},
+                        {QStringLiteral("rows"), QVariantList{QVariantMap{{QStringLiteral("title"), QStringLiteral("no id")}},
+                                                              QVariantMap{{QStringLiteral("id"), QStringLiteral("1")},
+                                                                          {QStringLiteral("icon"), QStringLiteral("../../etc/passwd")},
+                                                                          {QStringLiteral("image"), QVariantMap{{QStringLiteral("url"), QStringLiteral("https://example.org/x.png")}}}}}}},
+            o);
+        const QVariantList rows = t.value(QStringLiteral("sections")).toList().first().toMap().value(QStringLiteral("rows")).toList();
+        QCOMPARE(rows.size(), 1);
+        QVERIFY(rows.first().toMap().value(QStringLiteral("icon")).toString().isEmpty());
+        QVERIFY(rows.first().toMap().value(QStringLiteral("image")).toMap().isEmpty());
+    }
+
+    void sensitiveCapsAtSender()
+    {
+        CarTemplate::Options o;
+        o.visibility = CarPrivacy::Full;
+        const QVariantMap t = CarTemplate::screen(
+            QVariantMap{{QStringLiteral("type"), QStringLiteral("list")},
+                        {QStringLiteral("rows"), QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("1")},
+                                                                          {QStringLiteral("title"), QStringLiteral("Hidden chat")},
+                                                                          {QStringLiteral("text"), QStringLiteral("content")},
+                                                                          {QStringLiteral("privacy"), QVariantMap{{QStringLiteral("sender"), QStringLiteral("Chat")}, {QStringLiteral("sensitive"), true}}}}}}},
+            o);
+        const QVariantMap r = t.value(QStringLiteral("sections")).toList().first().toMap().value(QStringLiteral("rows")).toList().first().toMap();
+        QCOMPARE(r.value(QStringLiteral("title")).toString(), QStringLiteral("Chat"));
+        QVERIFY(!r.value(QStringLiteral("text")).toStringList().contains(QStringLiteral("content")));
+    }
+
+    void results()
+    {
+        CarTemplate::Options o;
+        const QVariantMap r = CarTemplate::result(QVariantMap{{QStringLiteral("push"), QStringLiteral("/a")},
+                                                              {QStringLiteral("pop"), 99u},
+                                                              {QStringLiteral("toast"), QStringLiteral("hi")},
+                                                              {QStringLiteral("input"), QVariantMap{{QStringLiteral("field"), QStringLiteral("q")}}}},
+                                                  o);
+        QCOMPARE(r.value(QStringLiteral("push")).toString(), QStringLiteral("/a"));
+        QVERIFY(!r.contains(QStringLiteral("pop")));
+        QCOMPARE(r.value(QStringLiteral("input")).toMap().value(QStringLiteral("field")).toString(), QStringLiteral("q"));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    int status = 0;
+    {
+        CarTemplateTest t;
+        status |= QTest::qExec(&t, argc, argv);
+    }
+    {
+        CarAppsTest t;
+        status |= QTest::qExec(&t, argc, argv);
+    }
+    return status;
+}
+
+#include "carappstest.moc"

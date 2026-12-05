@@ -1,0 +1,60 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+  org.linauto.Host1: the car user interface (linauto-ui) on the session bus,
+  bus name org.linauto.Host, object /org/linauto/Host.
+-->
+<node>
+  <interface name="org.linauto.Host1">
+    <!-- Minor version of org.linauto.CarApp1 and of this interface. -->
+    <property name="ApiVersion" type="u" access="read"/>
+
+    <!-- A car is connected and shows the user interface. -->
+    <property name="Connected" type="b" access="read"/>
+
+    <!-- The context sent with every GetScreen, without application
+         specific keys: night, moving, restrictions, locale, limits,
+         width_class, driver_side. -->
+    <property name="Context" type="a{sv}" access="read">
+      <annotation name="org.qtproject.QtDBus.QtTypeName" value="QVariantMap"/>
+    </property>
+
+    <!-- Connected or Context changed; carries the new context. -->
+    <signal name="ContextChanged">
+      <arg name="context" type="a{sv}"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </signal>
+
+    <!-- Asks to show the screen at path of the application with the
+         desktop entry app_id. Shown at once if the application is open in
+         the car and the caller owns its bus name; otherwise the car asks
+         the user first. -->
+    <method name="Open">
+      <arg name="app_id" type="s" direction="in"/>
+      <arg name="path" type="s" direction="in"/>
+    </method>
+
+    <!-- Name of the contact of a phone number as the car may show it for
+         calls: name (empty if the visibility setting hides callers).
+         Answers only the owner of org.linauto.Session. -->
+    <method name="ResolveCaller">
+      <arg name="number" type="s" direction="in"/>
+      <arg name="caller" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
+    <!-- Diagnostics: shows a section (home, phone, messages, media, apps,
+         settings). -->
+    <method name="ShowSection">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+
+    <!-- Diagnostics: saves the picture of the user interface as PNG. -->
+    <method name="Screenshot">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="saved" type="b" direction="out"/>
+    </method>
+  </interface>
+</node>

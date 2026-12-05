@@ -34,7 +34,7 @@ class Host : public QObject
     /// visible one entry without key stands for all of them.
     Q_PROPERTY(QVariantList conversations READ conversations NOTIFY listsChanged)
     /// Notifications of applications: id, app, appName, appIcon, title,
-    /// text, time, hidden, replyable.
+    /// text, time, hidden, replyable, conversation (x-kde-conversation-id).
     Q_PROPERTY(QVariantList notifications READ notifications NOTIFY listsChanged)
     Q_PROPERTY(QVariantList recentCalls READ recentCalls NOTIFY listsChanged)
     /// Most called contacts.
@@ -84,6 +84,13 @@ public:
 
     /// Name for a phone number, or the number.
     QString displayName(const QString &number) const;
+    /// What the car may show of a caller (org.linauto.Host1.ResolveCaller):
+    /// name, empty if callers are hidden.
+    QVariantMap resolveCaller(const QString &number) const;
+    /// Visibility in the car of the private content of an application known
+    /// by its desktop entry and notifyrc name (CarPrivacy::Visibility),
+    /// Hidden while "do not disturb" is on.
+    int appVisibility(const QString &desktopEntry, const QString &notifyRcName) const;
     /// Formats a time for lists: clock time today, "yesterday", weekday,
     /// date.
     static QString formatTime(const QDateTime &time);
@@ -99,6 +106,8 @@ Q_SIGNALS:
     void contactsChanged();
     void conversationChanged();
     void callChanged();
+    /// The visibility settings or "do not disturb" changed.
+    void visibilityChanged();
     /// A short notice for the car display: title, text, icon, kind ("sms",
     /// "notification"), key or id.
     void banner(const QVariantMap &banner);
@@ -143,6 +152,7 @@ private:
 
     bool m_forced = false;
     bool m_active = false;
+    bool m_lastDoNotDisturb = false;
     QList<Contact> m_contactData;
     QHash<QString, int> m_byNumber;
     QHash<QString, int> m_byId;

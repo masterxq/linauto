@@ -4,3 +4,13 @@ foreach(test settingstest sourcestest hosttest)
     add_test(NAME ${test} COMMAND ${test})
     set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+
+# The interface between host and applications over a private session bus.
+find_program(DBUS_RUN_SESSION dbus-run-session)
+add_executable(carappstest carappstest.cpp)
+target_link_libraries(carappstest PRIVATE linauto-host Linauto::Car Qt6::Test)
+target_compile_definitions(carappstest PRIVATE LINAUTO_DBUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../data/dbus")
+if(DBUS_RUN_SESSION)
+    add_test(NAME carappstest COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:carappstest>)
+    set_tests_properties(carappstest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

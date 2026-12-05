@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "cartemplate.h"
+
+#include <QAbstractListModel>
+#include <QDBusMessage>
+#include <QElapsedTimer>
+#include <QHash>
+#include <QImage>
+#include <QPointer>
+#include <QSet>
+#include <QTimer>
+#include <functional>
+
+class CarApps;
+class Host;
+class SessionState;
+class Settings;
+class QDBusServiceWatcher;
+
+/// An application that registered for the car in its desktop entry
+/// (X-Linauto-Car=template).
+struct CarAppInfo {
+    /// Desktop entry id without ".desktop".
+    QString id;
+    QString busName;
+    QString name;
+    QString icon;
+    QStringList categories;
+    /// notifyrc name of the application (its entry in the notification
+    /// settings), if it has one.
+    QString notifyRc;
+    /// X-Linauto-Api names the major version the host implements.
+    bool compatible = true;
+
+    /// Reads a desktop file; false if it is not a template application.
+    static bool read(const QString &path, CarAppInfo &info);
+    /// All template applications of the XDG data directories.
+    static QList<CarAppInfo> scan();
+};
+
+/// The connection to one application: activation and Hello, calls with
+/// time limits, its Invalidated signals (merged and limited), Goodbye after
+/// a while without use.
+class CarAppClient : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum State { Inactive, Activating, Ready, Unresponsive, Failed };
+    Q_ENUM(State)
+
+    using Reply = std::function<void(const QDBusMessage &reply)>;
+
+    CarAppClient(const CarAppInfo &info, CarApps *apps);
+    ~CarAppClient() override;
+
+    const CarAppInfo &info() const { return m_info; }
+    State state() const { return m_state; }
+    /// What the application answered to Hello.
+    QVariantMap appInfo() const { return m_appInfo; }
+    QString root() const;
+    /// Runs done after Hello (activating the application if needed), or
+    /// with the error if it failed.
+    void ready(std::function<void(bool ok, const QString &error)> done);
+    /// Calls a method of org.linauto.CarApp1 after Hello (activating the
+    /// application if needed). done gets the reply or an error message,
+    /// always on the main thread, at the latest after timeoutMs.
+    void call(const QString &method, const QVariantList &args, int timeoutMs, Reply done);
+    void screenClosed(const QString &path);
+    /// Ends the use: Goodbye if the application is ready, forgets state.
+    void goodbye();
+    /// Raw template cached for a path (shown at once when opened again).
+    QVariant cached(const QString &path) const { return m_cache.value(path); }
+    void cache(const QString &path, const QVariant &raw);
+    /// Automatic refreshes are held back while the application does not
+    /// answer.
+    bool acceptsRefresh() const { return m_state != Unresponsive && m_state != Failed; }
+
+    /// Error replies built by the client itself.
+    static const QString ErrorBusy;
+    static const QString ErrorUnresponsive;
+
+Q_SIGNALS:
+    void stateChanged();
+    /// Merged Invalidated signals; empty: everything.
+    void invalidated(const QStringList &paths);
+    /// The owner of the bus name changed (application quit, crashed or
+    /// restarted).
+    void ownerChanged(bool present);
+
+private Q_SLOTS:
+    void onInvalidated(const QStringList &paths);
+
+private:
+    void setState(State state);
+    void hello();
+    void send(const QString &method, const QVariantList &args, int timeoutMs, Reply done);
+    void flushInvalidated();
+    void touch();
+
+    CarAppInfo m_info;
+    CarApps *m_apps;
+    State m_state = Inactive;
+    QVariantMap m_appInfo;
+    QString m_owner;
+    QList<std::function<void(bool, const QString &)>> m_waiting;
+    int m_inFlight = 0;
+    int m_timeouts = 0;
+    QDBusServiceWatcher *m_watcher;
+    QTimer m_idle;
+    QTimer m_invalidateTimer;
+    QSet<QString> m_invalidPaths;
+    bool m_invalidAll = false;
+    QElapsedTimer m_floodWindow;
+    int m_floodCount = 0;
+    QElapsedTimer m_muted;
+    QHash<QString, QVariant> m_cache;
+    QStringList m_cacheOrder;
+};
+
+/// One screen of an application in the host's stack, for QML: the checked
+/// template, loading state and errors; refreshes when the application
+/// invalidates it, at most 4 times a second, and only while shown.
+class CarScreen : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString appId READ appId CONSTANT)
+    Q_PROPERTY(QString appName READ appName CONSTANT)
+    Q_PROPERTY(QString path READ path NOTIFY pathChanged)
+    /// The checked template (CarTemplate::screen), empty before the first
+    /// answer.
+    Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
+    Q_PROPERTY(QString type READ type NOTIFY contentChanged)
+    /// A request for the template is running.
+    Q_PROPERTY(bool loading READ loading NOTIFY stateChanged)
+    /// The application takes longer than 1 s.
+    Q_PROPERTY(bool slow READ slow NOTIFY stateChanged)
+    /// Why there is no template (shown instead of it).
+    Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+    /// The content is old: the application quit or does not answer.
+    Q_PROPERTY(bool stale READ stale NOTIFY stateChanged)
+    /// Id of the action waiting for its result longer than 300 ms.
+    Q_PROPERTY(QString busyAction READ busyAction NOTIFY stateChanged)
+    Q_PROPERTY(bool shown READ shown WRITE setShown NOTIFY shownChanged)
+
+public:
+    CarScreen(CarApps *apps, CarAppClient *client, const QString &path);
+    ~CarScreen() override;
+
+    QString appId() const;
+    QString appName() const;
+    QString path() const { return m_path; }
+    QVariantMap content() const { return m_content; }
+    QString type() const { return m_content.value(QStringLiteral("type")).toString(); }
+    bool loading() const { return m_loading; }
+    bool slow() const { return m_slow; }
+    QString error() const { return m_error; }
+    bool stale() const { return m_stale; }
+    QString busyAction() const { return m_busyAction; }
+    bool shown() const { return m_shown; }
+    void setShown(bool shown);
+    CarAppClient *client() const { return m_client; }
+
+    /// Fetches the template again (also after an error).
+    Q_INVOKABLE void refresh();
+    /// An action of the template; row: the row it belongs to.
+    Q_INVOKABLE void activate(const QString &action, const QString &row = {}, const QVariant &value = {});
+    Q_INVOKABLE void submitText(const QString &field, const QString &text);
+    /// Next page of a paged list.
+    Q_INVOKABLE void loadMore();
+
+    /// The application changed this screen.
+    void invalidate();
+    /// Checks the last template again (visibility changed).
+    void recheck();
+    /// Path known (root after Hello).
+    void setPath(const QString &path);
+
+Q_SIGNALS:
+    void pathChanged();
+    void contentChanged();
+    void stateChanged();
+    void shownChanged();
+    /// The checked result of an action (CarTemplate::result) or a toast
+    /// with an error.
+    void result(const QVariantMap &result);
+
+private:
+    void fetch();
+    void apply(const QVariant &raw);
+    void handleResult(const QVariant &raw);
+    void setError(const QString &error);
+    QString errorText(const QDBusMessage &reply) const;
+
+    CarApps *m_apps;
+    QPointer<CarAppClient> m_client;
+    QString m_path;
+    QVariant m_raw;
+    QVariantList m_extraRows;
+    int m_extraHidden = 0;
+    QVariantMap m_content;
+    bool m_loading = false;
+    bool m_slow = false;
+    bool m_stale = false;
+    bool m_dirty = false;
+    bool m_shown = false;
+    bool m_loadingMore = false;
+    QString m_error;
+    QString m_busyAction;
+    QTimer m_slowTimer;
+    QTimer m_busyTimer;
+    QTimer m_rateTimer;
+    QElapsedTimer m_lastFetch;
+    quint64 m_generation = 0;
+};
+
+/// Images of applications: fetched with GetImage (or read from a local file),
+/// decoded off the main thread with limits, kept in a cache of 32 MiB.
+class CarImages : public QObject
+{
+    Q_OBJECT
+
+public:
+    using Done = std::function<void(const QImage &)>;
+    explicit CarImages(CarApps *apps);
+    /// source: "<app id>/<rev>/<percent-encoded id>" or "<app id>/file/<percent-encoded path>".
+    /// Call on the main thread; done runs on the main thread.
+    void fetch(const QString &source, const QSize &size, Done done);
+    void clear();
+
+private:
+    void finish(const QString &key, const QImage &image);
+    void start();
+
+    struct Job {
+        QString key;
+        QString appId;
+        QString id;
+        QString file;
+        int sizePx;
+    };
+    CarApps *m_apps;
+    QHash<QString, QImage> m_cache;
+    QStringList m_order;
+    qint64 m_bytes = 0;
+    QHash<QString, QList<Done>> m_waiting;
+    QList<Job> m_queue;
+    int m_running = 0;
+};
+
+/// The template applications for the car user interface: the list of
+/// applications (model), their clients and open screens, the context sent
+/// with every GetScreen. Active only while a car is connected; on leaving,
+/// every application gets Goodbye and nothing of theirs is kept.
+class CarApps : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QVariantMap context READ context NOTIFY contextChanged)
+    /// The application whose screens the car shows (set by QML).
+    Q_PROPERTY(QString frontApp READ frontApp WRITE setFrontApp NOTIFY frontAppChanged)
+
+public:
+    enum Roles { AppIdRole = Qt::UserRole + 1, NameRole, IconRole, StateRole, CompatibleRole };
+
+    CarApps(Host *host, SessionState *session, Settings *settings, QObject *parent = nullptr);
+    ~CarApps() override;
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    int count() const { return m_clients.size(); }
+
+    QVariantMap context() const;
+    QVariantMap helloArgs() const;
+    QString frontApp() const { return m_frontApp; }
+    void setFrontApp(const QString &appId);
+
+    /// Opens a screen of an application; an empty path is its root. The
+    /// screen belongs to CarApps until close().
+    Q_INVOKABLE CarScreen *open(const QString &appId, const QString &path);
+    Q_INVOKABLE void close(CarScreen *screen);
+    /// Whether appId is a template application.
+    Q_INVOKABLE bool has(const QString &appId) const;
+    Q_INVOKABLE QString name(const QString &appId) const;
+    /// Asks the application for the screen of a conversation; answers with
+    /// conversationResolved or conversationFailed.
+    Q_INVOKABLE void resolveConversation(const QString &appId, const QString &conversationId);
+    /// Size of the visible area in logical pixels and whether it is wide.
+    Q_INVOKABLE void setDisplay(int width, int height, qreal density, bool wide);
+
+    /// Host1.Open: shows at once if the caller owns the application's bus
+    /// name and the application is in front, else asks the user.
+    void requestOpen(const QString &appId, const QString &path, const QString &caller);
+
+    CarAppClient *client(const QString &appId) const;
+    /// Screens of the application at these paths (all for none) fetch
+    /// again when shown.
+    void invalidateScreens(CarAppClient *client, const QStringList &paths);
+    CarImages *images() const { return m_images; }
+    Host *host() const { return m_host; }
+    /// Options for CarTemplate for an application: its visibility in the
+    /// car (from Host) and image sources.
+    CarTemplate::Options options(const CarAppInfo &info) const;
+    const CarTemplate::Limits &limits() const { return m_limits; }
+    bool active() const { return m_active; }
+    void setActive(bool active);
+
+    /// Time limits of the calls (ms).
+    static constexpr int HelloTimeout = 10000;
+    static constexpr int CallTimeout = 5000;
+    static constexpr int SlowAfter = 1000;
+    static constexpr int IdleGoodbye = 5 * 60 * 1000;
+
+Q_SIGNALS:
+    void countChanged();
+    void contextChanged();
+    void frontAppChanged();
+    /// The screens of an application are no longer valid (car gone).
+    void reset();
+    void conversationResolved(const QString &appId, const QString &path);
+    void conversationFailed(const QString &appId, const QString &conversationId);
+    /// Show path of appId now (stack: root, path).
+    void openRequested(const QString &appId, const QString &path);
+    /// The user is asked whether to show path of appId.
+    void openAsked(const QString &appId, const QString &path, const QString &appName);
+    /// The visibility settings changed: screens check their content again.
+    void visibilityChanged();
+
+private:
+    void load();
+    void emitStateChanged(CarAppClient *client);
+
+    Host *m_host;
+    SessionState *m_session;
+    Settings *m_settings;
+    CarImages *m_images;
+    CarTemplate::Limits m_limits;
+    QList<CarAppClient *> m_clients;
+    QList<QPointer<CarScreen>> m_screens;
+    QString m_frontApp;
+    bool m_active = false;
+    int m_width = 1280;
+    int m_height = 480;
+    qreal m_density = 1;
+    bool m_wide = true;
+};

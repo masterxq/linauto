@@ -2,30 +2,87 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Reply with a prepared text: choose, then confirm.
+// Text for a reply or an application: prepared texts and suggestions, the
+// keyboard while the car allows typing; then confirm (if asked) and send.
+// Targets: {kind: "sms", key, title}, {kind: "notification", id, title},
+// {kind: "carapp", screen, field, prompt, confirm, suggestions, reply}.
 Item {
     id: sheet
     property var target: ({})
     property bool opened: false
     property string chosen: ""
+    property bool typing: false
     visible: opened
     z: 35
 
+    readonly property bool carApp: target.kind === "carapp"
+    // Driving status bit 2: no keyboard.
+    readonly property bool keyboardAllowed: (session.drivingStatus & 2) === 0
+    readonly property var choices: {
+        const list = [];
+        if (!carApp || target.reply)
+            for (const r of settings.quickReplies)
+                list.push(r);
+        for (const s of (carApp ? target.suggestions : []) || [])
+            if (list.indexOf(s) < 0)
+                list.push(s);
+        return list;
+    }
+    readonly property bool needsConfirm: !carApp || target.confirm !== false
+    readonly property string heading: {
+        if (chosen !== "")
+            return i18nc("@title", "Send to %1?", target.title || target.prompt || "");
+        if (carApp)
+            return target.prompt || "";
+        return i18nc("@title", "Reply to %1", target.title || "");
+    }
+
     function open() {
         chosen = "";
+        keys.text = "";
+        typing = carApp && choices.length === 0 && keyboardAllowed;
         opened = true;
     }
     function close() {
         opened = false;
         chosen = "";
+        typing = false;
+    }
+    function choose(text) {
+        if (text.trim() === "")
+            return;
+        typing = false;
+        if (needsConfirm)
+            chosen = text;
+        else
+            submit(text);
     }
     function send() {
+        submit(chosen);
+    }
+    function submit(text) {
         if (target.kind === "sms")
-            host.sendSms(target.key, chosen);
-        else
-            host.replyToNotification(target.id, chosen);
+            host.sendSms(target.key, text);
+        else if (target.kind === "notification")
+            host.replyToNotification(target.id, text);
+        else if (carApp && target.screen)
+            target.screen.submitText(target.field, text);
         close();
     }
+    // Back: the keyboard first, then the confirmation, then the sheet.
+    function back() {
+        if (typing && choices.length > 0) {
+            typing = false;
+            return true;
+        }
+        if (chosen !== "") {
+            chosen = "";
+            return true;
+        }
+        close();
+        return true;
+    }
+    onKeyboardAllowedChanged: if (!keyboardAllowed) typing = false
 
     Rectangle {
         anchors.fill: parent
@@ -40,8 +97,8 @@ Item {
         anchors.horizontalCenterOffset: Theme.px(60)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.px(24)
-        width: Math.min(Theme.px(1300), parent.width - Theme.px(180))
-        height: column.implicitHeight + Theme.px(60)
+        width: Math.min(Theme.px(sheet.typing ? 1500 : 1300), parent.width - Theme.px(180))
+        height: Math.min(column.implicitHeight + Theme.px(60), parent.height - Theme.px(40))
         radius: Theme.px(34)
         color: Theme.surface
         MouseArea { anchors.fill: parent }
@@ -54,7 +111,9 @@ Item {
             spacing: Theme.px(18)
             Text {
                 Layout.fillWidth: true
-                text: sheet.chosen === "" ? i18nc("@title", "Reply to %1", sheet.target.title || "") : i18nc("@title", "Send to %1?", sheet.target.title || "")
+                visible: text !== ""
+                text: sheet.heading
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.pixelSize: Theme.px(32)
                 font.weight: Font.DemiBold
@@ -62,24 +121,60 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true
-                visible: sheet.chosen === ""
+                visible: sheet.chosen === "" && !sheet.typing
                 spacing: Theme.px(16)
                 Repeater {
-                    model: settings.quickReplies
+                    model: sheet.choices
                     delegate: CarButton {
                         required property string modelData
                         text: modelData
-                        onClicked: sheet.chosen = modelData
+                        onClicked: sheet.choose(modelData)
                     }
                 }
             }
             Text {
                 Layout.fillWidth: true
+                visible: sheet.chosen === "" && !sheet.typing && sheet.choices.length === 0 && !sheet.keyboardAllowed
+                text: i18nc("@info", "Typing is not possible while driving.")
+                color: Theme.muted
+                font.pixelSize: Theme.px(26)
+                wrapMode: Text.Wrap
+            }
+            // What is typed
+            Rectangle {
+                Layout.fillWidth: true
+                visible: sheet.typing
+                implicitHeight: Theme.px(80)
+                radius: Theme.px(18)
+                color: Theme.surface2
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.px(24)
+                    anchors.rightMargin: Theme.px(24)
+                    verticalAlignment: Text.AlignVCenter
+                    text: keys.text + "|"
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.pixelSize: Theme.px(30)
+                    elide: Text.ElideLeft
+                }
+            }
+            CarKeyboard {
+                id: keys
+                Layout.fillWidth: true
+                visible: sheet.typing
+                onDone: sheet.choose(keys.text)
+            }
+            Text {
+                Layout.fillWidth: true
                 visible: sheet.chosen !== ""
                 text: "„" + sheet.chosen + "“"
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.pixelSize: Theme.px(34)
                 wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
             }
             RowLayout {
                 spacing: Theme.px(16)
@@ -91,9 +186,15 @@ Item {
                     onClicked: sheet.send()
                 }
                 CarButton {
+                    visible: sheet.chosen === "" && !sheet.typing && sheet.keyboardAllowed
+                    icon: "input-keyboard"
+                    text: i18nc("@action:button", "Keyboard")
+                    onClicked: sheet.typing = true
+                }
+                CarButton {
                     icon: "window-close"
                     text: i18nc("@action:button", "Cancel")
-                    onClicked: sheet.chosen === "" ? sheet.close() : sheet.chosen = ""
+                    onClicked: sheet.back()
                 }
             }
         }

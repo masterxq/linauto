@@ -21,8 +21,17 @@ const ACK_TIMEOUT: Duration = Duration::from_secs(2);
 /// least) the credit got lost: the stream starts over.
 const SEND_TIMEOUT: Duration = Duration::from_secs(3);
 /// Restarts without an acknowledgement in between before the channel is
-/// set up anew.
+/// set up anew (once per stall).
 const RESTARTS_BEFORE_SETUP: u32 = 3;
+/// Longest wait between restarts while the car acknowledges nothing; the
+/// wait doubles after the channel was set up anew.
+const RESTART_INTERVAL_MAX: Duration = Duration::from_secs(30);
+/// After the car reset its decoder (return from its own screen, restart)
+/// every picture is a keyframe for this long. A head unit acknowledges
+/// units while its decoder is not running yet and drops them; pictures
+/// that refer to a dropped keyframe would then fill its window, and the
+/// decoder never gets a picture it can start from.
+const KEYFRAME_PHASE: Duration = Duration::from_secs(3);
 
 enum Unit {
     Config(Vec<u8>),
@@ -56,6 +65,10 @@ pub struct VideoStream {
     waiting_since: Instant,
     last_sent: Instant,
     restarts: u32,
+    /// The channel was set up anew during the current stall.
+    set_up_in_stall: bool,
+    /// Pictures until then are keyframes.
+    keyframes_until: Option<Instant>,
     pub pictures: u64,
     pub dropped: u64,
 }
@@ -78,6 +91,8 @@ impl VideoStream {
             waiting_since: now,
             last_sent: now,
             restarts: 0,
+            set_up_in_stall: false,
+            keyframes_until: None,
             pictures: 0,
             dropped: 0,
         }
@@ -111,8 +126,9 @@ impl VideoStream {
     }
 
     /// Starts over: forgets what is in flight, codec configuration first,
-    /// then a keyframe. Returns the messages for the compositor.
-    fn restart(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
+    /// then a keyframe; `keyframes_only`: the car reset its decoder, only
+    /// keyframes for a while. Returns the messages for the compositor.
+    fn restart(&mut self, phone: &mut PhoneSession, keyframes_only: bool) -> Result<Vec<ToCompositor>, Error> {
         phone.media_reset_credit(self.channel)?;
         self.queue.clear();
         let max = phone.media_max_unacked(self.channel);
@@ -123,6 +139,7 @@ impl VideoStream {
         }
         self.await_keyframe = self.config.is_some();
         let now = Instant::now();
+        self.keyframes_until = keyframes_only.then(|| now + KEYFRAME_PHASE);
         self.waiting_since = now;
         self.last_sent = now;
         self.flush(phone)?;
@@ -135,7 +152,8 @@ impl VideoStream {
     /// setup).
     pub fn on_started(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
         self.started = true;
-        self.restart(phone)
+        // Set up anew after a stall: the car's decoder starts from scratch.
+        self.restart(phone, self.set_up_in_stall)
     }
 
     /// A new video source replaced one that ended; the car keeps what it
@@ -161,11 +179,17 @@ impl VideoStream {
 
     /// A picture from the compositor; returns messages for it.
     pub fn on_picture(&mut self, phone: &mut PhoneSession, timestamp_us: u64, keyframe: bool, data: Vec<u8>) -> Result<Vec<ToCompositor>, Error> {
-        if !self.producing() || (self.await_keyframe && !keyframe) {
-            // Made before the car left the projection, or a picture that
-            // refers to what the car's decoder no longer has.
+        if !self.producing() {
+            // Made before the car left the projection.
             self.dropped += 1;
             return Ok(Vec::new());
+        }
+        let keyframe_phase = self.keyframes_until.is_some_and(|t| Instant::now() < t);
+        if !keyframe && (self.await_keyframe || keyframe_phase) {
+            // Refers to what the car's decoder may not have: dropped, the
+            // credit goes back to the compositor.
+            self.dropped += 1;
+            return Ok(vec![ToCompositor::Keyframe, ToCompositor::Credit(1)]);
         }
         let data = match (&self.config, keyframe) {
             // The parameter sets go in front of every keyframe: a decoder
@@ -184,6 +208,9 @@ impl VideoStream {
         self.queue.push_back(Unit::Picture { timestamp_us, data });
         self.flush(phone)?;
         let mut out = Vec::new();
+        if keyframe_phase {
+            out.push(ToCompositor::Keyframe);
+        }
         let max = phone.media_max_unacked(self.channel) as usize;
         let pictures = self.queue.iter().filter(|u| matches!(u, Unit::Picture { .. })).count();
         if pictures > max.max(1) {
@@ -201,6 +228,7 @@ impl VideoStream {
     /// The car acknowledged a unit.
     pub fn on_ack(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
         self.restarts = 0;
+        self.set_up_in_stall = false;
         self.waiting_since = Instant::now();
         let had_queue = !self.queue.is_empty();
         self.flush(phone)?;
@@ -219,7 +247,7 @@ impl VideoStream {
         if !self.projected {
             self.projected = true;
             if self.started {
-                return self.restart(phone);
+                return self.restart(phone, true);
             }
             return Ok(Vec::new());
         }
@@ -245,25 +273,29 @@ impl VideoStream {
             return Ok(Recovery::None);
         }
         let unacked = phone.media_unacked(self.channel);
+        // After the channel was set up anew without success, the car is
+        // asked less and less often.
+        let backoff = if self.set_up_in_stall { ACK_TIMEOUT * 2u32.saturating_pow(self.restarts.min(8)) } else { ACK_TIMEOUT };
         let stalled = if unacked > 0 {
-            now.duration_since(self.waiting_since) > ACK_TIMEOUT
+            now.duration_since(self.waiting_since) > backoff.min(RESTART_INTERVAL_MAX)
         } else {
-            now.duration_since(self.last_sent) > SEND_TIMEOUT
+            now.duration_since(self.last_sent) > SEND_TIMEOUT.max(backoff.min(RESTART_INTERVAL_MAX))
         };
         if !stalled {
             return Ok(Recovery::None);
         }
         self.restarts += 1;
-        if self.restarts > RESTARTS_BEFORE_SETUP {
+        if self.restarts > RESTARTS_BEFORE_SETUP && !self.set_up_in_stall {
             log::warn!("video: no acknowledgement after {RESTARTS_BEFORE_SETUP} restarts, setting the channel up again");
             self.restarts = 0;
+            self.set_up_in_stall = true;
             self.started = false;
             self.queue.clear();
             phone.media_setup(self.channel)?;
             return Ok(Recovery::Setup);
         }
         log::warn!("video: stream stalled ({unacked} unacknowledged), starting over with codec configuration and keyframe");
-        Ok(Recovery::Restart(self.restart(phone)?))
+        Ok(Recovery::Restart(self.restart(phone, true)?))
     }
 }
 
@@ -399,19 +431,63 @@ mod tests {
         let out = s.on_focus(&mut p.phone, false).unwrap();
         assert_eq!(set_credit(&out), Some(3));
         assert!(out.contains(&ToCompositor::Keyframe) && out.contains(&ToCompositor::Start));
-        // A late P picture is dropped, the keyframe carries the parameter sets.
-        s.on_picture(&mut p.phone, 2, false, P.to_vec()).unwrap();
-        s.on_picture(&mut p.phone, 3, true, IDR.to_vec()).unwrap();
-        s.on_picture(&mut p.phone, 4, false, P.to_vec()).unwrap();
+        // A late P picture is dropped (its credit goes back), the keyframe
+        // carries the parameter sets; while the car's decoder may still be
+        // starting, P pictures are dropped and keyframes asked for.
+        assert_eq!(s.on_picture(&mut p.phone, 2, false, P.to_vec()).unwrap(), vec![ToCompositor::Keyframe, ToCompositor::Credit(1)]);
+        assert_eq!(s.on_picture(&mut p.phone, 3, true, IDR.to_vec()).unwrap(), vec![ToCompositor::Keyframe]);
+        assert_eq!(s.on_picture(&mut p.phone, 4, false, P.to_vec()).unwrap(), vec![ToCompositor::Keyframe, ToCompositor::Credit(1)]);
+        s.on_picture(&mut p.phone, 5, true, IDR.to_vec()).unwrap();
+        // After the keyframe phase P pictures go out again.
+        s.keyframes_until = Some(Instant::now());
+        assert!(s.on_picture(&mut p.phone, 6, false, P.to_vec()).unwrap().is_empty());
         p.pump();
         assert!(p.car_events.iter().any(|e| matches!(e, SimEvent::CodecConfig { channel: CH_VIDEO, .. })));
         assert!(!p.car_events.iter().any(|e| matches!(e, SimEvent::VideoDiscarded { .. })));
         let got = p.received();
-        assert_eq!(got.len(), 2);
+        assert_eq!(got.len(), 3);
         assert!(got[0].starts_with(SPS) && got[0].ends_with(IDR));
-        assert_eq!(got[1], P);
+        assert!(got[1].starts_with(SPS) && got[1].ends_with(IDR));
+        assert_eq!(got[2], P);
         p.acks(&mut s);
         assert_eq!(p.phone.media_unacked(CH_VIDEO), 0);
+    }
+
+    #[test]
+    fn after_setting_up_again_the_car_is_asked_less_often() {
+        let mut p = Pair::new();
+        p.phone.media_start(CH_VIDEO, 0).unwrap();
+        let mut s = VideoStream::new(CH_VIDEO);
+        s.on_started(&mut p.phone).unwrap();
+        s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
+        p.car.set_ack_media(false);
+        s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
+        p.pump();
+        let later = |d: Duration| Instant::now() + d + Duration::from_millis(100);
+        for _ in 0..RESTARTS_BEFORE_SETUP {
+            assert!(matches!(s.watchdog_at(&mut p.phone, later(ACK_TIMEOUT)).unwrap(), Recovery::Restart(_)));
+        }
+        assert_eq!(s.watchdog_at(&mut p.phone, later(ACK_TIMEOUT)).unwrap(), Recovery::Setup);
+        p.pump();
+        p.phone.media_start(CH_VIDEO, 0).unwrap();
+        s.on_started(&mut p.phone).unwrap();
+        assert!(s.keyframes_until.is_some());
+        s.on_picture(&mut p.phone, 1, true, IDR.to_vec()).unwrap();
+        p.pump();
+        // No second setup; the waits grow up to the maximum.
+        let mut wait = ACK_TIMEOUT;
+        for _ in 0..8 {
+            assert_eq!(s.watchdog_at(&mut p.phone, later(wait / 2)).unwrap(), Recovery::None);
+            assert!(matches!(s.watchdog_at(&mut p.phone, later(wait)).unwrap(), Recovery::Restart(_)));
+            wait = (wait * 2).min(RESTART_INTERVAL_MAX);
+        }
+        assert_eq!(wait, RESTART_INTERVAL_MAX);
+        // An acknowledgement ends the stall.
+        p.car.set_ack_media(true);
+        s.on_picture(&mut p.phone, 2, true, IDR.to_vec()).unwrap();
+        p.pump();
+        p.acks(&mut s);
+        assert!(!s.set_up_in_stall);
     }
 
     #[test]

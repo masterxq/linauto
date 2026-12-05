@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-exclude = ["fuzz"]
+exclude = ["fuzz", "third_party/smithay"]
 members = [
     "crates/linauto-protocol",
     "crates/linauto-encode",
@@ -38,3 +38,8 @@ linauto-protocol = { path = "crates/linauto-protocol" }
 linauto-ipc = { path = "crates/linauto-ipc" }
 linauto-encode = { path = "crates/linauto-encode" }
 linauto-capture = { path = "crates/linauto-capture" }
+
+# smithay 0.7.0 with a fix from upstream that is not released yet; see
+# third_party/README.md.
+[patch.crates-io]
+smithay = { path = "third_party/smithay" }

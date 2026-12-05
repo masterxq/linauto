@@ -1,3 +1,12 @@
+linauto (0.4.4) unstable; urgency=medium
+
+  * After the car's own screen and after restarts of the video stream only
+    keyframes for 3 s (black picture after the head unit's menu).
+  * The video channel is set up anew once per stall; restarts become rarer
+    while the car acknowledges nothing.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 16:30:00 +0000
+
 linauto (0.4.3) unstable; urgency=medium
 
   * linauto-compositor: pictures larger than the socket buffer no longer

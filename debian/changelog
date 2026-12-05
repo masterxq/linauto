@@ -1,3 +1,12 @@
+linauto (0.4.3) unstable; urgency=medium
+
+  * linauto-compositor: pictures larger than the socket buffer no longer
+    end the connection to the session (frozen picture with detailed
+    applications until the compositor was started again).
+  * The phone pings the car as the car asks in its service discovery.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 16:00:00 +0000
+
 linauto (0.4.2) unstable; urgency=medium
 
   * A head unit that opens the connection but stays silent or asks for an

@@ -304,6 +304,14 @@ impl Renderer {
         };
         let encoded = match encoded {
             Ok(u) => u,
+            Err(e) if e.downcast_ref::<linauto_encode::EncoderFailing>().is_some() => {
+                // An encoder that fails every picture is set up anew.
+                log::warn!("{e:#}; opening the encoder again");
+                let (g, encoder, converter) = (t.geometry.clone(), t.encoder.clone(), t.converter.clone());
+                drop(picked);
+                self.configure(g, &encoder, &converter)?;
+                return Ok(Vec::new());
+            }
             Err(e) if direct => {
                 // Client buffers are composed until the next configuration.
                 log::warn!("client buffer not encodable ({e:#}), composing instead");

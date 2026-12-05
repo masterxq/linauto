@@ -490,7 +490,15 @@ pub struct V4l2Encoder {
     frame: u64,
     last_config: Vec<u8>,
     pending_config: Vec<u8>,
+    /// Pictures in a row with the error flag, and when they were last
+    /// reported.
+    failed: u32,
+    failed_reported: Option<std::time::Instant>,
 }
+
+/// Pictures in a row with the error flag after which encoding fails with
+/// [`crate::EncoderFailing`] (three seconds at 30 pictures per second).
+const FAILED_PICTURES_LIMIT: u32 = 90;
 
 /// Colorimetry requested from encoders: what the stream signals in its VUI.
 const REQUESTED_COLORIMETRY: Colorimetry = Colorimetry::BT601_LIMITED;
@@ -620,6 +628,8 @@ impl V4l2Encoder {
             frame: 0,
             last_config: Vec::new(),
             pending_config: Vec::new(),
+            failed: 0,
+            failed_reported: None,
         };
         for i in 0..e.capture.buffers.len() {
             e.queue_capture(i)?;
@@ -773,8 +783,20 @@ impl V4l2Encoder {
             let data = self.capture.buffers[ci][0].slice()[..used as usize].to_vec();
             self.queue_capture(ci)?;
             if flags & BUF_FLAG_ERROR != 0 {
-                log::warn!("{}: frame with error flag", self.card);
+                self.failed += 1;
+                if self.failed_reported.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+                    log::warn!("{}: frame with error flag ({} in a row)", self.card, self.failed);
+                    self.failed_reported = Some(std::time::Instant::now());
+                }
+                if self.failed >= FAILED_PICTURES_LIMIT {
+                    return Err(crate::EncoderFailing { card: self.card.clone(), pictures: self.failed }.into());
+                }
                 return Ok(None);
+            }
+            if self.failed > 0 {
+                log::info!("{}: encoding again after {} frames with error flag", self.card, self.failed);
+                self.failed = 0;
+                self.failed_reported = None;
             }
             if self.coded != FMT_H264 {
                 return Ok(Some(EncodedUnit { config: None, data, keyframe: flags & BUF_FLAG_KEYFRAME != 0 }));

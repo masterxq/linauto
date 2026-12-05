@@ -68,6 +68,22 @@ pub struct EncodedUnit {
     pub keyframe: bool,
 }
 
+/// The encoder marked every picture of a longer run as failed; opening it
+/// again sets it up anew.
+#[derive(Debug)]
+pub struct EncoderFailing {
+    pub card: String,
+    pub pictures: u32,
+}
+
+impl std::fmt::Display for EncoderFailing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {} pictures in a row with the error flag", self.card, self.pictures)
+    }
+}
+
+impl std::error::Error for EncoderFailing {}
+
 #[derive(Debug, Clone)]
 pub struct EncoderSettings {
     pub width: u32,

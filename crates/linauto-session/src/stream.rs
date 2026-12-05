@@ -23,6 +23,9 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(3);
 /// Restarts without an acknowledgement in between before the channel is
 /// set up anew.
 const RESTARTS_BEFORE_SETUP: u32 = 3;
+/// Restarts after which the compositor still delivered no picture, with
+/// nothing in flight to the car, before it is replaced by a new one.
+const QUIET_RESTARTS_BEFORE_NEW_SOURCE: u32 = 1;
 
 enum Unit {
     Config(Vec<u8>),
@@ -38,6 +41,9 @@ pub enum Recovery {
     /// The channel is being set up again; wait for its media
     /// configuration, then call [`VideoStream::on_started`].
     Setup,
+    /// The compositor delivers no pictures: end it and start a new one,
+    /// then call [`VideoStream::on_source_restarted`].
+    NewSource,
 }
 
 pub struct VideoStream {
@@ -56,6 +62,9 @@ pub struct VideoStream {
     waiting_since: Instant,
     last_sent: Instant,
     restarts: u32,
+    /// Restarts since the last picture of the compositor that went into
+    /// the stream, each after a time without any unit in flight.
+    quiet_restarts: u32,
     pub pictures: u64,
     pub dropped: u64,
 }
@@ -78,6 +87,7 @@ impl VideoStream {
             waiting_since: now,
             last_sent: now,
             restarts: 0,
+            quiet_restarts: 0,
             pictures: 0,
             dropped: 0,
         }
@@ -135,6 +145,7 @@ impl VideoStream {
     /// setup).
     pub fn on_started(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
         self.started = true;
+        self.quiet_restarts = 0;
         self.restart(phone)
     }
 
@@ -143,6 +154,10 @@ impl VideoStream {
     pub fn on_source_restarted(&mut self, phone: &PhoneSession) -> Vec<ToCompositor> {
         self.queue.retain(|u| matches!(u, Unit::Config(_)));
         self.await_keyframe = self.config.is_some();
+        self.quiet_restarts = 0;
+        let now = Instant::now();
+        self.last_sent = now;
+        self.waiting_since = now;
         let free = phone.media_max_unacked(self.channel).saturating_sub(phone.media_unacked(self.channel) + self.queue.len() as u32);
         if !self.started {
             return Vec::new();
@@ -181,6 +196,7 @@ impl VideoStream {
         if keyframe {
             self.await_keyframe = false;
         }
+        self.quiet_restarts = 0;
         self.queue.push_back(Unit::Picture { timestamp_us, data });
         self.flush(phone)?;
         let mut out = Vec::new();
@@ -252,6 +268,20 @@ impl VideoStream {
         };
         if !stalled {
             return Ok(Recovery::None);
+        }
+        if unacked == 0 && self.queue.iter().all(|u| matches!(u, Unit::Config(_))) {
+            // Nothing in flight and nothing waiting: the compositor made no
+            // picture although it has credit (the keepalive makes one per
+            // second). Once starting over did not help, it is replaced.
+            if self.quiet_restarts >= QUIET_RESTARTS_BEFORE_NEW_SOURCE {
+                log::warn!("video: no picture from the compositor after starting over, replacing it");
+                self.quiet_restarts = 0;
+                self.restarts = 0;
+                self.last_sent = now;
+                self.waiting_since = now;
+                return Ok(Recovery::NewSource);
+            }
+            self.quiet_restarts += 1;
         }
         self.restarts += 1;
         if self.restarts > RESTARTS_BEFORE_SETUP {
@@ -447,5 +477,45 @@ mod tests {
         s.on_started(&mut p.phone).unwrap();
         let r = s.watchdog_at(&mut p.phone, Instant::now() + SEND_TIMEOUT + Duration::from_millis(100)).unwrap();
         assert!(matches!(r, Recovery::Restart(_)));
+    }
+
+    /// A compositor that stops delivering pictures (the car acknowledges
+    /// everything, including the codec configuration of each restart) is
+    /// replaced after starting over did not help; a picture in between
+    /// shows that it works.
+    #[test]
+    fn silent_compositor_is_replaced() {
+        let mut p = Pair::new();
+        p.phone.media_start(CH_VIDEO, 0).unwrap();
+        let mut s = VideoStream::new(CH_VIDEO);
+        s.on_started(&mut p.phone).unwrap();
+        s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
+        s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
+        p.pump();
+        p.acks(&mut s);
+        let late = || Instant::now() + SEND_TIMEOUT + Duration::from_millis(100);
+        let r = s.watchdog_at(&mut p.phone, late()).unwrap();
+        assert!(matches!(&r, Recovery::Restart(out) if out.contains(&ToCompositor::Keyframe)), "{r:?}");
+        p.pump();
+        p.acks(&mut s);
+        // The keyframe after the restart arrives: the compositor works.
+        s.on_picture(&mut p.phone, 1, true, IDR.to_vec()).unwrap();
+        p.pump();
+        p.acks(&mut s);
+        let r = s.watchdog_at(&mut p.phone, late()).unwrap();
+        assert!(matches!(r, Recovery::Restart(_)), "{r:?}");
+        p.pump();
+        p.acks(&mut s);
+        // Nothing after this restart either: a new compositor.
+        assert_eq!(s.watchdog_at(&mut p.phone, late()).unwrap(), Recovery::NewSource);
+        let out = s.on_source_restarted(&p.phone);
+        assert!(out.contains(&ToCompositor::Keyframe) && out.contains(&ToCompositor::Start));
+        assert_eq!(s.watchdog_at(&mut p.phone, Instant::now()).unwrap(), Recovery::None);
+        // The new compositor's keyframe goes out with the parameter sets.
+        s.on_picture(&mut p.phone, 2, false, P.to_vec()).unwrap();
+        s.on_picture(&mut p.phone, 3, true, IDR.to_vec()).unwrap();
+        p.pump();
+        let got = p.received();
+        assert!(got.last().is_some_and(|d| d.starts_with(SPS) && d.ends_with(IDR)));
     }
 }

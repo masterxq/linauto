@@ -36,6 +36,7 @@ Item {
                 CarIcon { anchors.centerIn: parent; source: tile.icon; size: 58; color: "white"; isMask: tile.kind === "" }
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: tile.title
                 color: Theme.text
@@ -45,6 +46,7 @@ Item {
                 elide: Text.ElideRight
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: tile.note !== ""
                 text: tile.note
@@ -89,6 +91,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.topMargin: Theme.px(10)
                 Layout.leftMargin: Theme.px(4)
                 visible: carApps.count > 0
@@ -120,6 +123,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.topMargin: Theme.px(10)
                 Layout.leftMargin: Theme.px(4)
                 visible: apps.count > 0

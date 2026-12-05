@@ -52,6 +52,16 @@ flowchart LR
 - **Residency.** Session, compositor and user interface keep running between cars; only the encoder
   devices are opened per connection, and the data sources of the user interface are active only while a
   car is connected.
+- **Supervision of the user interface.** The compositor starts `linauto-ui` with the first car and starts
+  it again whenever it ends, also during a connection: after 0.5 s, then after 2 s. A user interface that
+  ended within a minute of its start three times in a row is started in safe mode
+  (`LINAUTO_UI_SAFE_MODE=1`): a notice without data sources of other programs and a button to try again.
+  The full user interface is tried again with every new car, when the safe-mode one quits (the button) and,
+  during a connection, after 2, 5 and then every 10 minutes; a safe-mode user interface that keeps ending
+  is started after growing pauses up to 5 minutes. While a car is connected the compositor checks every
+  5 s that the user interface answers from its main loop (a SOCK_SEQPACKET socket pair in
+  `LINAUTO_SHELL_FD`: `h` once at start, `p` answered with `p`); one that leaves a check unanswered for
+  20 s is killed and started again. Other shell commands that never send `h` are not checked.
 
 ### The user interface surface
 

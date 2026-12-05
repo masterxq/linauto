@@ -21,6 +21,7 @@ Rectangle {
             spacing: Theme.px(12)
             CarIcon { source: card.icon; size: 28; color: Theme.muted; visible: card.icon !== "" }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: card.title
                 color: Theme.muted

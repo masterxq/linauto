@@ -54,6 +54,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: Theme.px(4)
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: banner.call.title || ""
                 color: Theme.text
@@ -62,6 +63,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: {
                     const parts = [];
@@ -82,6 +84,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: i18nc("@info", "Audio through the phone")
                 color: Theme.muted

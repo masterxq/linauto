@@ -15,6 +15,7 @@ ColumnLayout {
         color: Theme.muted
     }
     Text {
+        textFormat: Text.PlainText
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: Math.min(implicitWidth, Theme.px(620))
         text: parent.text

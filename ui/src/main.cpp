@@ -14,6 +14,7 @@
 #include "session.h"
 #include "privacy.h"
 #include "settings.h"
+#include "shellcheck.h"
 #include "sms.h"
 #include "telephony.h"
 
@@ -134,8 +135,67 @@ static void applyLanguage(const QString &language)
     }
 }
 
+/// The window of the car user interface: a background layer surface over
+/// the whole output, or a plain window of the given size (WIDTHxHEIGHT).
+static void placeWindow(QQuickWindow *window, Car &car, bool layerShell, const QString &windowSize)
+{
+    if (layerShell) {
+        // A background layer surface over the whole output; negative
+        // margins extend it over the picture margins, so that it alone
+        // makes the picture sent to the car.
+        auto *layer = LayerShellQt::Window::get(window);
+        layer->setScope(QStringLiteral("linauto-ui"));
+        layer->setLayer(LayerShellQt::Window::LayerBackground);
+        layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom
+                                                        | LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight));
+        layer->setExclusiveZone(-1);
+        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        auto margins = [layer, &car] {
+            const QMargins m = car.pictureMargins();
+            layer->setMargins(QMargins(-m.left(), -m.top(), -m.right(), -m.bottom()));
+        };
+        margins();
+        QObject::connect(&car, &Car::marginsChanged, layer, margins);
+    } else {
+        const QStringList size = windowSize.split(QLatin1Char('x'));
+        window->resize(size.value(0).toInt() > 0 ? size.value(0).toInt() : 1280, size.value(1).toInt() > 0 ? size.value(1).toInt() : 480);
+    }
+}
+
+/// Safe mode (LINAUTO_UI_SAFE_MODE=1, set by the car compositor after
+/// repeated early ends): a notice without data sources of other programs.
+/// Quitting asks the compositor for the full user interface.
+static int runSafeMode(QGuiApplication &app, bool layerShell, const QString &windowSize)
+{
+    Settings settings(true);
+    applyLanguage(settings.language());
+    SessionState session;
+    Car car;
+    QQmlApplicationEngine engine;
+    KLocalization::setupLocalizedContext(&engine);
+    auto *ctx = engine.rootContext();
+    ctx->setContextProperty(QStringLiteral("layerShell"), layerShell);
+    ctx->setContextProperty(QStringLiteral("session"), &session);
+    ctx->setContextProperty(QStringLiteral("car"), &car);
+    ctx->setContextProperty(QStringLiteral("settings"), &settings);
+    engine.load(QUrl(QStringLiteral("qrc:/linauto/SafeMode.qml")));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window)
+        return 1;
+    placeWindow(window, car, layerShell, windowSize);
+    window->show();
+    return app.exec();
+}
+
 int main(int argc, char **argv)
 {
+    // Before anything that may block: the compositor checks from now on.
+    ShellCheck::hello();
+    const bool safeMode = qEnvironmentVariable("LINAUTO_UI_SAFE_MODE") == QLatin1String("1");
+    qunsetenv("LINAUTO_UI_SAFE_MODE");
+
     // 8 bits per colour without alpha: the buffers are XRGB8888, which the
     // car compositor passes to the encoder without composition (EGL may
     // otherwise pick RGB565).
@@ -172,6 +232,9 @@ int main(int argc, char **argv)
     parser.addOptions({windowOpt, simulateOpt, sectionOpt, screenshotOpt, delayOpt, nightOpt});
     parser.process(app);
     const bool layerShell = !parser.isSet(windowOpt);
+    ShellCheck::answer(&app);
+    if (safeMode)
+        return runSafeMode(app, layerShell, parser.value(windowOpt));
 
     Settings settings(true);
     CarPrivacy privacy(true);
@@ -242,27 +305,7 @@ int main(int argc, char **argv)
     if (parser.isSet(sectionOpt))
         hostInterface.ShowSection(parser.value(sectionOpt));
 
-    if (layerShell) {
-        // A background layer surface over the whole output; negative
-        // margins extend it over the picture margins, so that it alone
-        // makes the picture sent to the car.
-        auto *layer = LayerShellQt::Window::get(window);
-        layer->setScope(QStringLiteral("linauto-ui"));
-        layer->setLayer(LayerShellQt::Window::LayerBackground);
-        layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom
-                                                        | LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight));
-        layer->setExclusiveZone(-1);
-        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
-        auto margins = [layer, &car] {
-            const QMargins m = car.pictureMargins();
-            layer->setMargins(QMargins(-m.left(), -m.top(), -m.right(), -m.bottom()));
-        };
-        margins();
-        QObject::connect(&car, &Car::marginsChanged, layer, margins);
-    } else {
-        const QStringList size = parser.value(windowOpt).split(QLatin1Char('x'));
-        window->resize(size.value(0).toInt() > 0 ? size.value(0).toInt() : 1280, size.value(1).toInt() > 0 ? size.value(1).toInt() : 480);
-    }
+    placeWindow(window, car, layerShell, parser.value(windowOpt));
     window->show();
 
     if (parser.isSet(screenshotOpt)) {

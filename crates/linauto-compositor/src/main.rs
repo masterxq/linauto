@@ -10,10 +10,11 @@ mod carbus;
 mod gpu;
 mod input;
 mod render;
+mod shell;
 mod state;
 
 use std::io::{Read, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
@@ -120,6 +121,9 @@ fn main() -> Result<()> {
         .parse()?;
     // SAFETY: the session passes us this descriptor and nothing else owns it.
     let ipc = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    // Clients do not inherit the session socket.
+    // SAFETY: plain fcntl on a descriptor owned here.
+    unsafe { libc::fcntl(ipc.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     ipc.set_nonblocking(true)?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
@@ -219,9 +223,7 @@ fn main() -> Result<()> {
         render: render::Renderer::new(gpu)?,
         clock: None,
         frame_scheduled: false,
-        shell_command: opts.shell,
-        shell_started: false,
-        children: Vec::new(),
+        shell: shell::Shell::new(opts.shell),
         touch_slots: Vec::new(),
         bus,
         to_session: session_writer(ipc.try_clone()?),
@@ -269,13 +271,9 @@ fn main() -> Result<()> {
         state.space.refresh();
         state.popups.cleanup();
         let _ = state.display.flush_clients();
-        state.children.retain_mut(|c| !matches!(c.try_wait(), Ok(Some(_))));
     })?;
 
-    for mut c in st.children.drain(..) {
-        let _ = c.kill();
-        let _ = c.wait();
-    }
+    shell::stop(&mut st);
     log::info!("{} pictures encoded, {} of them from client buffers", st.render.pictures, st.render.direct_pictures);
     Ok(())
 }
@@ -369,11 +367,7 @@ fn handle_command(state: &mut State, m: ToCompositor) {
             state.bus.margins((logical(oy), logical(width - cw - ox), logical(height - ch - oy), logical(ox)));
             smithay::desktop::layer_map_for_output(&output).arrange();
             state.arrange_windows();
-            if !state.shell_started {
-                state.shell_started = true;
-                let cmd = state.shell_command.clone();
-                state.spawn(&cmd);
-            }
+            shell::car_connected(state);
         }
         ToCompositor::Start => {
             state.render.running = true;
@@ -383,6 +377,7 @@ fn handle_command(state: &mut State, m: ToCompositor) {
         ToCompositor::Release => {
             log::info!("car gone: encoder released, clients stay");
             state.render.release();
+            shell::car_released(state);
         }
         ToCompositor::Stop => state.render.running = false,
         ToCompositor::Credit(n) => {

@@ -15,6 +15,13 @@ void DBusTypes::registerTypes()
     qDBusRegisterMetaType<StringMapList>();
 }
 
+/// True if the next element can be read; an element of an unknown type
+/// would not be consumed and loop forever.
+static bool more(const QDBusArgument &arg)
+{
+    return !arg.atEnd() && arg.currentType() != QDBusArgument::UnknownType;
+}
+
 static QVariant demarshal(const QDBusArgument &arg)
 {
     switch (arg.currentType()) {
@@ -24,7 +31,7 @@ static QVariant demarshal(const QDBusArgument &arg)
     case QDBusArgument::ArrayType: {
         QVariantList list;
         arg.beginArray();
-        while (!arg.atEnd())
+        while (more(arg))
             list << demarshal(arg);
         arg.endArray();
         return list;
@@ -32,7 +39,7 @@ static QVariant demarshal(const QDBusArgument &arg)
     case QDBusArgument::MapType: {
         QVariantMap map;
         arg.beginMap();
-        while (!arg.atEnd()) {
+        while (more(arg)) {
             arg.beginMapEntry();
             const QVariant key = demarshal(arg);
             const QVariant value = demarshal(arg);
@@ -45,7 +52,7 @@ static QVariant demarshal(const QDBusArgument &arg)
     case QDBusArgument::StructureType: {
         QVariantList fields;
         arg.beginStructure();
-        while (!arg.atEnd())
+        while (more(arg))
             fields << demarshal(arg);
         arg.endStructure();
         return fields;

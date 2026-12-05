@@ -155,9 +155,16 @@ QStringList CarPrivacy::knownApplications() const
     return m_config->group(Applications).groupList();
 }
 
+bool CarPrivacy::validName(const QString &name)
+{
+    return !name.isEmpty() && name.size() <= 255 && !name.contains(QLatin1Char('/')) && name != QLatin1String(".") && name != QLatin1String("..");
+}
+
 QString CarPrivacy::key(const QString &desktopEntry, const QString &notifyRcName)
 {
-    if (!notifyRcName.isEmpty()) {
+    // Both names come from notifications of any program: only plain file
+    // names count.
+    if (validName(notifyRcName)) {
         // notifyrc files come with installed packages: read each once
         static QHash<QString, QString> keys;
         auto it = keys.constFind(notifyRcName);
@@ -166,15 +173,19 @@ QString CarPrivacy::key(const QString &desktopEntry, const QString &notifyRcName
             const QString path =
                 QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("knotifications6/%1.notifyrc").arg(notifyRcName));
             if (!path.isEmpty()) {
-                const QString entry = KConfig(path, KConfig::SimpleConfig).group(QStringLiteral("Global")).readEntry("DesktopEntry", QString());
-                k = entry.isEmpty() ? Services + QLatin1Char('/') + notifyRcName : Applications + QLatin1Char('/') + entry;
+                // The group refers to its KConfig, which has to outlive it.
+                const KConfig rc(path, KConfig::SimpleConfig);
+                const QString entry = rc.group(QStringLiteral("Global")).readEntry("DesktopEntry", QString());
+                k = !validName(entry) ? Services + QLatin1Char('/') + notifyRcName : Applications + QLatin1Char('/') + entry;
             }
+            // Names without a file are not kept: there may be any number.
+            if (k.isEmpty())
+                return validName(desktopEntry) ? Applications + QLatin1Char('/') + desktopEntry : QString();
             it = keys.insert(notifyRcName, k);
         }
-        if (!it->isEmpty())
-            return *it;
+        return *it;
     }
-    return desktopEntry.isEmpty() ? QString() : Applications + QLatin1Char('/') + desktopEntry;
+    return validName(desktopEntry) ? Applications + QLatin1Char('/') + desktopEntry : QString();
 }
 
 int CarPrivacy::hintLevel(const QString &hint)

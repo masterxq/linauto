@@ -8,6 +8,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QTimer>
 
 static const QString Prefix = QStringLiteral("org.mpris.MediaPlayer2.");
@@ -15,6 +16,8 @@ static const QString Path = QStringLiteral("/org/mpris/MediaPlayer2");
 static const QString Root = QStringLiteral("org.mpris.MediaPlayer2");
 static const QString PlayerIface = QStringLiteral("org.mpris.MediaPlayer2.Player");
 static const QString Props = QStringLiteral("org.freedesktop.DBus.Properties");
+/// Largest cover picture file.
+static const qint64 MaxPicture = 32 * 1024 * 1024;
 
 Media::Media(QObject *parent)
     : QObject(parent)
@@ -223,7 +226,11 @@ QUrl Media::artUrl() const
     if (!p)
         return {};
     const QUrl url(p->metadata.value(QStringLiteral("mpris:artUrl")).toString());
-    return url.isLocalFile() ? url : QUrl();
+    // Local pictures only; a FIFO or device would block the image reader.
+    if (!url.isLocalFile())
+        return {};
+    const QFileInfo file(url.toLocalFile());
+    return file.isFile() && file.size() <= MaxPicture ? url : QUrl();
 }
 
 bool Media::playing() const

@@ -1,5 +1,6 @@
 singleton Theme 1.0 Theme.qml
 Main 1.0 Main.qml
+SafeMode 1.0 SafeMode.qml
 Rail 1.0 Rail.qml
 ProjectionRail 1.0 ProjectionRail.qml
 TopBar 1.0 TopBar.qml

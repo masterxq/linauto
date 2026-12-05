@@ -31,6 +31,7 @@ Item {
                     size: Math.min(280, (page.height / Theme.u) - 330)
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.px(8)
                     text: media.hasPlayer ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
@@ -41,6 +42,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: [media.artist, media.album, media.identity].filter(s => s).join(" · ")
                     color: Theme.muted

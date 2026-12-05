@@ -8,11 +8,16 @@
 #include "session.h"
 #include "telephony.h"
 
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
 #include <QFile>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <sys/stat.h>
 
 class FakeContacts : public ContactSource
 {
@@ -218,6 +223,76 @@ private Q_SLOTS:
         QCOMPARE(banners.size(), 0);
         // Contacts stay available for calling.
         QCOMPARE(m_host->contacts().size(), 2);
+    }
+
+    void untrustedNotifications()
+    {
+        m_privacy->set(QString(), CarPrivacy::Full);
+        const int rows = m_apps->rowCount();
+        const QString fifo = m_dir.path() + QStringLiteral("/icon.png");
+        QCOMPARE(mkfifo(QFile::encodeName(fifo).constData(), 0600), 0);
+        const QString picture = m_dir.path() + QStringLiteral("/picture.png");
+        {
+            QFile f(picture);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        }
+        auto notify = [this](uint id, const QString &icon, const QString &app, const QString &summary, const QString &body) {
+            m_notifications->Notify(id, QStringLiteral("<b>Example</b>"), 0, icon, summary, body, {},
+                                    {{QStringLiteral("desktop-entry"), app}, {QStringLiteral("x-kde-appname"), QStringLiteral("../../../etc/x")}}, -1);
+        };
+        notify(1, fifo, QStringLiteral("../../../etc/passwd"), QString(10000, QLatin1Char('s')), QString(100000, QLatin1Char('b')));
+        notify(2, QStringLiteral("http://example.org/icon.png"), QStringLiteral("org.example.a"), QStringLiteral("t"), QStringLiteral("b"));
+        notify(3, QStringLiteral("file://") + picture, QStringLiteral("org.example.b"), QStringLiteral("t"), QStringLiteral("b"));
+        notify(4, QStringLiteral("dialog-information"), QStringLiteral("org.example.c"), QStringLiteral("t"), QStringLiteral("b"));
+        const QVariantList list = m_host->notifications();
+        QCOMPARE(list.size(), 4);
+        auto field = [&list](uint id, const char *key) {
+            for (const QVariant &v : list)
+                if (v.toMap().value(QStringLiteral("id")).toUInt() == id)
+                    return v.toMap().value(QLatin1String(key)).toString();
+            return QString();
+        };
+        // Texts cut, markup removed, unsafe icons replaced.
+        QVERIFY(field(1, "title").size() <= 201);
+        QVERIFY(field(1, "text").size() <= 2001);
+        QCOMPARE(field(1, "appName"), QStringLiteral("Example"));
+        QCOMPARE(field(1, "appIcon"), QStringLiteral("application-x-executable"));
+        QCOMPARE(field(2, "appIcon"), QStringLiteral("application-x-executable"));
+        QCOMPARE(field(3, "appIcon"), picture);
+        QCOMPARE(field(4, "appIcon"), QStringLiteral("dialog-information"));
+        // Names that are no plain file names, or of applications that are
+        // not installed, do not reach the settings list.
+        QCOMPARE(CarPrivacy::key(QStringLiteral("../a"), QStringLiteral("../b")), QString());
+        QCOMPARE(m_apps->rowCount(), rows);
+    }
+
+    void notificationsOnlyFromTheServer()
+    {
+        if (!QDBusConnection::sessionBus().isConnected())
+            QSKIP("no session bus");
+        // The watcher is registered while a car is connected (init).
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("other"));
+        QVERIFY(other.isConnected());
+        auto call = [&other](uint id) {
+            QDBusMessage m = QDBusMessage::createMethodCall(QDBusConnection::sessionBus().baseService(), QStringLiteral("/NotificationWatcher"),
+                                                            QStringLiteral("org.kde.NotificationWatcher"), QStringLiteral("Notify"));
+            m << id << QStringLiteral("x") << 0u << QString() << QStringLiteral("a") << QStringLiteral("b") << QStringList()
+              << QVariantMap{{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}} << -1;
+            // The test runs the receiving side's event loop: no waiting here.
+            return other.send(m);
+        };
+        m_privacy->set(QString(), CarPrivacy::Full);
+        QVERIFY(call(1));
+        QTest::qWait(500);
+        QVERIFY(m_host->notifications().isEmpty());
+        // The same call from the owner of the server name counts.
+        QVERIFY(other.registerService(QStringLiteral("org.freedesktop.Notifications")));
+        QTest::qWait(200);
+        QVERIFY(call(2));
+        QTRY_COMPARE(m_host->notifications().size(), 1);
+        other.unregisterService(QStringLiteral("org.freedesktop.Notifications"));
+        QDBusConnection::disconnectFromBus(QStringLiteral("other"));
     }
 
     void nothingStaysWithoutACar()

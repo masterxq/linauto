@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QDBusContext>
 #include <QDateTime>
 #include <QList>
 #include <QObject>
@@ -30,8 +31,9 @@ struct Notification {
 
 /// Notifications of all applications, as Plasma's notification server
 /// passes them to registered watchers (org.kde.NotificationManager). The
-/// watcher is registered only while active (a car is connected).
-class Notifications : public QObject
+/// watcher is registered only while active (a car is connected) and takes
+/// calls only from the server. Texts are cut to a length the car can show.
+class Notifications : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.NotificationWatcher")
@@ -57,9 +59,13 @@ Q_SIGNALS:
 
 private:
     void registerWatcher(bool on);
+    /// The call comes from the notification server (or not over D-Bus).
+    bool fromServer() const;
 
     bool m_active = false;
     bool m_registered = false;
     bool m_canReply = false;
+    /// Unique name of the notification server while active.
+    QString m_serverOwner;
     QList<Notification> m_list;
 };

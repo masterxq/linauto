@@ -79,6 +79,7 @@ Item {
                     implicitWidth: badgeText.implicitWidth + Theme.px(20)
                     implicitHeight: badgeText.implicitHeight + Theme.px(4)
                     Text {
+                        textFormat: Text.PlainText
                         id: badgeText
                         anchors.centerIn: parent
                         text: row.badge
@@ -104,6 +105,7 @@ Item {
             visible: row.meta !== "" || row.count > 0
             spacing: Theme.px(8)
             Text {
+                textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignRight
                 text: row.meta
                 color: Theme.muted
@@ -117,6 +119,7 @@ Item {
                 implicitHeight: Theme.px(32)
                 implicitWidth: Math.max(Theme.px(36), countText.implicitWidth + Theme.px(20))
                 Text {
+                    textFormat: Text.PlainText
                     id: countText
                     anchors.centerIn: parent
                     text: row.count

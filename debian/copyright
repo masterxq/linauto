@@ -10,6 +10,14 @@ Files: crates/linauto-compositor/protocols/kde-back-navigation-v1.xml
 Copyright: 2026 masterxq
 License: MIT
 
+Files: car/* data/dbus/*
+Copyright: 2026 masterxq
+License: LGPL-2.1-or-later
+
+Files: car/examples/* docs/car-apps/examples/*
+Copyright: 2026 masterxq
+License: CC0-1.0
+
 Files: vendor/*
 Copyright: the authors of the vendored Rust crates
 License: various
@@ -44,3 +52,20 @@ License: MIT
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
+
+License: LGPL-2.1-or-later
+ This library is free software; you can redistribute it and/or modify it
+ under the terms of the GNU Lesser General Public License as published by
+ the Free Software Foundation; either version 2.1 of the License, or (at
+ your option) any later version.
+ .
+ On Debian systems, the complete text of the GNU Lesser General Public
+ License version 2.1 can be found in "/usr/share/common-licenses/LGPL-2.1".
+
+License: CC0-1.0
+ To the extent possible under law, the authors have dedicated all copyright
+ and related and neighboring rights to this software to the public domain
+ worldwide. This software is distributed without any warranty.
+ .
+ On Debian systems, the complete text of the CC0 1.0 Universal license can
+ be found in "/usr/share/common-licenses/CC0-1.0".

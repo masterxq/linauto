@@ -583,17 +583,6 @@ async fn session_inner(
                             Err(e) => log::warn!("starting the video source: {e:#}"),
                         }
                     }
-                    // A compositor that just started may take a moment for
-                    // its first picture.
-                    let recovery = if v.source.is_some() && v.source_since.elapsed() > Duration::from_secs(3) {
-                        v.stream.watchdog(&mut phone)?
-                    } else {
-                        stream::Recovery::None
-                    };
-                    match recovery {
-                        stream::Recovery::None | stream::Recovery::Setup => {}
-                        stream::Recovery::Restart(out) => v.send_all(out),
-                    }
                     let el = v.last_report.elapsed();
                     if el >= Duration::from_secs(5) {
                         let n = v.stream.pictures - v.reported;

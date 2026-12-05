@@ -3,17 +3,29 @@
 //! The car accepts a fixed number of unacknowledged units (codec
 //! configuration and pictures). The compositor produces a picture only with
 //! a credit from the session; units that do not fit yet wait in a short
-//! queue here. Head units reset their decoder while they show their own
-//! screen: on the way back the stream starts over with the codec
-//! configuration and a keyframe. A car that does not acknowledge is waited
-//! for; the stream is not started over behind its back. A compositor that
-//! makes no pictures while the car has room for them is replaced
-//! ([`VideoStream::source_silent`]).
+//! queue here.
+//!
+//! Units go out only while the car grants projected video focus: a head
+//! unit discards what arrives before its focus notification without
+//! acknowledging it. The phone asks for the focus when the stream starts;
+//! cars that grant it on their own are answered the same way. Head units
+//! reset their decoder while they show their own screen: on the way back
+//! the stream starts over with the codec configuration and a keyframe.
+//!
+//! The parameter sets (SPS/PPS) travel only as codec configuration, the
+//! media data units carry the pictures alone, as from an Android encoder.
+//! Some head units take a data unit that starts with an SPS for codec
+//! configuration and never show the picture in it.
+//!
+//! A car that does not acknowledge is waited for; the stream is not started
+//! over behind its back. A compositor that makes no pictures while the car
+//! has room for them is replaced ([`VideoStream::source_silent`]).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use linauto_ipc::ToCompositor;
+use linauto_protocol::ids::video_focus;
 use linauto_protocol::phone::PhoneSession;
 use linauto_protocol::Error;
 
@@ -33,7 +45,7 @@ pub struct VideoStream {
     /// Codec configuration (SPS/PPS) of the stream.
     config: Option<Vec<u8>>,
     started: bool,
-    /// The car shows the projection.
+    /// The car granted projected video focus and shows the projection.
     projected: bool,
     /// Pictures are held back (phone locked and projection not allowed).
     blocked: bool,
@@ -46,10 +58,6 @@ pub struct VideoStream {
     pub dropped: u64,
 }
 
-fn has_parameter_sets(data: &[u8]) -> bool {
-    linauto_encode::nal_units(data).iter().any(|n| linauto_encode::nal_type(n) == Some(7))
-}
-
 impl VideoStream {
     pub fn new(channel: u8) -> Self {
         Self {
@@ -57,7 +65,7 @@ impl VideoStream {
             queue: VecDeque::new(),
             config: None,
             started: false,
-            projected: true,
+            projected: false,
             blocked: false,
             await_keyframe: false,
             last_picture: Instant::now(),
@@ -90,7 +98,8 @@ impl VideoStream {
     }
 
     /// Starts over: forgets what is in flight, codec configuration first,
-    /// then a keyframe. Returns the messages for the compositor.
+    /// then a keyframe. Only while projected. Returns the messages for the
+    /// compositor.
     fn restart(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
         phone.media_reset_credit(self.channel)?;
         self.queue.clear();
@@ -109,9 +118,14 @@ impl VideoStream {
     }
 
     /// The stream was started (media start sent after the car accepted the
-    /// setup).
+    /// setup). Without projected focus yet, asks the car for it; the stream
+    /// begins with the car's focus notification.
     pub fn on_started(&mut self, phone: &mut PhoneSession) -> Result<Vec<ToCompositor>, Error> {
         self.started = true;
+        if !self.projected {
+            phone.request_video_focus(self.channel, video_focus::PROJECTED)?;
+            return Ok(vec![ToCompositor::Stop]);
+        }
         self.restart(phone)
     }
 
@@ -130,7 +144,7 @@ impl VideoStream {
 
     pub fn on_config(&mut self, phone: &mut PhoneSession, config: Vec<u8>) -> Result<(), Error> {
         self.config = Some(config.clone());
-        if self.started {
+        if self.started && self.projected {
             self.queue.push_back(Unit::Config(config));
             self.flush(phone)?;
         }
@@ -150,17 +164,6 @@ impl VideoStream {
             self.dropped += 1;
             return Ok(vec![ToCompositor::Keyframe, ToCompositor::Credit(1)]);
         }
-        let data = match (&self.config, keyframe) {
-            // The parameter sets go in front of every keyframe: a decoder
-            // that was reset in between can start from it.
-            (Some(c), true) if !has_parameter_sets(&data) => {
-                let mut d = Vec::with_capacity(c.len() + data.len());
-                d.extend_from_slice(c);
-                d.extend_from_slice(&data);
-                d
-            }
-            _ => data,
-        };
         if keyframe {
             self.await_keyframe = false;
         }
@@ -194,8 +197,9 @@ impl VideoStream {
     /// Video focus from the car: `native` while it shows its own screen.
     pub fn on_focus(&mut self, phone: &mut PhoneSession, native: bool) -> Result<Vec<ToCompositor>, Error> {
         if native {
+            // The codec configuration goes out again on the way back.
             self.projected = false;
-            self.queue.retain(|u| matches!(u, Unit::Config(_)));
+            self.queue.clear();
             return Ok(vec![ToCompositor::Stop]);
         }
         if !self.projected {
@@ -237,7 +241,7 @@ mod tests {
     use super::*;
     use linauto_protocol::identity;
     use linauto_protocol::phone::{Event, PhoneConfig};
-    use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent, CH_VIDEO};
+    use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent, SimVideoFocus, CH_VIDEO};
     use linauto_protocol::tls::{PeerVerify, TlsConfig};
 
     const SPS: &[u8] = b"\0\0\0\x01\x67\x42sps\0\0\0\x01\x68pps";
@@ -253,6 +257,10 @@ mod tests {
 
     impl Pair {
         fn new() -> Self {
+            Self::with_focus(SimVideoFocus::AfterSetup)
+        }
+
+        fn with_focus(focus: SimVideoFocus) -> Self {
             let tls = |name: &str| {
                 let id = identity::create_self_signed(name, 1).unwrap();
                 let mut t = TlsConfig::new(id.cert_pem, id.key_pem);
@@ -260,13 +268,40 @@ mod tests {
                 t
             };
             let phone = PhoneSession::new(PhoneConfig::new(tls("phone"))).unwrap();
-            let mut car = HeadUnit::new(HeadUnitConfig::wide(tls("car"))).unwrap();
+            let mut cfg = HeadUnitConfig::wide(tls("car"));
+            cfg.video_focus = focus;
+            let mut car = HeadUnit::new(cfg).unwrap();
             car.start().unwrap();
             let mut p = Self { phone, car, phone_events: Vec::new(), car_events: Vec::new() };
             p.pump();
             p.phone.open_channel(CH_VIDEO).unwrap();
             p.pump();
             p
+        }
+
+        /// Starts the stream as the session does: focus notifications that
+        /// arrived before go to the stream first, then the media start and
+        /// the notifications that follow it.
+        fn start(&mut self, s: &mut VideoStream) -> Vec<ToCompositor> {
+            let mut out = self.focus(s);
+            self.phone.media_start(CH_VIDEO, 0).unwrap();
+            out.extend(s.on_started(&mut self.phone).unwrap());
+            self.pump();
+            out.extend(self.focus(s));
+            out
+        }
+
+        /// Passes the focus notifications received by the phone to the stream.
+        fn focus(&mut self, s: &mut VideoStream) -> Vec<ToCompositor> {
+            let modes: Vec<i32> =
+                self.phone_events.iter().filter_map(|e| if let Event::VideoFocus { mode, .. } = e { Some(*mode) } else { None }).collect();
+            self.phone_events.retain(|e| !matches!(e, Event::VideoFocus { .. }));
+            let mut out = Vec::new();
+            for m in modes {
+                let native = m == video_focus::NATIVE || m == video_focus::NATIVE_TRANSIENT;
+                out.extend(s.on_focus(&mut self.phone, native).unwrap());
+            }
+            out
         }
 
         fn pump(&mut self) {
@@ -316,9 +351,8 @@ mod tests {
     #[test]
     fn credits_count_the_codec_configuration() {
         let mut p = Pair::new();
-        p.phone.media_start(CH_VIDEO, 0).unwrap();
         let mut s = VideoStream::new(CH_VIDEO);
-        let out = s.on_started(&mut p.phone).unwrap();
+        let out = p.start(&mut s);
         assert_eq!(set_credit(&out), Some(4));
         // The compositor uses its four credits; with the configuration
         // that is one unit more than the car takes.
@@ -342,9 +376,8 @@ mod tests {
     #[test]
     fn return_from_the_native_screen() {
         let mut p = Pair::new();
-        p.phone.media_start(CH_VIDEO, 0).unwrap();
         let mut s = VideoStream::new(CH_VIDEO);
-        s.on_started(&mut p.phone).unwrap();
+        p.start(&mut s);
         s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
         s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
         p.pump();
@@ -365,7 +398,7 @@ mod tests {
         assert_eq!(set_credit(&out), Some(3));
         assert!(out.contains(&ToCompositor::Keyframe) && out.contains(&ToCompositor::Start));
         // A late P picture is dropped and its credit goes back; the
-        // keyframe carries the parameter sets.
+        // parameter sets go only as codec configuration.
         assert_eq!(s.on_picture(&mut p.phone, 2, false, P.to_vec()).unwrap(), vec![ToCompositor::Keyframe, ToCompositor::Credit(1)]);
         assert!(s.on_picture(&mut p.phone, 3, true, IDR.to_vec()).unwrap().is_empty());
         assert!(s.on_picture(&mut p.phone, 4, false, P.to_vec()).unwrap().is_empty());
@@ -374,18 +407,68 @@ mod tests {
         assert!(!p.car_events.iter().any(|e| matches!(e, SimEvent::VideoDiscarded { .. })));
         let got = p.received();
         assert_eq!(got.len(), 2);
-        assert!(got[0].starts_with(SPS) && got[0].ends_with(IDR));
+        assert_eq!(got[0], IDR);
         assert_eq!(got[1], P);
         p.acks(&mut s);
         assert_eq!(p.phone.media_unacked(CH_VIDEO), 0);
     }
 
+    /// Runs a stream start against a head unit that grants focus as given:
+    /// nothing goes out before the focus, then the codec configuration and
+    /// the pictures, every unit acknowledged, no parameter sets in the
+    /// pictures.
+    fn start_with_focus(focus: SimVideoFocus) {
+        let mut p = Pair::with_focus(focus);
+        let mut s = VideoStream::new(CH_VIDEO);
+        let out = p.start(&mut s);
+        assert!(p.car_events.contains(&SimEvent::VideoFocusRequested(video_focus::PROJECTED)));
+        assert!(out.contains(&ToCompositor::Start) && out.contains(&ToCompositor::Keyframe));
+        s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
+        s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
+        s.on_picture(&mut p.phone, 1, false, P.to_vec()).unwrap();
+        p.pump();
+        assert!(!p.car_events.iter().any(|e| matches!(e, SimEvent::VideoUnfocused | SimEvent::VideoDiscarded { .. })));
+        assert!(p.car_events.contains(&SimEvent::CodecConfig { channel: CH_VIDEO, data: SPS.to_vec() }));
+        assert_eq!(p.received(), vec![IDR.to_vec(), P.to_vec()]);
+        p.acks(&mut s);
+        assert_eq!(p.phone.media_unacked(CH_VIDEO), 0);
+    }
+
+    #[test]
+    fn focus_only_on_request() {
+        start_with_focus(SimVideoFocus::OnRequest);
+    }
+
+    #[test]
+    fn focus_after_the_media_start() {
+        start_with_focus(SimVideoFocus::AfterStart);
+    }
+
+    /// Codec configuration from the encoder before the car granted focus
+    /// waits for it.
+    #[test]
+    fn nothing_goes_out_before_the_focus() {
+        let mut p = Pair::with_focus(SimVideoFocus::OnRequest);
+        let mut s = VideoStream::new(CH_VIDEO);
+        p.phone.media_start(CH_VIDEO, 0).unwrap();
+        assert_eq!(s.on_started(&mut p.phone).unwrap(), vec![ToCompositor::Stop]);
+        s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
+        assert!(s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap().is_empty());
+        assert_eq!(p.phone.media_unacked(CH_VIDEO), 0);
+        p.pump();
+        assert!(!p.car_events.iter().any(|e| matches!(e, SimEvent::VideoUnfocused | SimEvent::CodecConfig { .. })));
+        let out = p.focus(&mut s);
+        assert_eq!(set_credit(&out), Some(3));
+        p.pump();
+        assert!(p.car_events.contains(&SimEvent::CodecConfig { channel: CH_VIDEO, data: SPS.to_vec() }));
+        assert_eq!(s.dropped, 1);
+    }
+
     #[test]
     fn a_silent_car_is_waited_for() {
         let mut p = Pair::new();
-        p.phone.media_start(CH_VIDEO, 0).unwrap();
         let mut s = VideoStream::new(CH_VIDEO);
-        s.on_started(&mut p.phone).unwrap();
+        p.start(&mut s);
         s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
         p.car.set_ack_media(false);
         s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
@@ -411,9 +494,8 @@ mod tests {
     #[test]
     fn silent_compositor() {
         let mut p = Pair::new();
-        p.phone.media_start(CH_VIDEO, 0).unwrap();
         let mut s = VideoStream::new(CH_VIDEO);
-        s.on_started(&mut p.phone).unwrap();
+        p.start(&mut s);
         s.on_config(&mut p.phone, SPS.to_vec()).unwrap();
         s.on_picture(&mut p.phone, 0, true, IDR.to_vec()).unwrap();
         p.pump();
@@ -436,9 +518,8 @@ mod tests {
         p.car.set_ack_media(true);
         // Phone locked with projection not allowed: no pictures wanted.
         let mut q = Pair::new();
-        q.phone.media_start(CH_VIDEO, 0).unwrap();
         let mut t = VideoStream::new(CH_VIDEO);
-        t.on_started(&mut q.phone).unwrap();
+        q.start(&mut t);
         t.set_blocked(true);
         assert!(!t.source_silent(&q.phone, later()));
         t.set_blocked(false);

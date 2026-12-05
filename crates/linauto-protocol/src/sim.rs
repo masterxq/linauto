@@ -28,6 +28,20 @@ pub struct HeadUnitConfig {
     pub microphone: Option<(u32, u32)>,
     /// Protocol version of the version request (major, minor).
     pub version: (u16, u16),
+    /// When the head unit grants projected video focus.
+    pub video_focus: SimVideoFocus,
+}
+
+/// When a simulated head unit grants projected video focus. Video units
+/// that arrive before are discarded without acknowledgement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SimVideoFocus {
+    /// Unsolicited, together with the reply to the media setup.
+    AfterSetup,
+    /// Unsolicited, after the media start.
+    AfterStart,
+    /// Only as the answer to a video focus request of the phone.
+    OnRequest,
 }
 
 impl HeadUnitConfig {
@@ -43,6 +57,7 @@ impl HeadUnitConfig {
             sensors: vec![sensor_type::DRIVING_STATUS, sensor_type::NIGHT_MODE, sensor_type::LOCATION],
             microphone: Some((16000, 1)),
             version: (1, 6),
+            video_focus: SimVideoFocus::AfterSetup,
         }
     }
 
@@ -97,6 +112,11 @@ pub enum SimEvent {
     /// Video data the decoder discarded (no codec configuration since the
     /// car showed its own screen); not acknowledged.
     VideoDiscarded { timestamp: u64 },
+    /// A video unit (codec configuration or picture) that arrived without
+    /// projected video focus; not acknowledged.
+    VideoUnfocused,
+    /// The phone asked for video focus.
+    VideoFocusRequested(i32),
     KeysRequested(Vec<i32>),
     SensorRequested(i32),
     AudioFocusRequested(i32),
@@ -115,12 +135,14 @@ pub struct HeadUnit {
     /// The video decoder was reset by the native screen and needs codec
     /// configuration before it decodes (and acknowledges) again.
     video_needs_config: bool,
+    /// Projected video focus granted.
+    video_projected: bool,
 }
 
 impl HeadUnit {
     pub fn new(cfg: HeadUnitConfig) -> Result<Self, Error> {
         let link = Link::new(Role::HeadUnit, &cfg.tls)?;
-        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false })
+        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false, video_projected: false })
     }
 
     /// Sends the version request that opens a session.
@@ -136,10 +158,16 @@ impl HeadUnit {
     /// return until codec configuration arrives.
     pub fn send_video_focus(&mut self, native: bool) -> Result<(), Error> {
         let mode = if native { ids::video_focus::NATIVE } else { ids::video_focus::PROJECTED };
-        if native {
+        self.set_video_focus(mode, true)
+    }
+
+    fn set_video_focus(&mut self, mode: i32, unsolicited: bool) -> Result<(), Error> {
+        let projected = mode == ids::video_focus::PROJECTED || mode == ids::video_focus::PROJECTED_NO_INPUT;
+        if self.video_projected && !projected {
             self.video_needs_config = true;
         }
-        let n = VideoFocusNotification { mode: Some(mode), unsolicited: Some(true) };
+        self.video_projected = projected;
+        let n = VideoFocusNotification { mode: Some(mode), unsolicited: Some(unsolicited) };
         self.send(CH_VIDEO, media::VIDEO_FOCUS_NOTIFICATION, &n)
     }
 
@@ -249,17 +277,26 @@ impl HeadUnit {
                 let max = if ch == CH_VIDEO { self.cfg.video_max_unacked } else { 1 };
                 let cfg = MediaConfig { status: MEDIA_CONFIG_READY, max_unacked: Some(max), config_indices: vec![0] };
                 self.send(ch, media::CONFIG, &cfg)?;
-                if ch == CH_VIDEO {
-                    let n = VideoFocusNotification { mode: Some(ids::video_focus::PROJECTED), unsolicited: Some(false) };
-                    self.send(ch, media::VIDEO_FOCUS_NOTIFICATION, &n)?;
+                if ch == CH_VIDEO && self.cfg.video_focus == SimVideoFocus::AfterSetup {
+                    self.set_video_focus(ids::video_focus::PROJECTED, false)?;
                 }
             }
             (ch, media::START) => {
                 let r: MediaStart = decode(&m.payload)?;
                 self.sessions[ch as usize] = r.session_id;
                 ev.push(SimEvent::MediaStarted { channel: ch, session: r.session_id, config_index: r.config_index });
+                if ch == CH_VIDEO && self.cfg.video_focus == SimVideoFocus::AfterStart {
+                    self.set_video_focus(ids::video_focus::PROJECTED, true)?;
+                }
+            }
+            (CH_VIDEO, media::VIDEO_FOCUS_REQUEST) => {
+                let r: VideoFocusRequest = decode(&m.payload)?;
+                let mode = r.mode.unwrap_or(ids::video_focus::PROJECTED);
+                ev.push(SimEvent::VideoFocusRequested(mode));
+                self.set_video_focus(mode, false)?;
             }
             (ch, media::STOP) => ev.push(SimEvent::MediaStopped { channel: ch }),
+            (CH_VIDEO, media::CODEC_CONFIG | media::DATA) if !self.video_projected => ev.push(SimEvent::VideoUnfocused),
             (ch, media::CODEC_CONFIG) if ch != CH_INPUT && ch != CH_SENSORS => {
                 ev.push(SimEvent::CodecConfig { channel: ch, data: m.payload });
                 if ch == CH_VIDEO {

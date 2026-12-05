@@ -6,6 +6,8 @@ own style (day and night colours, sizes for the car display, the language of the
 visibility settings of the phone before anything is shown. The application has no window in the car and
 draws nothing itself.
 
+![Chats of the example application with a conversation beside the list, night colours](../images/carapp-chats-night.png)
+
 | Document | Contents |
 |---|---|
 | [registration.md](registration.md) | desktop entry, D-Bus activation, one process for phone and car |
@@ -58,6 +60,8 @@ sequenceDiagram
   settings, "In the car") decide what is shown. The application never sees these settings.
 - **Nothing runs without a car.** The host calls applications only while a car is connected and the user
   uses them. After `Goodbye` an application started only for the car should quit.
+
+![Media library of the example application as a grid of covers](../images/carapp-library.png)
 
 ## What the host does for robustness
 

@@ -1,3 +1,17 @@
+linauto (0.3.0) unstable; urgency=medium
+
+  * What the car display shows comes from the notification settings of
+    Plasma (CarVisibility, globally and per application, levels as on the
+    lock screen: everything, only the sender, only the application,
+    nothing); the stricter of these and the lock screen hint of a
+    notification applies. The privacy rules of linauto are gone.
+  * Reading aloud is one setting for all messages; only what is shown is
+    read.
+  * With only the application visible, SMS show one entry without senders.
+  * Settings module "Car": colours, language and reading aloud.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 02:00:00 +0000
+
 linauto (0.2.0) unstable; urgency=medium
 
   * linauto-ui replaces linauto-shell: start screen, phone (ModemManager,

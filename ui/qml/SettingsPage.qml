@@ -2,39 +2,51 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Settings: appearance, language, "do not disturb", privacy rules. In the
-// car rules can only become stricter; looser ones are set on the phone.
+// Settings: appearance, language, "do not disturb", reading aloud and what
+// the car display shows (the notification settings of the phone). In the
+// car settings can only become stricter; looser ones are set on the phone.
 Item {
     id: page
 
-    readonly property var showOptions: [
-        { value: 0, text: i18nc("@option privacy show", "Content") },
-        { value: 1, text: i18nc("@option privacy show", "Sender only") },
-        { value: 2, text: i18nc("@option privacy show", "Nothing") }
+    // Levels of the notification settings: 1 everything, 2 only the sender,
+    // 3 only the application, 4 nothing.
+    readonly property var globalOptions: [
+        { value: 1, text: i18nc("@option car visibility", "Everything") },
+        { value: 2, text: i18nc("@option car visibility", "Sender") },
+        { value: 3, text: i18nc("@option car visibility", "App only") },
+        { value: 4, text: i18nc("@option car visibility", "Nothing") }
     ]
-    readonly property var callOptions: [
-        { value: 1, text: i18nc("@option privacy calls", "Show caller") },
-        { value: 2, text: i18nc("@option privacy calls", "Nothing") }
+    readonly property var appOptions: [
+        { value: 1, text: i18nc("@option car visibility of an application", "As for all") },
+        { value: 2, text: i18nc("@option car visibility", "Sender") },
+        { value: 3, text: i18nc("@option car visibility", "App only") },
+        { value: 4, text: i18nc("@option car visibility", "Nothing") }
     ]
     readonly property var speakOptions: [
         { value: 0, text: i18nc("@option read aloud", "Automatic") },
         { value: 1, text: i18nc("@option read aloud", "Ask") },
         { value: 2, text: i18nc("@option read aloud", "Never") }
     ]
-    readonly property var defaultOption: [{ value: -1, text: i18nc("@option follow the default rule", "Default") }]
     property string notice: ""
 
-    function lockedFor(app, axis, options) {
+    function lockedFor(key, options) {
         const locked = [];
         for (const o of options)
-            if (!settings.allowed(app, axis, o.value))
+            if (!privacy.allowed(key, o.value))
+                locked.push(o.value);
+        return locked;
+    }
+    function lockedSpeak() {
+        const locked = [];
+        for (const o of speakOptions)
+            if (!settings.readAloudAllowed(o.value))
                 locked.push(o.value);
         return locked;
     }
 
     Timer { id: noticeTimer; interval: 4000; onTriggered: page.notice = "" }
     function refuse() {
-        notice = i18nc("@info", "Rules can only become stricter in the car; relax them in the settings of the phone.");
+        notice = i18nc("@info", "Settings can only become stricter in the car; relax them in the settings of the phone.");
         noticeTimer.restart();
     }
 
@@ -102,29 +114,50 @@ Item {
                     Layout.fillHeight: true
                     clip: true
                     model: appList
-                    header: ruleRow
+                    header: Column {
+                        width: ListView.view.width
+                        Loader {
+                            width: parent.width
+                            sourceComponent: ruleRow
+                            onLoaded: {
+                                item.title = i18nc("@label car visibility", "All applications");
+                                item.kind = "all";
+                                item.options = page.globalOptions;
+                                item.value = Qt.binding(() => privacy.global);
+                            }
+                        }
+                        Loader {
+                            width: parent.width
+                            sourceComponent: ruleRow
+                            onLoaded: {
+                                item.title = i18nc("@label", "Read messages aloud");
+                                item.kind = "speak";
+                                item.options = page.speakOptions;
+                                item.value = Qt.binding(() => settings.readAloud);
+                            }
+                        }
+                    }
                     delegate: Loader {
-                        required property string appId
+                        required property string key
                         required property string name
                         required property string iconName
                         required property string kind
-                        required property int ownShow
-                        required property int ownSpeak
+                        required property int own
                         width: ListView.view.width
                         sourceComponent: ruleRow
                         onLoaded: {
-                            item.app = appId;
+                            item.key = key;
                             item.title = name;
                             item.icon = iconName;
                             item.kind = kind;
-                            item.showValue = Qt.binding(() => ownShow);
-                            item.speakValue = Qt.binding(() => ownSpeak);
+                            item.options = page.appOptions;
+                            item.value = Qt.binding(() => own);
                         }
                     }
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: page.notice !== "" ? page.notice : i18nc("@info", "Show: what appears on the car display. Read aloud: for messages, once reading aloud is available. In the car rules can only become stricter.")
+                    text: page.notice !== "" ? page.notice : i18nc("@info", "What the car display shows of notifications, messages and calls; the same settings as in the notification settings of the phone. Only what is shown is read aloud. In the car settings can only become stricter.")
                     color: page.notice !== "" ? Theme.bad : Theme.muted
                     font.pixelSize: Theme.px(21)
                     wrapMode: Text.Wrap
@@ -137,17 +170,19 @@ Item {
         id: ruleRow
         Item {
             id: rule
-            // "" = the default rule
-            property string app: ""
-            property string title: i18nc("@label privacy", "Default for all applications")
+            // settings entry of the notification settings, "" = all applications
+            property string key: ""
+            property string title: ""
             property string icon: ""
-            property string kind: "default"
-            property int showValue: { settings.revision; return settings.ownShow(""); }
-            property int speakValue: { settings.revision; return settings.ownSpeak(""); }
+            // all, speak, phone, sms, app
+            property string kind: "app"
+            property var options: []
+            property int value: 1
+            readonly property bool header: kind === "all" || kind === "speak"
             width: ListView.view ? ListView.view.width : 0
             implicitHeight: Math.max(Theme.px(104), grid.implicitHeight + Theme.px(16))
             Rectangle {
-                visible: rule.kind !== "default"
+                visible: rule.kind !== "all"
                 width: parent.width
                 height: 1
                 color: Theme.line
@@ -164,13 +199,13 @@ Item {
                 RowLayout {
                     spacing: Theme.px(20)
                     Avatar {
-                        visible: rule.kind !== "default"
+                        visible: !rule.header
                         size: 60
                         icon: rule.icon
                         colour: rule.kind === "phone" ? "#27ae60" : rule.kind === "sms" ? "#3498db" : "#7f8c8d"
                     }
                     Text {
-                        Layout.preferredWidth: Theme.px(rule.kind === "default" ? 300 : 220)
+                        Layout.preferredWidth: Theme.px(rule.header ? 300 : 220)
                         Layout.fillWidth: grid.columns === 1
                         text: rule.title
                         color: Theme.text
@@ -181,27 +216,18 @@ Item {
                         elide: Text.ElideRight
                     }
                 }
-                Flow {
-                    Layout.fillWidth: true
-                    layoutDirection: grid.columns === 2 ? Qt.RightToLeft : Qt.LeftToRight
-                    spacing: Theme.px(12)
-                    Segmented {
-                        visible: rule.kind !== "phone"
-                        fontSize: 20
-                        options: (rule.kind === "default" ? [] : page.defaultOption).concat(page.speakOptions)
-                        current: rule.speakValue
-                        locked: { settings.revision; return page.lockedFor(rule.app, "speak", options); }
-                        onChosen: value => settings.setRule(rule.app, "speak", value)
-                        onRefused: page.refuse()
+                Segmented {
+                    Layout.alignment: grid.columns === 2 ? Qt.AlignRight : Qt.AlignLeft
+                    fontSize: 20
+                    options: rule.options
+                    current: rule.value
+                    locked: {
+                        privacy.revision;
+                        settings.readAloud;
+                        return rule.kind === "speak" ? page.lockedSpeak() : page.lockedFor(rule.key, rule.options);
                     }
-                    Segmented {
-                        fontSize: 20
-                        options: (rule.kind === "default" ? [] : page.defaultOption).concat(rule.kind === "phone" ? page.callOptions : page.showOptions)
-                        current: rule.kind === "phone" && rule.showValue === 0 ? 1 : rule.showValue
-                        locked: { settings.revision; return page.lockedFor(rule.app, "show", options); }
-                        onChosen: value => settings.setRule(rule.app, "show", value)
-                        onRefused: page.refuse()
-                    }
+                    onChosen: value => rule.kind === "speak" ? settings.setReadAloud(value) : privacy.set(rule.key, value)
+                    onRefused: page.refuse()
                 }
             }
         }

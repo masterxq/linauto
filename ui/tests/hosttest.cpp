@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The privacy rules and "do not disturb" as the car user interface gets
-// the data, with sources that deliver test data.
+// The visibility in the car and "do not disturb" as the car user interface
+// gets the data, with sources that deliver test data.
 #include "applist.h"
 #include "host.h"
 #include "media.h"
+#include "privacy.h"
 #include "session.h"
-#include "settings.h"
 #include "telephony.h"
 
 #include <QFile>
@@ -82,8 +82,8 @@ private Q_SLOTS:
     {
         QVERIFY(m_dir.isValid());
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
-        QFile::remove(m_dir.path() + QStringLiteral("/linauto/uirc"));
-        m_settings = new Settings(false);
+        QFile::remove(m_dir.path() + QStringLiteral("/plasmanotifyrc"));
+        m_privacy = new CarPrivacy(false);
         m_session = new SessionState;
         m_contacts = new FakeContacts;
         m_sms = new FakeSms;
@@ -91,9 +91,9 @@ private Q_SLOTS:
         m_telephony = new Telephony;
         m_media = new Media;
         m_notifications = new Notifications;
-        m_apps = new AppList(m_settings);
-        m_host = new Host(m_settings, m_session, m_contacts, m_sms, m_history, m_telephony, m_media, m_notifications, m_apps);
-        m_settings->setRule(QString(), QStringLiteral("show"), Settings::Sender);
+        m_apps = new AppList(m_privacy);
+        m_host = new Host(m_privacy, m_session, m_contacts, m_sms, m_history, m_telephony, m_media, m_notifications, m_apps);
+        m_privacy->set(QString(), CarPrivacy::Sender);
         m_session->simulate({{QStringLiteral("Connected"), true}, {QStringLiteral("DoNotDisturb"), false}});
     }
 
@@ -108,7 +108,7 @@ private Q_SLOTS:
         delete m_sms;
         delete m_contacts;
         delete m_session;
-        delete m_settings;
+        delete m_privacy;
     }
 
     void senderOnlyHidesContent()
@@ -126,7 +126,7 @@ private Q_SLOTS:
 
     void contentShowsText()
     {
-        m_settings->setRule(m_sms->ownerApp(), QStringLiteral("show"), Settings::Content);
+        m_privacy->set(QString(), CarPrivacy::Full);
         const QVariantMap c = m_host->conversations().first().toMap();
         QCOMPARE(c.value(QStringLiteral("preview")).toString(), QStringLiteral("Bring the key"));
         m_host->openConversation(c.value(QStringLiteral("key")).toString());
@@ -135,9 +135,22 @@ private Q_SLOTS:
         QCOMPARE(m_sms->sent, QStringList{QStringLiteral("015100000001:On my way.")});
     }
 
+    void applicationOnlyHidesSenders()
+    {
+        m_privacy->set(CarPrivacy::key(CarPrivacy::SmsApp, CarPrivacy::SmsNotifyRc), CarPrivacy::Application);
+        QCOMPARE(m_host->conversations().size(), 1);
+        const QVariantMap c = m_host->conversations().first().toMap();
+        QVERIFY(c.value(QStringLiteral("key")).toString().isEmpty());
+        QVERIFY(!c.value(QStringLiteral("title")).toString().contains(QLatin1String("Anna")));
+        QCOMPARE(c.value(QStringLiteral("unread")).toInt(), 2);
+        QCOMPARE(m_host->unread(), 2);
+        m_host->openConversation(QStringLiteral("015100000001"));
+        QVERIFY(m_host->conversation().isEmpty());
+    }
+
     void nothingHidesTheApplication()
     {
-        m_settings->setRule(m_sms->ownerApp(), QStringLiteral("show"), Settings::Nothing);
+        m_privacy->set(CarPrivacy::key(CarPrivacy::SmsApp, CarPrivacy::SmsNotifyRc), CarPrivacy::Hidden);
         QVERIFY(m_host->conversations().isEmpty());
         QCOMPARE(m_host->unread(), 0);
     }
@@ -148,38 +161,47 @@ private Q_SLOTS:
         QCOMPARE(m_host->recentCalls().first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Anna Berger"));
         QVERIFY(m_host->recentCalls().first().toMap().value(QStringLiteral("missed")).toBool());
         QCOMPARE(m_host->frequent().first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Anna Berger"));
-        m_settings->setRule(Settings::PhoneApp, QStringLiteral("show"), Settings::Nothing);
+        // The setting of the dialer's notifications
+        m_privacy->set(QStringLiteral("Services/") + CarPrivacy::PhoneNotifyRc, CarPrivacy::Application);
         QVERIFY(m_host->recentCalls().isEmpty());
         QVERIFY(m_host->frequent().isEmpty());
     }
 
-    void notificationsFollowTheRules()
+    void notificationsFollowTheSettings()
     {
         QSignalSpy banners(m_host, &Host::banner);
-        auto notify = [this](uint id, const QString &app, const QString &visibility) {
+        auto notify = [this](uint id, const QString &app, const QString &visibility, const QString &category) {
             QVariantMap hints{{QStringLiteral("desktop-entry"), app}};
             if (!visibility.isEmpty())
                 hints.insert(QStringLiteral("x-kde-lock-screen-visibility"), visibility);
-            m_notifications->Notify(id, app, 0, QString(), QStringLiteral("Anna"), QStringLiteral("Secret text"), {}, hints, -1);
+            if (!category.isEmpty())
+                hints.insert(QStringLiteral("category"), category);
+            m_notifications->Notify(id, QStringLiteral("Example"), 0, QString(), QStringLiteral("Anna"), QStringLiteral("Secret text"), {}, hints, -1);
         };
-        m_settings->setRule(QString(), QStringLiteral("show"), Settings::Content);
-        m_settings->setRule(QStringLiteral("org.example.hidden"), QStringLiteral("show"), Settings::Nothing);
-        notify(1, QStringLiteral("org.example.chat"), QString());
-        notify(2, QStringLiteral("org.example.hidden"), QString());
-        notify(3, QStringLiteral("org.kde.spacebar"), QString());
-        notify(4, QStringLiteral("org.example.private"), QStringLiteral("private"));
+        m_privacy->set(QString(), CarPrivacy::Full);
+        m_privacy->set(QStringLiteral("Applications/org.example.hidden"), CarPrivacy::Hidden);
+        notify(1, QStringLiteral("org.example.chat"), QString(), QString());
+        notify(2, QStringLiteral("org.example.hidden"), QString(), QString());
+        notify(3, QStringLiteral("org.kde.spacebar"), QString(), QString());
+        notify(4, QStringLiteral("org.example.private"), QStringLiteral("sender"), QStringLiteral("im.received"));
+        notify(5, QStringLiteral("org.example.news"), QStringLiteral("sender"), QString());
         const QVariantList list = m_host->notifications();
-        QCOMPARE(list.size(), 2);
-        QCOMPARE(list[0].toMap().value(QStringLiteral("id")).toUInt(), 4u);
-        QVERIFY(list[0].toMap().value(QStringLiteral("hidden")).toBool());
-        QVERIFY(list[0].toMap().value(QStringLiteral("text")).toString() != QStringLiteral("Secret text"));
-        QCOMPARE(list[1].toMap().value(QStringLiteral("text")).toString(), QStringLiteral("Secret text"));
-        QCOMPARE(banners.size(), 2);
+        QCOMPARE(list.size(), 3);
+        // A message: the sender
+        QCOMPARE(list[1].toMap().value(QStringLiteral("id")).toUInt(), 4u);
+        QVERIFY(list[1].toMap().value(QStringLiteral("hidden")).toBool());
+        QCOMPARE(list[1].toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Anna"));
+        QVERIFY(list[1].toMap().value(QStringLiteral("text")).toString() != QStringLiteral("Secret text"));
+        // Not a message: only the application
+        QCOMPARE(list[0].toMap().value(QStringLiteral("id")).toUInt(), 5u);
+        QCOMPARE(list[0].toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Example"));
+        QCOMPARE(list[2].toMap().value(QStringLiteral("text")).toString(), QStringLiteral("Secret text"));
+        QCOMPARE(banners.size(), 3);
     }
 
     void doNotDisturbEmptiesTheLists()
     {
-        m_settings->setRule(QString(), QStringLiteral("show"), Settings::Content);
+        m_privacy->set(QString(), CarPrivacy::Full);
         m_notifications->Notify(1, QStringLiteral("x"), 0, QString(), QStringLiteral("a"), QStringLiteral("b"), {},
                                 {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}}, -1);
         QVERIFY(!m_host->notifications().isEmpty());
@@ -210,7 +232,7 @@ private Q_SLOTS:
 
 private:
     QTemporaryDir m_dir;
-    Settings *m_settings = nullptr;
+    CarPrivacy *m_privacy = nullptr;
     SessionState *m_session = nullptr;
     FakeContacts *m_contacts = nullptr;
     FakeSms *m_sms = nullptr;

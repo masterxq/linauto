@@ -7,16 +7,6 @@ msgstr ""
 "Language: de\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/core/applist.cpp:27
-msgctxt "@label privacy rule of the built-in function"
-msgid "Phone calls"
-msgstr "Anrufe"
-
-#: src/core/applist.cpp:29
-msgctxt "@label privacy rule of the built-in function"
-msgid "SMS"
-msgstr "SMS"
-
 #: src/core/host.cpp:75
 msgctxt "@title group SMS"
 msgid "Group message"
@@ -366,31 +356,6 @@ msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: qml/SettingsPage.qml:11
-msgctxt "@option privacy show"
-msgid "Content"
-msgstr "Inhalt"
-
-#: qml/SettingsPage.qml:12
-msgctxt "@option privacy show"
-msgid "Sender only"
-msgstr "Nur Absender"
-
-#: qml/SettingsPage.qml:13
-msgctxt "@option privacy show"
-msgid "Nothing"
-msgstr "Nichts"
-
-#: qml/SettingsPage.qml:16
-msgctxt "@option privacy calls"
-msgid "Show caller"
-msgstr "Anrufer zeigen"
-
-#: qml/SettingsPage.qml:17
-msgctxt "@option privacy calls"
-msgid "Nothing"
-msgstr "Nichts"
-
 #: qml/SettingsPage.qml:20
 msgctxt "@option read aloud"
 msgid "Automatic"
@@ -405,16 +370,6 @@ msgstr "Nachfragen"
 msgctxt "@option read aloud"
 msgid "Never"
 msgstr "Nie"
-
-#: qml/SettingsPage.qml:24
-msgctxt "@option follow the default rule"
-msgid "Default"
-msgstr "Vorgabe"
-
-#: qml/SettingsPage.qml:37
-msgctxt "@info"
-msgid "Rules can only become stricter in the car; relax them in the settings of the phone."
-msgstr "Im Auto lassen sich Regeln nur verschärfen; lockern geht in den Einstellungen des Telefons."
 
 #: qml/SettingsPage.qml:51
 msgctxt "@title"
@@ -471,41 +426,6 @@ msgctxt "@title"
 msgid "Privacy in the car"
 msgstr "Privatsphäre im Auto"
 
-#: qml/SettingsPage.qml:127
-msgctxt "@info"
-msgid "Show: what appears on the car display. Read aloud: for messages, once reading aloud is available. In the car rules can only become stricter."
-msgstr "Anzeigen: was auf dem Fahrzeugbildschirm erscheint. Vorlesen: für Nachrichten, sobald Vorlesen verfügbar ist. Im Auto lassen sich Regeln nur verschärfen."
-
-#: qml/SettingsPage.qml:142
-msgctxt "@label privacy"
-msgid "Default for all applications"
-msgstr "Vorgabe für alle Apps"
-
-#: kcm/ui/main.qml:12
-msgctxt "@item:inlistbox privacy show"
-msgid "Content"
-msgstr "Inhalt"
-
-#: kcm/ui/main.qml:13
-msgctxt "@item:inlistbox privacy show"
-msgid "Sender only"
-msgstr "Nur Absender"
-
-#: kcm/ui/main.qml:14
-msgctxt "@item:inlistbox privacy show"
-msgid "Nothing"
-msgstr "Nichts"
-
-#: kcm/ui/main.qml:17
-msgctxt "@item:inlistbox privacy calls"
-msgid "Show caller"
-msgstr "Anrufer zeigen"
-
-#: kcm/ui/main.qml:18
-msgctxt "@item:inlistbox privacy calls"
-msgid "Nothing"
-msgstr "Nichts"
-
 #: kcm/ui/main.qml:21
 msgctxt "@item:inlistbox read aloud"
 msgid "Automatic"
@@ -520,16 +440,6 @@ msgstr "Nachfragen"
 msgctxt "@item:inlistbox read aloud"
 msgid "Never"
 msgstr "Nie"
-
-#: kcm/ui/main.qml:25
-msgctxt "@item:inlistbox follow the default rule"
-msgid "Default"
-msgstr "Vorgabe"
-
-#: kcm/ui/main.qml:36
-msgctxt "@label"
-msgid "Do not disturb:"
-msgstr "Nicht stören:"
 
 #: kcm/ui/main.qml:41
 msgctxt "@label"
@@ -561,22 +471,79 @@ msgctxt "@item:inlistbox language"
 msgid "Language of the phone"
 msgstr "Sprache des Telefons"
 
-#: kcm/ui/main.qml:55
-msgctxt "@title:group"
-msgid "Privacy in the car"
-msgstr "Privatsphäre im Auto"
-
-#: kcm/ui/main.qml:58
-msgctxt "@label"
-msgid "Show by default:"
-msgstr "Anzeigen (Vorgabe):"
-
-#: kcm/ui/main.qml:65
-msgctxt "@label"
-msgid "Read aloud by default:"
-msgstr "Vorlesen (Vorgabe):"
-
-#: kcm/ui/main.qml:125
+#, kde-format
 msgctxt "@info"
-msgid "Show: what an application may bring onto the car display. Read aloud: for messages, once reading aloud is available. In the car itself, rules can only become stricter."
-msgstr "Anzeigen: was eine App auf den Fahrzeugbildschirm bringen darf. Vorlesen: für Nachrichten, sobald Vorlesen verfügbar ist. Im Auto selbst lassen sich Regeln nur verschärfen."
+msgid "%1 new message"
+msgid_plural "%1 new messages"
+msgstr[0] "%1 neue Nachricht"
+msgstr[1] "%1 neue Nachrichten"
+
+#, kde-format
+msgctxt "@info"
+msgid "Settings can only become stricter in the car; relax them in the settings of the phone."
+msgstr "Im Auto lassen sich Einstellungen nur verschärfen; lockern geht in den Einstellungen des Telefons."
+
+#, kde-format
+msgctxt "@info"
+msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
+msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, steht in den Einstellungen der Benachrichtigungen, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
+
+#, kde-format
+msgctxt "@info"
+msgid "What the car display shows of notifications, messages and calls; the same settings as in the notification settings of the phone. Only what is shown is read aloud. In the car settings can only become stricter."
+msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt; dieselben Einstellungen wie bei den Benachrichtigungen am Telefon. Vorgelesen wird nur, was angezeigt wird. Im Auto lassen sich Einstellungen nur verschärfen."
+
+#, kde-format
+msgctxt "@label"
+msgid "Read messages aloud"
+msgstr "Nachrichten vorlesen"
+
+#, kde-format
+msgctxt "@label"
+msgid "Read messages aloud:"
+msgstr "Nachrichten vorlesen:"
+
+#, kde-format
+msgctxt "@label car visibility"
+msgid "All applications"
+msgstr "Alle Anwendungen"
+
+#, kde-format
+msgctxt "@label privacy setting of the built-in function"
+msgid "Phone calls"
+msgstr "Anrufe"
+
+#, kde-format
+msgctxt "@label privacy setting of the built-in function"
+msgid "SMS"
+msgstr "SMS"
+
+#, kde-format
+msgctxt "@option car visibility"
+msgid "App only"
+msgstr "Nur App"
+
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Everything"
+msgstr "Alles"
+
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Nothing"
+msgstr "Nichts"
+
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Sender"
+msgstr "Absender"
+
+#, kde-format
+msgctxt "@option car visibility of an application"
+msgid "As for all"
+msgstr "Wie alle"
+
+#, kde-format
+msgctxt "@title SMS without sender"
+msgid "SMS"
+msgstr "SMS"

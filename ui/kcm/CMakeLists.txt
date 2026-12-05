@@ -1,5 +1,5 @@
 # Settings module "Car" for Plasma (System Settings, Plasma Mobile
-# settings): the same privacy and display settings as in the car.
+# settings): the settings that exist only in the car.
 # A module plugin, loaded at run time.
 set(BUILD_SHARED_LIBS ON)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugins)

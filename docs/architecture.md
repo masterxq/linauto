@@ -86,10 +86,11 @@ flowchart TB
 
 - **Media:** every MPRIS player; the car shows title, artist, cover (local files) and the controls.
 - **Notifications:** Plasma's notification server passes every notification to registered watchers;
-  `linauto-ui` registers only while a car is connected. Hints used: `desktop-entry` (privacy rule of the
-  application), `x-kde-public-summary` (text shown at "sender only"), `x-kde-lock-screen-visibility`
-  (`private` caps at sender only, `secret` hides), inline reply actions (answered from the car only if the
-  server offers `InvokeReply`).
+  `linauto-ui` registers only while a car is connected. Hints used: `desktop-entry` and `x-kde-appname`
+  (the entry of the application in the notification settings), `category` (only messages show a sender),
+  `x-kde-public-summary` (shown instead of the summary at "only the sender"), `x-kde-lock-screen-visibility`
+  (`full`, `sender`, `application`, `hidden`; limits the car as it limits the lock screen), inline reply
+  actions (answered from the car only if the server offers `InvokeReply`).
 - **Projection:** applications whose desktop file has `X-Linauto-Car=true` (or that are listed in
   `~/.config/linauto/apps`) run as normal Wayland windows in the car compositor.
 - **Templates:** a D-Bus interface through which applications describe screens for the car is planned and
@@ -113,9 +114,9 @@ flowchart LR
         con["ContactSource<br/>→ KPeopleContacts"]
     end
 
-    host["Host<br/>privacy rules, do not disturb,<br/>numbers → names"]
+    host["Host<br/>visibility in the car, do not disturb,<br/>numbers → names"]
     qml["Pages of the car user interface"]
-    rules["~/.config/linauto/uirc<br/>(car and settings module)"]
+    rules["~/.config/plasmanotifyrc<br/>CarVisibility (notification settings)"]
     dnd["Session1.DoNotDisturb<br/>(Plasma notification inhibition)"]
 
     mm -- "received SMS" --> spacebar
@@ -143,21 +144,44 @@ flowchart LR
   store read directly) is a second implementation of the same interface; nothing else changes.
   `VCardDirContacts` (a directory of vCard files, environment `LINAUTO_UI_CONTACTS_DIR`) serves the
   simulator and tests.
-- **Rules in one place.** `Host` applies the privacy rules and "do not disturb" before anything reaches
-  the pages: hidden content never enters QML. Without a car the sources are inactive and the lists empty.
+- **Visibility in one place.** `Host` applies the visibility in the car and "do not disturb" before
+  anything reaches the pages: hidden content never enters QML. Without a car the sources are inactive and
+  the lists empty.
 
-## Privacy rules and "do not disturb"
+## Visibility in the car and "do not disturb"
 
-| Rule | Show | Read aloud |
-|---|---|---|
-| Default for all applications | content, sender only, nothing | automatic, ask, never |
-| Per application (desktop file id) | default, or one of the above | default, or one of the above |
-| Phone calls | show caller, nothing | – |
+```mermaid
+flowchart LR
+    kcm["Notification settings of Plasma<br/>(Privacy: In the car;<br/>per application: In the car)"]
+    carset["Settings section in the car<br/>(only stricter)"]
+    rc["~/.config/plasmanotifyrc<br/>[Notifications] CarVisibility<br/>[Applications][desktop entry] CarVisibility<br/>[Services][notifyrc name] CarVisibility"]
+    hint["Notification hint<br/>x-kde-lock-screen-visibility"]
+    host["Host: the strictest applies"]
+    kcm -- "writes" --> rc
+    carset -- "writes" --> rc
+    rc -- "file watch" --> host
+    hint --> host
+```
 
-- "Sender only": lists show sender and "new message" (or the public summary of a notification);
-  conversations show no text. "Nothing": the application does not appear (calls: "Call" without name).
-- In the car rules can only become stricter; the settings module on the phone (System Settings / Plasma
-  Mobile settings, "Car") changes them freely. Both write `~/.config/linauto/uirc` and follow its changes.
+The car is one more view of Plasma's notification privacy, next to the lock screen, popups and the
+history. The levels are those of the lock screen:
+
+| Level | Notifications | SMS | Calls |
+|---|---|---|---|
+| Everything | summary and text, replies | conversations with text | caller, call lists |
+| Only the sender | sender (summary of messages or public summary), "new message" | senders, "new message", no text | caller, call lists |
+| Only the application | name of the application, "new notification" | one entry "SMS" with the number of new messages | "Call" without caller, no call lists |
+| Nothing | not shown | not shown, not counted | "Call" without caller, no call lists |
+
+- The setting for all applications (default: only the sender) and the one of the application (only
+  stricter) are set in the notification settings of the phone. An application is configured where the
+  notification settings list it: under its notifyrc name if its notifyrc file names no desktop entry
+  (calls: `plasma-dialer`, SMS: `spacebar`), otherwise under its desktop entry; the stricter of both
+  applies. A notification can limit itself with `x-kde-lock-screen-visibility`. Notifications that are not
+  messages (categories `im`, `email`, `call`) and have no public summary show at most the application.
+- In the car settings can only become stricter; loosening them is possible only on the phone.
+- Reading aloud (automatic, ask, never) is one setting for all messages in `~/.config/linauto/uirc`
+  (settings module "Car" and the car settings); only what the car display shows of a message is read.
 - "Do not disturb" is the switch of the phone (Plasma's notification inhibition, the Plasma Mobile quick
   setting). While it is on, the car shows no messages, no notifications, no incoming calls and no contacts
   on the start screen, and no notification sounds reach the car. It can be switched in the car settings

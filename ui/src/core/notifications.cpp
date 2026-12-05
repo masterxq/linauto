@@ -83,11 +83,13 @@ void Notifications::Notify(uint id, const QString &appName, uint replacesId, con
         n.app.chop(8);
     if (n.app.isEmpty())
         n.app = appName;
+    n.notifyRc = hints.value(QStringLiteral("x-kde-appname")).toString();
     n.appIcon = appIcon;
     n.summary = plainText(summary);
     n.body = plainText(body);
     n.publicSummary = hints.value(QStringLiteral("x-kde-public-summary")).toString();
     n.visibility = hints.value(QStringLiteral("x-kde-lock-screen-visibility")).toString();
+    n.category = hints.value(QStringLiteral("category")).toString();
     n.conversation = hints.value(QStringLiteral("x-kde-conversation-id")).toString();
     n.time = QDateTime::currentDateTime();
     for (int i = 0; i + 1 < actions.size(); i += 2)

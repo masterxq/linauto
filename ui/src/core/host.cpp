@@ -3,8 +3,8 @@
 #include "applist.h"
 #include "media.h"
 #include "phonenumber.h"
+#include "privacy.h"
 #include "session.h"
-#include "settings.h"
 #include "telephony.h"
 
 #include <KLocalizedString>
@@ -14,10 +14,10 @@
 static const int ConversationMessages = 50;
 static const int RecentCalls = 50;
 
-Host::Host(Settings *settings, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
+Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
            Telephony *telephony, Media *media, Notifications *notifications, AppList *apps, QObject *parent)
     : QObject(parent)
-    , m_settings(settings)
+    , m_privacy(privacy)
     , m_session(session)
     , m_contacts(contacts)
     , m_sms(sms)
@@ -29,10 +29,10 @@ Host::Host(Settings *settings, SessionState *session, ContactSource *contacts, S
 {
     connect(m_session, &SessionState::changed, this, [this] {
         updateActive();
-        // "Do not disturb" and the rules decide what the lists show.
+        // "Do not disturb" and the visibility decide what the lists show.
         rebuildAll();
     });
-    connect(m_settings, &Settings::changed, this, &Host::rebuildAll);
+    connect(m_privacy, &CarPrivacy::changed, this, &Host::rebuildAll);
     connect(m_contacts, &ContactSource::changed, this, [this] {
         m_contactData = m_contacts->contacts();
         rebuildContacts();
@@ -69,14 +69,16 @@ Host::Host(Settings *settings, SessionState *session, ContactSource *contacts, S
             for (const SmsChat &c : chats) {
                 if (c.numbers != numbers || c.lastSentByMe)
                     continue;
-                const int show = m_settings->show(m_sms->ownerApp());
-                if (show == Settings::Nothing || doNotDisturb())
+                const int visibility = smsVisibility();
+                if (visibility == CarPrivacy::Hidden || doNotDisturb())
                     return;
-                const QString title = numbers.size() == 1 ? displayName(numbers.first()) : i18nc("@title group SMS", "Group message");
+                QString title = numbers.size() == 1 ? displayName(numbers.first()) : i18nc("@title group SMS", "Group message");
+                if (visibility == CarPrivacy::Application)
+                    title = i18nc("@title SMS without sender", "SMS");
                 Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("sms")},
-                               {QStringLiteral("key"), numbers.join(QLatin1Char('~'))},
+                               {QStringLiteral("key"), visibility == CarPrivacy::Application ? QString() : numbers.join(QLatin1Char('~'))},
                                {QStringLiteral("title"), title},
-                               {QStringLiteral("text"), show == Settings::Content ? c.lastText : i18nc("@info", "New message")},
+                               {QStringLiteral("text"), visibility == CarPrivacy::Full ? c.lastText : i18nc("@info", "New message")},
                                {QStringLiteral("icon"), QStringLiteral("mail-message")}});
                 return;
             }
@@ -99,20 +101,17 @@ Host::Host(Settings *settings, SessionState *session, ContactSource *contacts, S
         Q_EMIT listsChanged();
     });
     connect(m_notifications, &Notifications::added, this, [this](const Notification &n) {
-        m_apps->note(n.app);
-        if (n.app == m_sms->ownerApp() || n.app == Settings::PhoneApp || doNotDisturb())
+        m_apps->note(n.app, n.notifyRc);
+        if (n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp || doNotDisturb())
             return;
-        const int show = Settings::capped(m_settings->show(n.app), n.visibility);
-        if (show == Settings::Nothing)
+        const Shown shown = this->shown(n);
+        if (shown.hidden)
             return;
         ++m_unseenNotifications;
-        QString text = n.body;
-        if (show != Settings::Content)
-            text = n.publicSummary.isEmpty() ? i18nc("@info", "New notification") : n.publicSummary;
         Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("notification")},
                        {QStringLiteral("id"), n.id},
-                       {QStringLiteral("title"), n.summary.isEmpty() ? n.appName : n.summary},
-                       {QStringLiteral("text"), text},
+                       {QStringLiteral("title"), shown.title},
+                       {QStringLiteral("text"), shown.text},
                        {QStringLiteral("appName"), n.appName},
                        {QStringLiteral("icon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon}});
     });
@@ -275,12 +274,75 @@ void Host::rebuildContacts()
     Q_EMIT contactsChanged();
 }
 
+int Host::smsVisibility() const
+{
+    return m_privacy->visibility(m_sms->ownerApp(), m_sms->ownerApp() == CarPrivacy::SmsApp ? CarPrivacy::SmsNotifyRc : QString());
+}
+
+int Host::phoneVisibility() const
+{
+    return m_privacy->visibility(CarPrivacy::PhoneApp, CarPrivacy::PhoneNotifyRc);
+}
+
+Host::Shown Host::shown(const Notification &n) const
+{
+    int visibility = m_privacy->visibility(n.app, n.notifyRc, n.visibility);
+    // As on the lock screen: only messages have a sender in their summary.
+    const bool message = n.category == QLatin1String("im") || n.category.startsWith(QLatin1String("im."))
+        || n.category == QLatin1String("email") || n.category.startsWith(QLatin1String("email.")) || n.category == QLatin1String("call")
+        || n.category.startsWith(QLatin1String("call.")) || n.category == QLatin1String("x-kde.incoming-call");
+    if (visibility == CarPrivacy::Sender && n.publicSummary.isEmpty() && !message)
+        visibility = CarPrivacy::Application;
+    Shown s;
+    switch (visibility) {
+    case CarPrivacy::Full:
+        s.title = n.summary.isEmpty() ? n.appName : n.summary;
+        s.text = n.body;
+        s.content = true;
+        break;
+    case CarPrivacy::Sender:
+        s.title = n.publicSummary.isEmpty() ? n.summary : n.publicSummary;
+        s.text = message ? i18nc("@info", "New message") : i18nc("@info", "New notification");
+        break;
+    case CarPrivacy::Application:
+        s.title = n.appName;
+        s.text = i18nc("@info", "New notification");
+        break;
+    default:
+        s.hidden = true;
+    }
+    return s;
+}
+
 void Host::rebuildConversations()
 {
     m_conversations.clear();
-    const int show = m_settings->show(m_sms->ownerApp());
-    if (doNotDisturb() || show == Settings::Nothing)
+    const int visibility = smsVisibility();
+    if (doNotDisturb() || visibility == CarPrivacy::Hidden)
         return;
+    if (visibility == CarPrivacy::Application) {
+        // One entry for all conversations, without senders.
+        int unread = 0;
+        QDateTime last;
+        for (const SmsChat &c : std::as_const(m_chats)) {
+            unread += c.unread;
+            last = qMax(last, c.lastTime);
+        }
+        if (m_chats.isEmpty())
+            return;
+        m_conversations << QVariantMap{{QStringLiteral("key"), QString()},
+                                       {QStringLiteral("title"), i18nc("@title SMS without sender", "SMS")},
+                                       {QStringLiteral("photo"), QString()},
+                                       {QStringLiteral("initials"), QString()},
+                                       {QStringLiteral("colour"), QStringLiteral("#3498db")},
+                                       {QStringLiteral("preview"), unread ? i18ncp("@info", "%1 new message", "%1 new messages", unread)
+                                                                          : i18nc("@info", "Content hidden")},
+                                       {QStringLiteral("hidden"), true},
+                                       {QStringLiteral("time"), formatTime(last)},
+                                       {QStringLiteral("unread"), unread}};
+        return;
+    }
+    const bool content = visibility == CarPrivacy::Full;
     QList<SmsChat> chats = m_chats;
     std::sort(chats.begin(), chats.end(), [](const SmsChat &a, const SmsChat &b) { return a.lastTime > b.lastTime; });
     for (const SmsChat &c : std::as_const(chats)) {
@@ -295,13 +357,13 @@ void Host::rebuildConversations()
                  {QStringLiteral("colour"), colour(names.join(QString()))}};
         }
         QString preview;
-        if (show == Settings::Content)
+        if (content)
             preview = c.lastSentByMe ? i18nc("@info own message in a preview", "You: %1", c.lastText) : c.lastText;
         else
             preview = c.unread ? i18nc("@info", "New message") : i18nc("@info", "Content hidden");
         m.insert(QStringLiteral("key"), c.numbers.join(QLatin1Char('~')));
         m.insert(QStringLiteral("preview"), preview);
-        m.insert(QStringLiteral("hidden"), show != Settings::Content);
+        m.insert(QStringLiteral("hidden"), !content);
         m.insert(QStringLiteral("time"), formatTime(c.lastTime));
         m.insert(QStringLiteral("unread"), c.unread);
         m_conversations << m;
@@ -315,23 +377,20 @@ void Host::rebuildNotifications()
         return;
     for (const Notification &n : m_notifications->list()) {
         // Messages and calls appear through their built-in functions.
-        if (n.app == m_sms->ownerApp() || n.app == Settings::PhoneApp)
+        if (n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp)
             continue;
-        const int show = Settings::capped(m_settings->show(n.app), n.visibility);
-        if (show == Settings::Nothing)
+        const Shown shown = this->shown(n);
+        if (shown.hidden)
             continue;
-        QString text = n.body;
-        if (show != Settings::Content)
-            text = n.publicSummary.isEmpty() ? i18nc("@info", "New notification") : n.publicSummary;
         m_notificationList << QVariantMap{{QStringLiteral("id"), n.id},
                                           {QStringLiteral("app"), n.app},
                                           {QStringLiteral("appName"), n.appName},
                                           {QStringLiteral("appIcon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon},
-                                          {QStringLiteral("title"), n.summary.isEmpty() ? n.appName : n.summary},
-                                          {QStringLiteral("text"), text},
-                                          {QStringLiteral("hidden"), show != Settings::Content},
+                                          {QStringLiteral("title"), shown.title},
+                                          {QStringLiteral("text"), shown.text},
+                                          {QStringLiteral("hidden"), !shown.content},
                                           {QStringLiteral("time"), formatTime(n.time)},
-                                          {QStringLiteral("replyable"), n.replyable && show == Settings::Content}};
+                                          {QStringLiteral("replyable"), n.replyable && shown.content}};
     }
 }
 
@@ -339,7 +398,8 @@ void Host::rebuildCalls()
 {
     m_recentCalls.clear();
     m_frequent.clear();
-    if (doNotDisturb() || m_settings->show(Settings::PhoneApp) == Settings::Nothing)
+    // Callers are senders: the lists need at least the sender.
+    if (doNotDisturb() || phoneVisibility() > CarPrivacy::Sender)
         return;
     QHash<QString, int> counts;
     QHash<QString, QString> numberOf;
@@ -376,11 +436,12 @@ void Host::rebuildConversation()
         Q_EMIT conversationChanged();
         return;
     }
-    const int show = m_settings->show(m_sms->ownerApp());
-    if (doNotDisturb() || show == Settings::Nothing) {
+    const int visibility = smsVisibility();
+    if (doNotDisturb() || visibility > CarPrivacy::Sender) {
         Q_EMIT conversationChanged();
         return;
     }
+    const bool content = visibility == CarPrivacy::Full;
     QVariantMap m = m_openNumbers.size() == 1 ? personFields(m_openNumbers.first()) : QVariantMap{};
     if (m_openNumbers.size() != 1)
         for (const QVariant &c : std::as_const(m_conversations))
@@ -388,13 +449,13 @@ void Host::rebuildConversation()
                 m = c.toMap();
     m.insert(QStringLiteral("key"), m_openNumbers.join(QLatin1Char('~')));
     m.insert(QStringLiteral("numbers"), m_openNumbers);
-    m.insert(QStringLiteral("hidden"), show != Settings::Content);
+    m.insert(QStringLiteral("hidden"), !content);
     QVariantList messages;
     int received = 0;
     for (const SmsMessage &s : std::as_const(m_openMessages)) {
         if (!s.sentByMe)
             ++received;
-        if (show != Settings::Content)
+        if (!content)
             continue;
         QString text = s.text;
         if (s.attachment)
@@ -421,7 +482,7 @@ void Host::rebuildCall()
         // made or answered on the phone are.
         if (!(ringing && doNotDisturb())) {
             const QString number = m_telephony->callNumber();
-            const bool hide = m_settings->show(Settings::PhoneApp) == Settings::Nothing;
+            const bool hide = phoneVisibility() > CarPrivacy::Sender;
             if (hide) {
                 m_call = {{QStringLiteral("title"), i18nc("@title call without caller", "Call")},
                           {QStringLiteral("photo"), QString()},
@@ -446,7 +507,7 @@ void Host::rebuildCall()
 void Host::recount()
 {
     int n = 0;
-    if (!doNotDisturb() && m_settings->show(m_sms->ownerApp()) != Settings::Nothing)
+    if (!doNotDisturb() && smsVisibility() != CarPrivacy::Hidden)
         for (const SmsChat &c : std::as_const(m_chats))
             n += c.unread;
     if (!m_notificationList.isEmpty())

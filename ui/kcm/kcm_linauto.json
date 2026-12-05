@@ -1,13 +1,13 @@
 {
     "KPlugin": {
-        "Description": "Privacy and display of the car user interface",
-        "Description[de]": "Privatsphäre und Darstellung der Fahrzeugoberfläche",
+        "Description": "Display and reading aloud of the car user interface",
+        "Description[de]": "Darstellung und Vorlesen der Fahrzeugoberfläche",
         "FormFactors": ["handset", "tablet", "desktop"],
         "Icon": "car",
         "Name": "Car",
         "Name[de]": "Auto"
     },
-    "X-KDE-Keywords": "car,Android Auto,linauto,privacy,do not disturb",
-    "X-KDE-Keywords[de]": "Auto,Fahrzeug,Android Auto,linauto,Privatsphäre,Nicht stören",
+    "X-KDE-Keywords": "car,Android Auto,linauto,read aloud,language",
+    "X-KDE-Keywords[de]": "Auto,Fahrzeug,Android Auto,linauto,Vorlesen,Sprache",
     "X-KDE-System-Settings-Parent-Category": "applications"
 }

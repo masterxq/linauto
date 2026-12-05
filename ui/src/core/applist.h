@@ -4,20 +4,22 @@
 #include <QAbstractListModel>
 #include <QHash>
 
-class Settings;
+class CarPrivacy;
 
-/// Applications that can bring something into the car, for the privacy
-/// rules: the built-in phone and SMS functions, applications with a rule,
-/// applications Plasma has seen sending notifications and those seen by
-/// the car user interface.
+/// Applications that can bring something into the car, with their entry in
+/// the notification settings: the built-in phone and SMS functions,
+/// applications with a car setting of their own, applications Plasma has
+/// seen sending notifications and those seen by the car user interface.
 class AppList : public QAbstractListModel
 {
     Q_OBJECT
 
 public:
-    enum Roles { AppIdRole = Qt::UserRole + 1, NameRole, IconRole, KindRole, OwnShowRole, OwnSpeakRole, ShowRole, SpeakRole };
+    /// key: the settings entry (CarPrivacy), own: its own level, visibility:
+    /// the level that applies.
+    enum Roles { KeyRole = Qt::UserRole + 1, NameRole, IconRole, KindRole, OwnRole, VisibilityRole };
 
-    explicit AppList(Settings *settings, QObject *parent = nullptr);
+    explicit AppList(CarPrivacy *privacy, QObject *parent = nullptr);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -27,10 +29,9 @@ public:
     void retranslate();
 
     /// Adds an application seen in this session.
-    void note(const QString &appId);
+    void note(const QString &desktopEntry, const QString &notifyRcName);
 
-    /// Name and icon of a desktop file id (falls back to the id).
-    static QString appName(const QString &appId);
+    /// Icon of a desktop file id (falls back to a generic icon).
     static QString appIcon(const QString &appId);
 
 private:
@@ -40,11 +41,12 @@ private:
         QString name;
         QString icon;
     };
-    const Entry &entry(const QString &appId);
+    const Entry &entry(const QString &key);
+    static Entry readEntry(const QString &key);
 
-    Settings *m_settings;
-    QStringList m_apps;
-    /// Names and icons from the desktop files, read once per application.
+    CarPrivacy *m_privacy;
+    QStringList m_keys;
+    /// Names and icons from desktop and notifyrc files, read once per entry.
     QHash<QString, Entry> m_entries;
     QStringList m_seen;
 };

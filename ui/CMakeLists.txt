@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-ui VERSION 0.2.0 LANGUAGES CXX)
+project(linauto-ui VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,11 +23,12 @@ option(BUILD_TESTING "Build the tests" ON)
 
 add_definitions(-DTRANSLATION_DOMAIN="linauto")
 
-# Data sources, privacy rules and settings: everything without QML, shared
+# Data sources, visibility in the car and settings: everything without QML, shared
 # by the car user interface, the settings module and the tests.
 add_library(linauto-host STATIC
     src/core/phonenumber.cpp
     src/core/settings.cpp
+    src/core/privacy.cpp
     src/core/applist.cpp
     src/core/contacts.cpp
     src/core/sms.cpp

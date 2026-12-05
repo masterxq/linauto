@@ -10,14 +10,18 @@ struct Notification {
     uint id = 0;
     /// Desktop file id of the sending application, else its name.
     QString app;
+    /// notifyrc name of the sending application (x-kde-appname).
+    QString notifyRc;
     QString appName;
     QString appIcon;
     QString summary;
     QString body;
     /// Replacement text for locked screens (x-kde-public-summary).
     QString publicSummary;
-    /// x-kde-lock-screen-visibility: "public", "private", "secret" or "".
+    /// x-kde-lock-screen-visibility: "full", "sender", "application",
+    /// "hidden" or "".
     QString visibility;
+    QString category;
     QString conversation;
     QDateTime time;
     /// The sender offers an inline reply.

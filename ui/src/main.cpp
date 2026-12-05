@@ -10,6 +10,7 @@
 #include "media.h"
 #include "notifications.h"
 #include "session.h"
+#include "privacy.h"
 #include "settings.h"
 #include "sms.h"
 #include "telephony.h"
@@ -131,12 +132,13 @@ int main(int argc, char **argv)
     const bool layerShell = !parser.isSet(windowOpt);
 
     Settings settings(true);
+    CarPrivacy privacy(true);
     applyLanguage(settings.language());
 
     SessionState session;
     Car car;
     AppModel apps(&car);
-    AppList appList(&settings);
+    AppList appList(&privacy);
     // Contacts: KPeople; a directory of vCard files for the simulator.
     const QString contactDir = qEnvironmentVariable("LINAUTO_UI_CONTACTS_DIR");
     ContactSource *contacts = contactDir.isEmpty() ? static_cast<ContactSource *>(new KPeopleContacts(&app))
@@ -146,7 +148,7 @@ int main(int argc, char **argv)
     Telephony telephony;
     Media media;
     Notifications notifications;
-    Host host(&settings, &session, contacts, &sms, &history, &telephony, &media, &notifications, &appList);
+    Host host(&privacy, &session, contacts, &sms, &history, &telephony, &media, &notifications, &appList);
     if (parser.isSet(simulateOpt)) {
         session.simulate({{QStringLiteral("Connected"), true}, {QStringLiteral("NightMode"), parser.isSet(nightOpt)}});
         host.setForcedActive(true);
@@ -167,6 +169,7 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("apps"), &apps);
     ctx->setContextProperty(QStringLiteral("appList"), &appList);
     ctx->setContextProperty(QStringLiteral("settings"), &settings);
+    ctx->setContextProperty(QStringLiteral("privacy"), &privacy);
     ctx->setContextProperty(QStringLiteral("media"), &media);
     ctx->setContextProperty(QStringLiteral("host"), &host);
     ctx->setContextProperty(QStringLiteral("hostInterface"), &hostInterface);

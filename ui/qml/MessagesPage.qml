@@ -26,6 +26,11 @@ Item {
         host.closeConversation();
     }
     function openConversation(key) {
+        // An entry without key stands for all conversations (no senders shown).
+        if (key === "") {
+            closeAll();
+            return;
+        }
         selectedNotification = null;
         selectedKey = key;
         host.openConversation(key);
@@ -93,7 +98,7 @@ Item {
                     ListRow {
                         width: parent.width
                         separator: !entry.first
-                        selected: entry.modelData.kind === "sms" ? entry.modelData.key === page.selectedKey
+                        selected: entry.modelData.kind === "sms" ? entry.modelData.key !== "" && entry.modelData.key === page.selectedKey
                                                                  : page.selectedNotification !== null && page.selectedNotification.id === entry.modelData.id
                         title: entry.modelData.title
                         subtitle: entry.modelData.text

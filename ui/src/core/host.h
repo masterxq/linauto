@@ -12,14 +12,15 @@
 #include <QVariantList>
 
 class AppList;
+class CarPrivacy;
 class Media;
 class SessionState;
-class Settings;
 class Telephony;
 
 /// The data the car user interface shows, from the data sources, with the
-/// privacy rules and "do not disturb" applied. This is the only place where
-/// the rules are enforced: the user interface gets nothing it may not show.
+/// visibility in the car (CarPrivacy) and "do not disturb" applied. This is
+/// the only place where they are enforced: the user interface gets nothing
+/// it may not show.
 /// Sources are active only while a car is connected; without a car the
 /// lists are empty and nothing is kept.
 class Host : public QObject
@@ -29,7 +30,8 @@ class Host : public QObject
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY listsChanged)
     Q_PROPERTY(bool smsAvailable READ smsAvailable NOTIFY listsChanged)
     /// SMS conversations: key, title, photo, initials, colour, preview,
-    /// time, unread, hidden (content not shown).
+    /// time, unread, hidden (content not shown). With only the application
+    /// visible one entry without key stands for all of them.
     Q_PROPERTY(QVariantList conversations READ conversations NOTIFY listsChanged)
     /// Notifications of applications: id, app, appName, appIcon, title,
     /// text, time, hidden, replyable.
@@ -48,7 +50,7 @@ class Host : public QObject
     Q_PROPERTY(bool canReplyToNotifications READ canReplyToNotifications NOTIFY listsChanged)
 
 public:
-    Host(Settings *settings, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
+    Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, SmsSource *sms, CallHistorySource *history,
          Telephony *telephony, Media *media, Notifications *notifications, AppList *apps, QObject *parent = nullptr);
 
     bool active() const { return m_active; }
@@ -118,8 +120,18 @@ private:
     void recount();
     Person person(const QString &number) const;
     QVariantMap personFields(const QString &number) const;
+    int smsVisibility() const;
+    int phoneVisibility() const;
+    /// What the car shows of a notification.
+    struct Shown {
+        QString title;
+        QString text;
+        bool content = false;
+        bool hidden = false;
+    };
+    Shown shown(const Notification &n) const;
 
-    Settings *m_settings;
+    CarPrivacy *m_privacy;
     SessionState *m_session;
     ContactSource *m_contacts;
     SmsSource *m_sms;

@@ -52,7 +52,9 @@ keypad; calls through ModemManager, the call audio stays on the phone),
 messages (SMS of the Spacebar service, notifications of applications,
 replies with prepared texts), media (MPRIS players) and settings (colours
 following the car's night mode or fixed, language, "do not disturb",
-privacy rules per application). Applications enabled for the car can still
+reading aloud, what the car display shows). What the car display shows of
+notifications, messages and calls is part of Plasma's notification settings
+(globally and per application, as for the lock screen). Applications enabled for the car can still
 be shown by projecting their window. How it works and how applications
 appear in the car: [docs/architecture.md](docs/architecture.md).
 

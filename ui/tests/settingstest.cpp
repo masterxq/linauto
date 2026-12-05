@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "applist.h"
+#include "privacy.h"
 #include "settings.h"
 
+#include <KConfig>
+#include <KConfigGroup>
+#include <QFile>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -19,77 +23,108 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(false);
     }
 
+    void init()
+    {
+        QFile::remove(m_dir.path() + QStringLiteral("/plasmanotifyrc"));
+        QFile::remove(m_dir.path() + QStringLiteral("/linauto/uirc"));
+    }
+
     void defaults()
     {
+        CarPrivacy p(false);
+        QCOMPARE(p.global(), int(CarPrivacy::Sender));
+        QCOMPARE(p.own(QStringLiteral("Applications/org.example.app")), int(CarPrivacy::Full));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.app"), QString()), int(CarPrivacy::Sender));
         Settings s(false);
-        QCOMPARE(s.show(QString()), int(Settings::Sender));
-        QCOMPARE(s.speak(QString()), int(Settings::SpeakAsk));
-        QCOMPARE(s.show(QStringLiteral("org.example.app")), int(Settings::Sender));
-        QCOMPARE(s.ownShow(QStringLiteral("org.example.app")), -1);
+        QCOMPARE(s.readAloud(), int(Settings::SpeakAsk));
     }
 
-    void appRuleOverridesDefault()
+    void readsTheNotificationSettings()
     {
-        Settings s(false);
-        QVERIFY(s.setRule(QString(), QStringLiteral("show"), Settings::Content));
-        QVERIFY(s.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), Settings::Nothing));
-        QCOMPARE(s.show(QStringLiteral("org.example.other")), int(Settings::Content));
-        QCOMPARE(s.show(QStringLiteral("org.example.chat")), int(Settings::Nothing));
-        // Back to the default
-        QVERIFY(s.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), -1));
-        QCOMPARE(s.show(QStringLiteral("org.example.chat")), int(Settings::Content));
-        // The default cannot be "follow the default"
-        QVERIFY(!s.setRule(QString(), QStringLiteral("show"), -1));
+        // As the notification settings of Plasma write them
+        {
+            KConfig c(m_dir.path() + QStringLiteral("/plasmanotifyrc"), KConfig::SimpleConfig);
+            c.group(QStringLiteral("Notifications")).writeEntry("CarVisibility", 1);
+            c.group(QStringLiteral("Applications")).group(QStringLiteral("org.example.chat")).writeEntry("CarVisibility", 3);
+            c.group(QStringLiteral("Services")).group(QStringLiteral("examplemail")).writeEntry("CarVisibility", 4);
+        }
+        CarPrivacy p(false);
+        QCOMPARE(p.global(), int(CarPrivacy::Full));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.other"), QString()), int(CarPrivacy::Full));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.chat"), QString()), int(CarPrivacy::Application));
+        // desktop entry and notifyrc name: the stricter entry
+        QCOMPARE(p.visibility(QStringLiteral("org.example.chat"), QStringLiteral("examplemail")), int(CarPrivacy::Hidden));
+        QCOMPARE(p.ownKeys().size(), 2);
     }
 
-    void callsShowNoContent()
+    void stricterOfSettingAndHint()
     {
-        Settings s(false);
-        QVERIFY(s.setRule(Settings::PhoneApp, QStringLiteral("show"), Settings::Content));
-        QCOMPARE(s.show(Settings::PhoneApp), int(Settings::Sender));
+        CarPrivacy p(false);
+        QVERIFY(p.set(QString(), CarPrivacy::Full));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.app"), QString(), QStringLiteral("sender")), int(CarPrivacy::Sender));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.app"), QString(), QStringLiteral("unknown")), int(CarPrivacy::Hidden));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.app"), QString(), QStringLiteral("full")), int(CarPrivacy::Full));
+        QVERIFY(p.set(QStringLiteral("Applications/org.example.app"), CarPrivacy::Application));
+        QCOMPARE(p.visibility(QStringLiteral("org.example.app"), QString(), QStringLiteral("sender")), int(CarPrivacy::Application));
+        // Back to "as for all applications"
+        QVERIFY(p.set(QStringLiteral("Applications/org.example.app"), CarPrivacy::Full));
+        QCOMPARE(p.ownKeys().size(), 0);
+        // Only entries of the notification settings
+        QVERIFY(!p.set(QStringLiteral("Privacy/org.example.app"), CarPrivacy::Hidden));
     }
 
-    void strictOnlyRefusesLooserRules()
+    void strictOnlyRefusesLooserSettings()
     {
-        Settings phone(false);
-        QVERIFY(phone.setRule(QString(), QStringLiteral("show"), Settings::Sender));
-        QVERIFY(phone.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), -1));
-        Settings car(true);
-        QVERIFY(!car.allowed(QStringLiteral("org.example.chat"), QStringLiteral("show"), Settings::Content));
-        QVERIFY(!car.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), Settings::Content));
-        QVERIFY(car.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), Settings::Nothing));
-        // Following the default (sender only) is looser than nothing.
-        QVERIFY(!car.setRule(QStringLiteral("org.example.chat"), QStringLiteral("show"), -1));
-        QVERIFY(!car.setRule(QString(), QStringLiteral("show"), Settings::Content));
-        QVERIFY(car.setRule(QString(), QStringLiteral("show"), Settings::Nothing));
+        CarPrivacy phone(false);
+        QVERIFY(phone.set(QString(), CarPrivacy::Sender));
+        CarPrivacy car(true);
+        const QString chat = QStringLiteral("Applications/org.example.chat");
+        QVERIFY(!car.allowed(QString(), CarPrivacy::Full));
+        QVERIFY(car.allowed(chat, CarPrivacy::Full)); // "as for all" is still only the sender
+        QVERIFY(car.set(chat, CarPrivacy::Hidden));
+        QVERIFY(!car.set(chat, CarPrivacy::Sender));
+        QVERIFY(!car.set(chat, CarPrivacy::Full));
+        QVERIFY(car.set(QString(), CarPrivacy::Application));
+        QVERIFY(!car.set(QString(), CarPrivacy::Sender));
         // The phone may loosen again.
-        QVERIFY(phone.setRule(QString(), QStringLiteral("show"), Settings::Content));
+        QVERIFY(phone.set(chat, CarPrivacy::Full));
+        QVERIFY(phone.set(QString(), CarPrivacy::Full));
+        Settings carSettings(true);
+        QVERIFY(carSettings.setReadAloud(Settings::SpeakNever));
+        QVERIFY(!carSettings.setReadAloud(Settings::SpeakAuto));
+        Settings phoneSettings(false);
+        QVERIFY(phoneSettings.setReadAloud(Settings::SpeakAuto));
     }
 
     void otherInstanceFollows()
     {
-        Settings a(false);
-        Settings b(false);
-        QSignalSpy spy(&b, &Settings::changed);
-        QVERIFY(a.setRule(QStringLiteral("org.example.mail"), QStringLiteral("speak"), Settings::SpeakNever));
+        CarPrivacy a(false);
+        CarPrivacy b(false);
+        QVERIFY(a.set(QString(), CarPrivacy::Full)); // the file exists from here on
+        QSignalSpy spy(&b, &CarPrivacy::changed);
         QVERIFY(spy.wait(2000));
-        QCOMPARE(b.speak(QStringLiteral("org.example.mail")), int(Settings::SpeakNever));
+        spy.clear();
+        QVERIFY(a.set(QStringLiteral("Services/examplemail"), CarPrivacy::Hidden));
+        QVERIFY(spy.wait(2000));
+        QCOMPARE(b.visibility(QString(), QStringLiteral("examplemail")), int(CarPrivacy::Hidden));
     }
 
-    void cappedByTheNotification()
+    void keysOfApplications()
     {
-        QCOMPARE(Settings::capped(Settings::Content, QStringLiteral("private")), int(Settings::Sender));
-        QCOMPARE(Settings::capped(Settings::Content, QStringLiteral("secret")), int(Settings::Nothing));
-        QCOMPARE(Settings::capped(Settings::Nothing, QStringLiteral("public")), int(Settings::Nothing));
+        // Without a notifyrc file: the desktop entry
+        QCOMPARE(CarPrivacy::key(QStringLiteral("org.example.app"), QStringLiteral("nosuchrc")), QStringLiteral("Applications/org.example.app"));
+        QCOMPARE(CarPrivacy::key(QString(), QString()), QString());
     }
 
     void appListHasBuiltIns()
     {
-        Settings s(false);
-        AppList list(&s);
+        CarPrivacy p(false);
+        AppList list(&p);
         QVERIFY(list.rowCount() >= 2);
         QCOMPARE(list.data(list.index(0), AppList::KindRole).toString(), QStringLiteral("phone"));
         QCOMPARE(list.data(list.index(1), AppList::KindRole).toString(), QStringLiteral("sms"));
+        QVERIFY(p.set(list.data(list.index(1), AppList::KeyRole).toString(), CarPrivacy::Hidden));
+        QCOMPARE(list.data(list.index(1), AppList::VisibilityRole).toInt(), int(CarPrivacy::Hidden));
     }
 
 private:

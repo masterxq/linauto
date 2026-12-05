@@ -58,7 +58,7 @@ override_dh_auto_install:
 	install -D -m 644 data/usbd.toml debian/linauto/etc/linauto/usbd.toml
 	install -D -m 644 data/systemd/linauto-usbd.service debian/linauto/usr/lib/systemd/system/linauto-usbd.service
 	install -D -m 644 data/systemd/linauto-session.service debian/linauto/usr/lib/systemd/user/linauto-session.service
-	sh debian/crate-licenses.sh vendor > debian/crate-licenses.txt
+	sh debian/crate-licenses.sh vendor third_party > debian/crate-licenses.txt
 	install -D -m 644 debian/crate-licenses.txt debian/linauto/usr/share/doc/linauto/crate-licenses.txt
 	DESTDIR=$(CURDIR)/debian/linauto-ui cmake --install build-ui --component linauto-ui
 	DESTDIR=$(CURDIR)/debian/liblinauto-car-dev cmake --install build-ui --component carlib

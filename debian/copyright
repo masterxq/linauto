@@ -18,6 +18,10 @@ Files: car/examples/* docs/car-apps/examples/*
 Copyright: 2026 masterxq
 License: CC0-1.0
 
+Files: third_party/smithay/*
+Copyright: 2017 Victor Berger and Victoria Brekenfeld
+License: MIT
+
 Files: vendor/*
 Copyright: the authors of the vendored Rust crates
 License: various

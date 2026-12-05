@@ -108,16 +108,19 @@ Item {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: Theme.px(8)
-                ListView {
+                // All rows at once: a few dozen applications at most.
+                Flickable {
                     id: rules
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    model: appList
-                    header: Column {
-                        width: ListView.view.width
+                    contentHeight: rulesColumn.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: rulesColumn
+                        width: rules.width
                         Loader {
-                            width: parent.width
+                            width: rulesColumn.width
                             sourceComponent: ruleRow
                             onLoaded: {
                                 item.title = i18nc("@label car visibility", "All applications");
@@ -127,7 +130,7 @@ Item {
                             }
                         }
                         Loader {
-                            width: parent.width
+                            width: rulesColumn.width
                             sourceComponent: ruleRow
                             onLoaded: {
                                 item.title = i18nc("@label", "Read messages aloud");
@@ -136,22 +139,25 @@ Item {
                                 item.value = Qt.binding(() => settings.readAloud);
                             }
                         }
-                    }
-                    delegate: Loader {
-                        required property string key
-                        required property string name
-                        required property string iconName
-                        required property string kind
-                        required property int own
-                        width: ListView.view.width
-                        sourceComponent: ruleRow
-                        onLoaded: {
-                            item.key = key;
-                            item.title = name;
-                            item.icon = iconName;
-                            item.kind = kind;
-                            item.options = page.appOptions;
-                            item.value = Qt.binding(() => own);
+                        Repeater {
+                            model: appList
+                            delegate: Loader {
+                                required property string key
+                                required property string name
+                                required property string iconName
+                                required property string kind
+                                required property int own
+                                width: rulesColumn.width
+                                sourceComponent: ruleRow
+                                onLoaded: {
+                                    item.key = key;
+                                    item.title = name;
+                                    item.icon = iconName;
+                                    item.kind = kind;
+                                    item.options = page.appOptions;
+                                    item.value = Qt.binding(() => own);
+                                }
+                            }
                         }
                     }
                 }
@@ -179,7 +185,6 @@ Item {
             property var options: []
             property int value: 1
             readonly property bool header: kind === "all" || kind === "speak"
-            width: ListView.view ? ListView.view.width : 0
             implicitHeight: Math.max(Theme.px(104), grid.implicitHeight + Theme.px(16))
             Rectangle {
                 visible: rule.kind !== "all"

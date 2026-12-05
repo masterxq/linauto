@@ -4,7 +4,7 @@ linauto (0.4.6) unstable; urgency=medium
     for it at the start of the stream. A car with protocol 4.0 discarded
     the codec configuration sent before its focus.
   * Pictures no longer carry the parameter sets; they go only as codec
-    configuration. A car with protocol 4.0 stayed black.
+    configuration, as from an Android encoder.
 
  -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 18:30:00 +0000
 

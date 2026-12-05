@@ -108,6 +108,9 @@ pub fn create(kind: &str, settings: &EncoderSettings) -> Result<Box<dyn VideoEnc
 }
 
 /// Splits an Annex B access unit into NAL units, keeping start codes.
+/// Zero bytes after a unit (trailing_zero_8bits, e.g. the padding of an
+/// encoder's header buffer) are dropped: a NAL unit never ends with a zero
+/// byte, its last byte holds the RBSP stop bit or a cabac_zero_word.
 pub fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     let mut starts = Vec::new();
     let mut i = 0;
@@ -122,7 +125,10 @@ pub fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     }
     let mut out = Vec::with_capacity(starts.len());
     for (k, &(s, _)) in starts.iter().enumerate() {
-        let e = starts.get(k + 1).map(|n| n.0).unwrap_or(data.len());
+        let mut e = starts.get(k + 1).map(|n| n.0).unwrap_or(data.len());
+        while e > starts[k].1 && data[e - 1] == 0 {
+            e -= 1;
+        }
         out.push(&data[s..e]);
     }
     out
@@ -230,6 +236,19 @@ mod tests {
         let (cfg, rest) = split_parameter_sets(&au);
         assert_eq!(cfg, vec![0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3]);
         assert_eq!(rest, vec![0, 0, 1, 0x65, 9, 9]);
+    }
+
+    #[test]
+    fn padding_after_parameter_sets_is_dropped() {
+        // Header buffer as the MT6785 encoder fills it: SPS, PPS, zero padding.
+        let mut au = vec![0, 0, 0, 1, 0x67, 0x42, 0x40, 0x28, 0, 0, 0, 1, 0x68, 0xca, 0x43, 0xc8];
+        au.extend(std::iter::repeat_n(0, 92));
+        let (cfg, rest) = split_parameter_sets(&au);
+        assert_eq!(cfg, vec![0, 0, 0, 1, 0x67, 0x42, 0x40, 0x28, 0, 0, 0, 1, 0x68, 0xca, 0x43, 0xc8]);
+        assert!(rest.is_empty());
+        // Zero bytes inside a unit stay.
+        let au = [0, 0, 1, 0x65, 0, 0, 3, 0, 7, 0, 0];
+        assert_eq!(nal_units(&au), vec![&[0, 0, 1, 0x65, 0, 0, 3, 0, 7][..]]);
     }
 
     #[test]

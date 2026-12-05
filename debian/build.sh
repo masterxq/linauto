@@ -93,7 +93,7 @@ apt-get build-dep -y --arch-only --no-install-recommends ${CROSS:+-a $CROSS} ./ 
 export DEB_BUILD_OPTIONS="nocheck noautodbgsym parallel=$(nproc)" DEB_BUILD_PROFILES="$PROFILES"
 dpkg-buildpackage --build=source,any -us -uc ${CROSS:+-a $CROSS} > /b/build.log 2>&1 || { tail -80 /b/build.log; exit 1; }
 cd /b
-cp linauto*_$V*.deb linauto_$V.dsc linauto_$V.tar.* linauto_$V*.buildinfo /out/
+cp linauto*_$V*.deb liblinauto*_$V*.deb linauto_$V.dsc linauto_$V.tar.* linauto_$V*.buildinfo /out/
 cp build.log /out/linauto_${V}_build.log'
 
 cd "$OUT"
@@ -104,7 +104,7 @@ dpkg-deb -x "linauto_${V}_$ARCH.deb" "$W/deb"
 for b in usr/bin/linauto-session usr/bin/linauto-compositor usr/sbin/linauto-usbd; do
 	[ -x "$W/deb/$b" ] || fail "linauto_${V}_$ARCH.deb: $b missing"
 done
-sha256sum -- linauto*_"$V"* > SHA256SUMS."$V"
+sha256sum -- linauto*_"$V"* liblinauto*_"$V"* > SHA256SUMS."$V"
 cp SHA256SUMS."$V" SHA256SUMS
 echo "version=$V" > VERSION
 cat SHA256SUMS

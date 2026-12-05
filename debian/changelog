@@ -1,3 +1,16 @@
+linauto (0.4.5) unstable; urgency=medium
+
+  * linauto-compositor: a client that hides a layer surface keeps its
+    connection (smithay 0.7.0 with an upstream fix); the car user
+    interface lost its connection when going back from a projected
+    application.
+  * linauto-compositor: logs clients and why they were disconnected; ends
+    when it cannot write to the session.
+  * The session replaces a compositor that makes no pictures for 6 s
+    while the car has room for them.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 18:00:00 +0000
+
 linauto (0.4.4) unstable; urgency=medium
 
   * The video stream follows the flow control of the car: a car that does

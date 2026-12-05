@@ -92,6 +92,14 @@ window. How it works: [docs/architecture.md](docs/architecture.md).
 - The compositor and its clients stay running between cars
   (`video.resident`); the encoder devices are only open during a car
   session.
+- A car that sends nothing for 10 s ends the session and the phone leaves
+  accessory mode, so that the car enumerates it again. After two
+  connections in a row that ended before the car described its services (a
+  head unit whose Android Auto software has stopped and stays silent, or one
+  with a protocol version the phone does not speak), the phone stays
+  connected until the car speaks or closes the connection (restart of the
+  head unit, unplugging) instead of leaving accessory mode again. Sleep is
+  only blocked once the car has sent something.
 
 ## Configuration
 
@@ -103,8 +111,8 @@ The phone identity is created on first start. `linauto-usbd` reads
 
 With `[capture] enabled = true` the session records every car connection
 in a directory of its own (messages in plain text after decryption with
-monotonic time stamps, the start of the video stream, the certificates of
-the car) and `linauto-usbd` every control request of the car; nothing
+monotonic time stamps, the start and the end of the video stream, the
+certificates of the car) and `linauto-usbd` every control request of the car; nothing
 leaves the phone. `linauto-capture summary <directory>` shows how far a
 connection got, the car, its services and how it ended;
 `linauto-capture dump <directory>` prints every message decoded.

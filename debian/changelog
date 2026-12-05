@@ -1,3 +1,17 @@
+linauto (0.4.1) unstable; urgency=medium
+
+  * A head unit that opens the connection but stays silent or asks for an
+    unsupported protocol version is no longer enumerated again and again;
+    after two such connections the phone stays connected until the car
+    closes the connection.
+  * Sleep is blocked only once the car has sent something.
+  * Parameter sets without the encoder's zero padding.
+  * Recordings keep the end of the video stream (video-end.h264).
+  * A hardware encoder that fails every picture for 3 s is opened again;
+    its error messages are reported once per 5 s.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 15:30:00 +0000
+
 linauto (0.4.0) unstable; urgency=medium
 
   * org.linauto.CarApp1: applications describe screens for the car as data

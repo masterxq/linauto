@@ -1,3 +1,12 @@
+linauto (0.4.4) unstable; urgency=medium
+
+  * The video stream follows the flow control of the car: a car that does
+    not acknowledge is waited for; no more restarts with codec
+    configuration and keyframe and no new setup of the channel.
+  * A picture dropped while waiting for a keyframe gives its credit back.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 17:00:00 +0000
+
 linauto (0.4.3) unstable; urgency=medium
 
   * linauto-compositor: pictures larger than the socket buffer no longer

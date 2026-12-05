@@ -50,11 +50,52 @@ use crate::render::Renderer;
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Program and process of the client, from the socket credentials.
+    pub name: String,
+    pub pid: Option<i32>,
+}
+
+impl ClientState {
+    pub fn for_stream(stream: &std::os::unix::net::UnixStream) -> Self {
+        let pid = peer_pid(stream);
+        let name = match pid {
+            Some(pid) => {
+                let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                format!("{} (pid {pid})", comm.trim())
+            }
+            None => "client".into(),
+        };
+        Self { compositor_state: CompositorClientState::default(), name, pid }
+    }
+}
+
+fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<i32> {
+    use std::os::fd::AsRawFd;
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: SO_PEERCRED fills a ucred of the given length.
+    let r = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut _ as *mut libc::c_void, &mut len)
+    };
+    (r == 0 && cred.pid > 0).then_some(cred.pid)
 }
 
 impl ClientData for ClientState {
-    fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn initialized(&self, _client_id: ClientId) {
+        log::info!("{} connected", self.name);
+    }
+
+    fn disconnected(&self, _client_id: ClientId, reason: DisconnectReason) {
+        match reason {
+            // The connection also ends when the client does not read its
+            // events and the buffer for it is full.
+            DisconnectReason::ConnectionClosed if self.pid.is_some_and(|p| std::path::Path::new(&format!("/proc/{p}")).exists()) => {
+                log::warn!("{} disconnected while its process runs", self.name)
+            }
+            DisconnectReason::ConnectionClosed => log::info!("{} disconnected", self.name),
+            DisconnectReason::ProtocolError(e) => log::warn!("{} disconnected after a protocol error: {e}", self.name),
+        }
+    }
 }
 
 pub struct State {

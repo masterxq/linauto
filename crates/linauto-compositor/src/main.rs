@@ -100,13 +100,16 @@ fn parse_args() -> Result<Options> {
 }
 
 /// Writes messages for the session from a separate thread so that a slow
-/// reader never blocks the compositor.
+/// reader never blocks the compositor. If writing fails, the socket is shut
+/// down: the event loop reads its end and the compositor exits instead of
+/// making pictures that go nowhere, and the session starts a new one.
 fn session_writer(mut stream: UnixStream) -> std::sync::mpsc::Sender<ToSession> {
     let (tx, rx) = std::sync::mpsc::channel::<ToSession>();
     std::thread::spawn(move || {
         while let Ok(m) = rx.recv() {
             if let Err(e) = write_all_waiting(&mut stream, &m.encode()) {
                 log::error!("writing to the session: {e}");
+                let _ = stream.shutdown(std::net::Shutdown::Both);
                 break;
             }
         }
@@ -164,7 +167,8 @@ fn main() -> Result<()> {
     let socket_name = socket.socket_name().to_string_lossy().into_owned();
     log::info!("Wayland socket {socket_name}");
     event_loop.handle().insert_source(socket, |client, _, state| {
-        if let Err(e) = state.display.insert_client(client, Arc::new(ClientState::default())) {
+        let data = Arc::new(ClientState::for_stream(&client));
+        if let Err(e) = state.display.insert_client(client, data) {
             log::warn!("adding client: {e}");
         }
     })

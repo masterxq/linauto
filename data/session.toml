@@ -65,7 +65,7 @@ default_output = true
 [policy]
 # Accept a car only after the phone was unlocked once since the session
 # started (login).
-require_unlock = true
+require_unlock = false
 # Keep projecting while the phone is locked.
 project_while_locked = true
 

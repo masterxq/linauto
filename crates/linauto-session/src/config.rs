@@ -162,7 +162,7 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { require_unlock: true, project_while_locked: true }
+        Self { require_unlock: false, project_while_locked: true }
     }
 }
 

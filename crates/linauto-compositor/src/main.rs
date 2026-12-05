@@ -105,12 +105,37 @@ fn session_writer(mut stream: UnixStream) -> std::sync::mpsc::Sender<ToSession> 
     let (tx, rx) = std::sync::mpsc::channel::<ToSession>();
     std::thread::spawn(move || {
         while let Ok(m) = rx.recv() {
-            if stream.write_all(&m.encode()).is_err() {
+            if let Err(e) = write_all_waiting(&mut stream, &m.encode()) {
+                log::error!("writing to the session: {e}");
                 break;
             }
         }
     });
     tx
+}
+
+/// Writes all of `data`, waiting while the socket is full. The descriptor
+/// shares its non-blocking flag with the one the event loop reads, and a
+/// picture can be larger than the socket buffer.
+fn write_all_waiting(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Result<()> {
+    while !data.is_empty() {
+        match stream.write(data) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => data = &data[n..],
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                let mut p = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+                if unsafe { libc::poll(&mut p, 1, -1) } < 0 {
+                    let e = std::io::Error::last_os_error();
+                    if e.kind() != std::io::ErrorKind::Interrupted {
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -407,5 +432,41 @@ fn handle_command(state: &mut State, m: ToCompositor) {
             input::key(state, code, down)
         }
         ToCompositor::Relative { code, delta } => input::relative(state, code, delta),
+    }
+}
+
+#[cfg(test)]
+mod ipc_tests {
+    use super::*;
+
+    /// A picture larger than the socket buffer reaches a reader that starts
+    /// late, through a non-blocking socket.
+    #[test]
+    fn large_picture_through_a_full_socket() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let tx = session_writer(ours.try_clone().unwrap());
+        let data: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7) as u8).collect();
+        tx.send(ToSession::Picture { timestamp_us: 1, keyframe: true, data: data.clone() }).unwrap();
+        tx.send(ToSession::Picture { timestamp_us: 2, keyframe: false, data: vec![1, 2, 3] }).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let mut dec = Decoder::<ToSession>::default();
+        let mut got = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        while got.len() < 2 {
+            let n = theirs.read(&mut buf).unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+            while let Some(m) = dec.next().unwrap() {
+                got.push(m);
+            }
+        }
+        match &got[0] {
+            ToSession::Picture { timestamp_us: 1, data: d, .. } => assert!(d == &data),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(matches!(&got[1], ToSession::Picture { timestamp_us: 2, .. }));
+        drop(ours);
     }
 }

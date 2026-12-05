@@ -21,6 +21,7 @@ Item {
         color: avatar.colour
         visible: image.status !== Image.Ready
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             visible: avatar.shownIcon === ""
             text: avatar.initials

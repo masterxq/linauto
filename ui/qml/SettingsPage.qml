@@ -90,6 +90,7 @@ Item {
                     onChosen: value => session.setDoNotDisturb(value)
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: i18nc("@info", "The same switch as on the phone: no messages, no calls, no contacts on the start screen, no notification sounds.")
                     color: Theme.muted
@@ -162,6 +163,7 @@ Item {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: page.notice !== "" ? page.notice : i18nc("@info", "What the car display shows of notifications, messages and calls; the same settings as in the notification settings of the phone. Only what is shown is read aloud. In the car settings can only become stricter.")
                     color: page.notice !== "" ? Theme.bad : Theme.muted
@@ -210,6 +212,7 @@ Item {
                         colour: rule.kind === "phone" ? "#27ae60" : rule.kind === "sms" ? "#3498db" : "#7f8c8d"
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.preferredWidth: Theme.px(rule.header ? 300 : 220)
                         Layout.fillWidth: grid.columns === 1
                         text: rule.title

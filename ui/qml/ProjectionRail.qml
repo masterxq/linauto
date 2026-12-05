@@ -56,6 +56,7 @@ Window {
         }
         Item { Layout.fillHeight: true }
         Text {
+            textFormat: Text.PlainText
             id: clock
             Layout.alignment: Qt.AlignHCenter
             color: Theme.railText

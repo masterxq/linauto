@@ -49,6 +49,7 @@ Item {
             TapHandler { id: backTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.back() }
         }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: bar.title
             color: Theme.text
@@ -89,6 +90,7 @@ Item {
                     Layout.maximumWidth: Theme.px(320)
                     spacing: 0
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: media.title || media.identity
                         color: Theme.text
@@ -97,6 +99,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: media.artist || media.identity
                         color: Theme.muted

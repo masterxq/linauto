@@ -34,6 +34,7 @@ Rectangle {
             color: button.fg
         }
         Text {
+            textFormat: Text.PlainText
             visible: button.text !== "" && !button.round
             text: button.text
             color: button.fg

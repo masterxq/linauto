@@ -57,6 +57,7 @@ Rectangle {
         implicitHeight: Theme.px(36)
         implicitWidth: Math.max(implicitHeight, countText.implicitWidth + Theme.px(20))
         Text {
+            textFormat: Text.PlainText
             id: countText
             anchors.centerIn: parent
             text: String(tile.trailing.value || "")

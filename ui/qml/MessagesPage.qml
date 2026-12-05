@@ -89,6 +89,7 @@ Item {
                     readonly property bool first: index === 0 || page.entries[index - 1].kind !== modelData.kind
                     width: ListView.view.width
                     Text {
+                        textFormat: Text.PlainText
                         visible: entry.first
                         width: parent.width
                         topPadding: Theme.px(12)
@@ -129,6 +130,7 @@ Item {
                     width: ListView.view.width
                     height: serviceNote.visible ? serviceNote.implicitHeight : 0
                     Text {
+                        textFormat: Text.PlainText
                         id: serviceNote
                         width: parent.width
                         visible: host.active && !host.smsAvailable
@@ -166,6 +168,7 @@ Item {
                         colour: host.conversation.colour || Theme.muted
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: host.conversation.title || ""
                         color: Theme.text
@@ -203,6 +206,7 @@ Item {
                                 anchors.rightMargin: Theme.px(22)
                                 spacing: Theme.px(4)
                                 Text {
+                                    textFormat: Text.PlainText
                                     visible: bubble.modelData.from !== ""
                                     text: bubble.modelData.from
                                     color: Theme.accent
@@ -219,6 +223,7 @@ Item {
                                     wrapMode: Text.Wrap
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: bubble.modelData.time
                                     color: bubble.modelData.mine ? Theme.accentText : Theme.muted
                                     opacity: 0.8
@@ -277,6 +282,7 @@ Item {
                         colour: Theme.muted
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: page.selectedNotification ? page.selectedNotification.appName : ""
                         color: Theme.muted
@@ -284,12 +290,14 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: page.selectedNotification ? page.selectedNotification.time : ""
                         color: Theme.muted
                         font.pixelSize: Theme.px(22)
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: page.selectedNotification ? page.selectedNotification.title : ""
                     color: Theme.text
@@ -298,6 +306,7 @@ Item {
                     wrapMode: Text.Wrap
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     text: page.selectedNotification ? page.selectedNotification.text : ""

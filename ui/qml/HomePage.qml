@@ -52,6 +52,7 @@ Item {
                         spacing: Theme.px(12)
                         CarIcon { source: "view-media-track"; size: 28; color: Theme.muted }
                         Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: media.hasPlayer ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Now playing")
                             color: Theme.muted
@@ -61,6 +62,7 @@ Item {
                         }
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: media.hasPlayer ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
                         color: Theme.text
@@ -71,6 +73,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: text !== ""
                         text: [media.artist, media.album].filter(s => s).join(" · ")
@@ -182,6 +185,7 @@ Item {
                                 icon: tile.modelData.icon || ""
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: tile.modelData.icon ? tile.modelData.title : tile.modelData.title.split(" ")[0]
                                 color: Theme.text

@@ -96,6 +96,8 @@ fn main() -> Result<()> {
     let mut mute = false;
     let mut reset_at: Option<f64> = None;
     let mut version: Option<(u16, u16)> = None;
+    let mut video_focus: Option<linauto_protocol::sim::SimVideoFocus> = None;
+    let mut decoder_bound = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -116,6 +118,16 @@ fn main() -> Result<()> {
             "--at" => script.push(parse_action(&v()?)?),
             "--mute" => mute = true,
             "--reset-at" => reset_at = Some(v()?.parse()?),
+            "--video-focus" => {
+                use linauto_protocol::sim::SimVideoFocus;
+                video_focus = Some(match v()?.as_str() {
+                    "setup" => SimVideoFocus::AfterSetup,
+                    "start" => SimVideoFocus::AfterStart,
+                    "request" => SimVideoFocus::OnRequest,
+                    other => anyhow::bail!("unknown video focus mode {other}"),
+                })
+            }
+            "--decoder-bound" => decoder_bound = true,
             "--version" => {
                 let s = v()?;
                 let (a, b) = s.split_once('.').context("--version takes MAJOR.MINOR")?;
@@ -126,12 +138,14 @@ fn main() -> Result<()> {
                     "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID|port:PATH]\n\
                      \x20      [--video-out FILE] [--profile small|wide]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
-                     \x20      [--version MAJOR.MINOR]\n\
+                     \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\
                      actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
-                     --reset-at: USB only, reset the port at this time if still connected, then end"
+                     --reset-at: USB only, reset the port at this time if still connected, then end\n\
+                     --video-focus: projected focus with the setup reply (default), after the start, or only on request\n\
+                     --decoder-bound: video of a stream started without projected focus is acknowledged, not shown"
                 );
                 return Ok(());
             }
@@ -178,6 +192,10 @@ fn main() -> Result<()> {
     if let Some(v) = version {
         hc.version = v;
     }
+    if let Some(f) = video_focus {
+        hc.video_focus = f;
+    }
+    hc.decoder_bound_at_start = decoder_bound;
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
     let mut video = video_out.map(File::create).transpose()?;
@@ -243,6 +261,9 @@ fn main() -> Result<()> {
                     SimEvent::MicAcked => {}
                     SimEvent::VideoDiscarded { .. } => {
                         counts.entry(255).or_default().0 += 1;
+                    }
+                    SimEvent::VideoHidden { .. } => {
+                        counts.entry(254).or_default().0 += 1;
                     }
                     other => log::info!("{other:?}"),
                 }

@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
 # Rust workspace and the Qt car user interface. cargo builds from the vendored crates
 # (vendor/, filled by debian/build.sh from Cargo.lock) without network
-# access. The moblix extensions are built in unless the build profile
+# access. The tuxling extensions are built in unless the build profile
 # pkg.linauto.generic is set.
 
 include /usr/share/dpkg/architecture.mk
@@ -19,10 +19,10 @@ JOBS := $(patsubst parallel=%,-j %,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 
 ifneq (,$(filter pkg.linauto.generic,$(DEB_BUILD_PROFILES)))
 CARGO_FEATURES :=
-MOBLIX := OFF
+TUXLING := OFF
 else
-CARGO_FEATURES := --features linauto-compositor/moblix
-MOBLIX := ON
+CARGO_FEATURES := --features linauto-compositor/tuxling
+TUXLING := ON
 endif
 
 BINS := linauto-session linauto-compositor linauto-usbd linauto-ident linauto-capture
@@ -35,7 +35,7 @@ override_dh_auto_configure:
 	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s/vendor"\n\n[build]\ntarget = "%s"\n\n[target.%s]\nlinker = "%s-gcc"\n' \
 		"$(CURDIR)" $(DEB_HOST_RUST_TYPE) $(DEB_HOST_RUST_TYPE) $(DEB_HOST_GNU_TYPE) > $(CARGO_HOME)/config.toml
 	dh_auto_configure --buildsystem=cmake --sourcedirectory=ui --builddirectory=build-ui -- \
-		-DCMAKE_BUILD_TYPE=Release -DMOBLIX=$(MOBLIX) -DBUILD_TESTING=OFF
+		-DCMAKE_BUILD_TYPE=Release -DTUXLING=$(TUXLING) -DBUILD_TESTING=OFF
 
 override_dh_auto_build:
 	cargo build --release --frozen $(JOBS) $(CARGO_FEATURES) --features linauto-capture/tool $(foreach b,$(BINS),--bin $(b))

@@ -82,7 +82,7 @@ pub struct State {
     #[allow(dead_code, reason = "owns the global")]
     pub viewporter_state: ViewporterState,
     pub scale_option: Option<f64>,
-    #[cfg(feature = "moblix")]
+    #[cfg(feature = "tuxling")]
     #[allow(dead_code, reason = "owns the global")]
     pub back_navigation_state: crate::backnav::BackNavigationState,
     pub seat_state: SeatState<State>,
@@ -238,12 +238,12 @@ impl State {
 
     /// Whether back has an effect in the window of `surface`, if the
     /// application reports it.
-    #[cfg(feature = "moblix")]
+    #[cfg(feature = "tuxling")]
     pub fn back_effect(&self, surface: &WlSurface) -> Option<bool> {
         crate::backnav::reported(surface)
     }
 
-    #[cfg(not(feature = "moblix"))]
+    #[cfg(not(feature = "tuxling"))]
     pub fn back_effect(&self, _surface: &WlSurface) -> Option<bool> {
         None
     }

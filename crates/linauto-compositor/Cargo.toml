@@ -7,8 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-# Integration with moblix: kde_back_navigation_v1 for applications.
-moblix = ["dep:wayland-scanner"]
+# Integration with tuxling: kde_back_navigation_v1 for applications.
+tuxling = ["dep:wayland-scanner"]
 
 [dependencies]
 anyhow.workspace = true
@@ -29,4 +29,4 @@ wayland-scanner = "0.31"
 
 [[example]]
 name = "backnav-client"
-required-features = ["moblix"]
+required-features = ["tuxling"]

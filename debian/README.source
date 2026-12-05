@@ -6,6 +6,6 @@ takes very long. The arm64 packages for phones come from GitHub Actions
 (.github/workflows/deb.yml), which runs the same script on an arm64
 machine on every push to main and on request.
 
-Without a build profile the packages contain the moblix extensions
-(compositor feature "moblix", shell option MOBLIX); the build profile
+Without a build profile the packages contain the tuxling extensions
+(compositor feature "tuxling", shell option TUXLING); the build profile
 pkg.linauto.generic leaves them out.

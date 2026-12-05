@@ -16,7 +16,7 @@
 # default OUT/crates), checked against Cargo.lock and put into
 # vendor/; cargo then builds without network access (debian/rules). The
 # container fetches only the Debian build dependencies. DEB_BUILD_PROFILES
-# is passed on (pkg.linauto.generic: without the moblix extensions).
+# is passed on (pkg.linauto.generic: without the tuxling extensions).
 # LINAUTO_DOCKER_OPTS adds options to docker run (e.g. --memory=6g).
 set -euo pipefail
 cd "$(dirname "$0")/.."

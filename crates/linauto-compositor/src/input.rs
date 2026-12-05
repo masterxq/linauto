@@ -150,7 +150,7 @@ pub fn back(state: &mut State) {
     let Some(surface) = state.active_surface() else { return tap(state, KEY_ESC) };
     match state.back_effect(&surface) {
         Some(true) => {
-            #[cfg(feature = "moblix")]
+            #[cfg(feature = "tuxling")]
             crate::backnav::send_back(&surface);
         }
         Some(false) => state.show_home(),

@@ -13,12 +13,12 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
 find_package(KF6 6.8 REQUIRED COMPONENTS I18n Config People KCMUtils CoreAddons)
 find_package(LayerShellQt 6 REQUIRED)
 
-# moblix: extensions for the moblix system. The user interface is a layer
+# tuxling: extensions for the tuxling system. The user interface is a layer
 # surface of the car compositor without navigation of its own toward the
 # phone shell; back navigation of applications runs through the compositor
-# (Cargo feature "moblix"). Extension sources go into the build only with
+# (Cargo feature "tuxling"). Extension sources go into the build only with
 # this option.
-option(MOBLIX "Build with the moblix extensions" OFF)
+option(TUXLING "Build with the tuxling extensions" OFF)
 option(BUILD_TESTING "Build the tests" ON)
 
 add_definitions(-DTRANSLATION_DOMAIN="linauto" -DLINAUTO_UI_VERSION="${PROJECT_VERSION}")
@@ -48,8 +48,8 @@ add_library(linauto-host STATIC
 set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(linauto-host PUBLIC src/core)
 target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend)
-if(MOBLIX)
-    target_compile_definitions(linauto-host PUBLIC MOBLIX)
+if(TUXLING)
+    target_compile_definitions(linauto-host PUBLIC TUXLING)
 endif()
 
 add_executable(linauto-ui src/main.cpp)

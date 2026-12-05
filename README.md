@@ -39,8 +39,8 @@ Frameworks 6.8 (I18n, Config, People, KCMUtils, CoreAddons, Kirigami at run
 time), extra-cmake-modules and layer-shell-qt. `debian/build.sh` builds the
 Debian packages in a container.
 
-Build option `moblix` (Cargo feature of `linauto-compositor`, CMake option
-`MOBLIX` of the user interface): the compositor offers
+Build option `tuxling` (Cargo feature of `linauto-compositor`, CMake option
+`TUXLING` of the user interface): the compositor offers
 `kde_back_navigation_v1`, so that back from the car reaches applications
 that report where it has an effect.
 

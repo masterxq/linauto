@@ -139,6 +139,15 @@ fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video, display: Option<(u3
 /// A compositor that ended is started again after this pause.
 const SOURCE_RESTART: Duration = Duration::from_secs(2);
 
+/// A car that stays silent this long goes away: the phone leaves accessory
+/// mode, and the car enumerates it again.
+const CAR_SILENCE: Duration = Duration::from_secs(10);
+
+/// Connections in a row that ended before the car described its services
+/// (silent car, refused protocol version), after which the phone stops
+/// leaving accessory mode.
+const FAILED_CONNECTIONS: u32 = 2;
+
 struct VideoState {
     mode: VideoModeInfo,
     source: Option<video::VideoSource>,
@@ -216,6 +225,10 @@ struct Shared {
     dnd: watch::Receiver<bool>,
     /// The resident compositor between cars.
     park: Parking,
+    /// The car sent data in the current or last connection.
+    car_spoke: bool,
+    /// The car described its services in the current or last connection.
+    car_discovered: bool,
 }
 
 impl Shared {
@@ -255,7 +268,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default() };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -265,7 +278,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 sh.unlocked_once = true;
             }
             let (rd, wr) = transport::tcp(address).await?;
-            session(&cfg, &opts, &mut sh, rd, wr, None, format!("transport tcp {address}")).await
+            session(&cfg, &opts, &mut sh, rd, wr, None, false, format!("transport tcp {address}")).await
         }
         Transport::Usb { socket } => usb_service(&cfg, &opts, &mut sh, socket).await,
     }
@@ -277,6 +290,9 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut warned = false;
+    // Connections in a row that ended before the car described its
+    // services.
+    let mut failed = 0u32;
     loop {
         let usbd = match transport::Usbd::connect(socket).await {
             Ok(u) => u,
@@ -314,19 +330,46 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                             continue;
                         };
                         log::info!("car connected over USB: {} {} {}", car.manufacturer, car.model, car.version);
-                        let r = match transport::usb(ep_in, ep_out) {
+                        match transport::usb(ep_in, ep_out) {
                             Ok((rd, wr)) => {
                                 let origin = format!(
                                     "transport usb; accessory strings: manufacturer {:?} model {:?} description {:?} version {:?} uri {:?} serial {:?}",
                                     car.manufacturer, car.model, car.description, car.version, car.uri, car.serial
                                 );
-                                session(cfg, opts, sh, rd, wr, Some(&usbd), origin).await
+                                // A head unit whose Android Auto software
+                                // stopped still switches the phone to
+                                // accessory mode and opens the interface
+                                // after every enumeration, but sends
+                                // nothing; one that the phone cannot serve
+                                // (protocol version) asks again after every
+                                // enumeration. Enumerating it again does
+                                // not help; the phone then stays connected
+                                // until the car closes the interface
+                                // (restart of the head unit, unplugging).
+                                let wait = failed >= FAILED_CONNECTIONS;
+                                if wait {
+                                    log::warn!(
+                                        "{failed} connections in a row ended before the car described its services; \
+                                         if this one does too, the phone stays connected until the car closes it"
+                                    );
+                                }
+                                let r = session(cfg, opts, sh, rd, wr, Some(&usbd), wait, origin).await;
+                                if let Err(e) = &r {
+                                    log::warn!("session ended: {e:#}");
+                                }
+                                // Ended by the phone (not by the car closing
+                                // the interface): hold the connection.
+                                if wait && r.is_err() && !sh.car_discovered && opts.duration.is_none() {
+                                    tokio::select! {
+                                        _ = wait_detached(&usbd) => {}
+                                        _ = sigterm.recv() => return Ok(()),
+                                        _ = sigint.recv() => return Ok(()),
+                                    }
+                                }
                             }
-                            Err(e) => Err(e),
-                        };
-                        if let Err(e) = r {
-                            log::warn!("session ended: {e:#}");
+                            Err(e) => log::warn!("session ended: {e:#}"),
                         }
+                        failed = if sh.car_discovered { 0 } else { failed.saturating_add(1) };
                         let _ = usbd.send(&ToUsbd::Ended);
                         if opts.duration.is_some() {
                             return Ok(());
@@ -354,6 +397,20 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
     }
 }
 
+/// Waits until the car leaves accessory mode or the gadget service goes.
+async fn wait_detached(usbd: &transport::Usbd) {
+    loop {
+        match usbd.recv().await {
+            Ok(Some((linauto_ipc::usbd::FromUsbd::Detached, _))) => {
+                log::info!("car left accessory mode");
+                return;
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return,
+        }
+    }
+}
+
 /// One session with a car over an established byte stream.
 async fn session(
     cfg: &Config,
@@ -362,13 +419,13 @@ async fn session(
     mut rd: transport::Reader,
     mut wr: transport::Writer,
     usbd: Option<&transport::Usbd>,
+    wait_for_car: bool,
     origin: String,
 ) -> Result<()> {
     let cap = capture::car(&cfg.capture, &origin, cfg);
-    // The connection to the car breaks if the phone suspends.
-    let inhibitor = bus::inhibit_sleep().await;
-    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, cap.as_ref()).await;
-    drop(inhibitor);
+    sh.car_spoke = false;
+    sh.car_discovered = false;
+    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, wait_for_car, cap.as_ref()).await;
     if let Some(c) = cap {
         capture::finish(&c, &r);
     }
@@ -384,6 +441,7 @@ async fn session_inner(
     rd: &mut transport::Reader,
     wr: &mut transport::Writer,
     usbd: Option<&transport::Usbd>,
+    wait_for_car: bool,
     cap: Option<&linauto_capture::CarCapture>,
 ) -> Result<()> {
     let state_tx = sh.state_tx.clone();
@@ -411,8 +469,14 @@ async fn session_inner(
     let mut audio: Option<audio::Audio> = None;
     let mut router: Option<router::Router> = None;
     let mut system_channels: Vec<u8> = Vec::new();
+    // The connection to the car breaks if the phone suspends; taken once
+    // the car sends something.
+    let mut inhibitor = None;
 
     loop {
+        if sh.car_spoke && inhibitor.is_none() {
+            inhibitor = Some(bus::inhibit_sleep().await);
+        }
         let mut events = Vec::new();
         tokio::select! {
             r = rd.read(&mut buf) => {
@@ -423,6 +487,7 @@ async fn session_inner(
                     return Ok(());
                 }
                 last_rx = Instant::now();
+                sh.car_spoke = true;
                 if let Some(c) = cap {
                     c.raw(linauto_capture::format::DIR_RX, &buf[..n]);
                 }
@@ -485,8 +550,8 @@ async fn session_inner(
                 // The car pings every second. A silent car went away without
                 // a USB reset (head unit asleep or its software ended); a car
                 // that wakes up enumerates and connects again.
-                if last_rx.elapsed() > Duration::from_secs(10) {
-                    anyhow::bail!("no data from the car for 10 s");
+                if last_rx.elapsed() > CAR_SILENCE && (sh.car_spoke || !wait_for_car) {
+                    anyhow::bail!("no data from the car for {} s", CAR_SILENCE.as_secs());
                 }
                 if let Some(d) = opts.duration {
                     if closing_since.is_none() && started.elapsed().as_secs_f64() > d {
@@ -550,6 +615,7 @@ async fn session_inner(
                     }
                 }
                 Event::Discovered { car, services, .. } => {
+                    sh.car_discovered = true;
                     log::info!("car: {} {} ({} {} {})", car.make, car.model, car.unit_make, car.unit_model, car.unit_version);
                     if let Some(v) = &services.video {
                         for m in &v.modes {

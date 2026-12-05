@@ -30,6 +30,10 @@ pub struct HeadUnitConfig {
     pub version: (u16, u16),
     /// When the head unit grants projected video focus.
     pub video_focus: SimVideoFocus,
+    /// Like head units that bind their decoder to the projection surface
+    /// at the media start: a video stream started without projected focus
+    /// is acknowledged but not shown ([`SimEvent::VideoHidden`]).
+    pub decoder_bound_at_start: bool,
 }
 
 /// When a simulated head unit grants projected video focus. Video units
@@ -38,7 +42,8 @@ pub struct HeadUnitConfig {
 pub enum SimVideoFocus {
     /// Unsolicited, together with the reply to the media setup.
     AfterSetup,
-    /// Unsolicited, after the media start.
+    /// Unsolicited, after the media start; focus requests before the
+    /// first start stay unanswered.
     AfterStart,
     /// Only as the answer to a video focus request of the phone.
     OnRequest,
@@ -58,6 +63,7 @@ impl HeadUnitConfig {
             microphone: Some((16000, 1)),
             version: (1, 6),
             video_focus: SimVideoFocus::AfterSetup,
+            decoder_bound_at_start: false,
         }
     }
 
@@ -115,6 +121,9 @@ pub enum SimEvent {
     /// A video unit (codec configuration or picture) that arrived without
     /// projected video focus; not acknowledged.
     VideoUnfocused,
+    /// Video unit acknowledged but not shown: the stream was started
+    /// without projected focus ([`HeadUnitConfig::decoder_bound_at_start`]).
+    VideoHidden { timestamp: u64 },
     /// The phone asked for video focus.
     VideoFocusRequested(i32),
     KeysRequested(Vec<i32>),
@@ -137,12 +146,16 @@ pub struct HeadUnit {
     video_needs_config: bool,
     /// Projected video focus granted.
     video_projected: bool,
+    /// The video stream was started with projected focus.
+    video_start_projected: bool,
+    /// A video stream was started.
+    video_started: bool,
 }
 
 impl HeadUnit {
     pub fn new(cfg: HeadUnitConfig) -> Result<Self, Error> {
         let link = Link::new(Role::HeadUnit, &cfg.tls)?;
-        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false, video_projected: false })
+        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false, video_projected: false, video_start_projected: false, video_started: false })
     }
 
     /// Sends the version request that opens a session.
@@ -284,6 +297,10 @@ impl HeadUnit {
             (ch, media::START) => {
                 let r: MediaStart = decode(&m.payload)?;
                 self.sessions[ch as usize] = r.session_id;
+                if ch == CH_VIDEO {
+                    self.video_started = true;
+                    self.video_start_projected = self.video_projected;
+                }
                 ev.push(SimEvent::MediaStarted { channel: ch, session: r.session_id, config_index: r.config_index });
                 if ch == CH_VIDEO && self.cfg.video_focus == SimVideoFocus::AfterStart {
                     self.set_video_focus(ids::video_focus::PROJECTED, true)?;
@@ -293,7 +310,9 @@ impl HeadUnit {
                 let r: VideoFocusRequest = decode(&m.payload)?;
                 let mode = r.mode.unwrap_or(ids::video_focus::PROJECTED);
                 ev.push(SimEvent::VideoFocusRequested(mode));
-                self.set_video_focus(mode, false)?;
+                if self.cfg.video_focus != SimVideoFocus::AfterStart || self.video_started {
+                    self.set_video_focus(mode, false)?;
+                }
             }
             (ch, media::STOP) => ev.push(SimEvent::MediaStopped { channel: ch }),
             (CH_VIDEO, media::CODEC_CONFIG | media::DATA) if !self.video_projected => ev.push(SimEvent::VideoUnfocused),
@@ -315,6 +334,14 @@ impl HeadUnit {
                 let timestamp = u64::from_be_bytes(m.payload[..8].try_into().unwrap());
                 if ch == CH_VIDEO && self.video_needs_config {
                     ev.push(SimEvent::VideoDiscarded { timestamp });
+                    return Ok(());
+                }
+                if ch == CH_VIDEO && self.cfg.decoder_bound_at_start && !self.video_start_projected {
+                    ev.push(SimEvent::VideoHidden { timestamp });
+                    if self.ack_media {
+                        let session_id = self.sessions[ch as usize];
+                        self.send(ch, media::ACK, &MediaAck { session_id, count: Some(1) })?;
+                    }
                     return Ok(());
                 }
                 ev.push(SimEvent::MediaData { channel: ch, timestamp, data: m.payload[8..].to_vec() });

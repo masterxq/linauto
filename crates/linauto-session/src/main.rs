@@ -174,6 +174,16 @@ impl VideoState {
     }
 }
 
+/// Sends the media start of the video stream and starts the stream.
+fn start_video(phone: &mut PhoneSession, v: &mut VideoState) -> Result<(), linauto_protocol::Error> {
+    let channel = v.stream.channel;
+    phone.media_start(channel, v.mode.index)?;
+    let out = v.stream.on_started(phone)?;
+    v.send_all(out);
+    log::info!("video stream started (max {} unacknowledged)", phone.media_max_unacked(channel));
+    Ok(())
+}
+
 /// Compositor kept between car sessions (`video.resident`).
 type Parking = std::sync::Arc<std::sync::Mutex<Option<video::VideoSource>>>;
 
@@ -583,6 +593,10 @@ async fn session_inner(
                             Err(e) => log::warn!("starting the video source: {e:#}"),
                         }
                     }
+                    if v.stream.start_wanted(Instant::now()) {
+                        log::warn!("video: no projected focus {} ms after the setup, starting the stream anyway", stream::FOCUS_WAIT.as_millis());
+                        start_video(&mut phone, v)?;
+                    }
                     if v.source.is_some() && v.stream.source_silent(&phone, Instant::now()) {
                         // Ends the compositor; its clients reconnect or are
                         // started again, a new one follows after the pause.
@@ -722,10 +736,11 @@ async fn session_inner(
                         r.on_ready(channel);
                     }
                     if let Some(v) = video.as_mut().filter(|v| v.stream.channel == channel) {
-                        phone.media_start(channel, v.mode.index)?;
-                        let out = v.stream.on_started(&mut phone)?;
-                        v.send_all(out);
-                        log::info!("video stream started (max {max_unacked} unacknowledged)");
+                        if v.stream.on_ready(&mut phone, Instant::now())? {
+                            start_video(&mut phone, v)?;
+                        } else {
+                            log::info!("video: setup accepted (max {max_unacked} unacknowledged), waiting for projected focus");
+                        }
                     }
                 }
                 Event::MediaAcked { channel } => {
@@ -743,6 +758,16 @@ async fn session_inner(
                         let native = mode == video_focus::NATIVE || mode == video_focus::NATIVE_TRANSIENT;
                         let out = v.stream.on_focus(&mut phone, native)?;
                         v.send_all(out);
+                        if mode == video_focus::NATIVE && v.stream.started() {
+                            // As Android phones: the media session ends with
+                            // the projection, a new one starts on the return.
+                            phone.media_stop(v.stream.channel)?;
+                            let out = v.stream.on_stopped();
+                            v.send_all(out);
+                            log::info!("video stream stopped for the car's own screen");
+                        } else if v.stream.start_wanted(Instant::now()) {
+                            start_video(&mut phone, v)?;
+                        }
                     }
                 }
                 Event::KeysBound { status } => log::info!("key binding status {status}"),

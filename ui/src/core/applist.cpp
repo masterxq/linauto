@@ -52,7 +52,9 @@ AppList::Entry AppList::readEntry(const QString &key)
         const QString path = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("knotifications6/%1.notifyrc").arg(name));
         if (path.isEmpty())
             return {name, QStringLiteral("preferences-desktop-notification")};
-        const KConfigGroup g = KConfig(path, KConfig::SimpleConfig).group(QStringLiteral("Global"));
+        // The group refers to its KConfig, which has to outlive it.
+        const KConfig rc(path, KConfig::SimpleConfig);
+        const KConfigGroup g = rc.group(QStringLiteral("Global"));
         QString text = g.readEntry("Name", QString());
         if (text.isEmpty())
             text = g.readEntry("Comment", name);

@@ -96,6 +96,11 @@ qt_add_resources(linauto-ui "qml"
 target_link_libraries(linauto-ui PRIVATE linauto-host Qt6::Quick Qt6::Qml KF6::I18nQml LayerShellQt::Interface)
 install(TARGETS linauto-ui RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
 
+# Checking tool for applications with car templates.
+add_executable(linauto-app-check src/appcheck.cpp)
+target_link_libraries(linauto-app-check PRIVATE linauto-host)
+install(TARGETS linauto-app-check RUNTIME DESTINATION ${KDE_INSTALL_BINDIR} COMPONENT carlib)
+
 add_subdirectory(kcm)
 
 # Library and example application for applications with car templates.

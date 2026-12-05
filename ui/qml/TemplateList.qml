@@ -177,6 +177,7 @@ Item {
                         width: ListView.view ? ListView.view.width : 0
                         height: hiddenNote.visible ? hiddenNote.implicitHeight : 0
                         Text {
+                            textFormat: Text.PlainText
                             id: hiddenNote
                             width: parent.width
                             visible: (list.c.hidden || 0) > 0

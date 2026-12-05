@@ -133,6 +133,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: sheet.chosen === "" && !sheet.typing && sheet.choices.length === 0 && !sheet.keyboardAllowed
                 text: i18nc("@info", "Typing is not possible while driving.")

@@ -31,6 +31,7 @@ RowLayout {
                     color: tab.on ? Theme.accentText : Theme.text
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: tab.modelData.text
                     color: tab.on ? Theme.accentText : Theme.text
                     font.pixelSize: Theme.px(26)

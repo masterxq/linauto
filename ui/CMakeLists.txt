@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-ui VERSION 0.4.1 LANGUAGES CXX)
+project(linauto-ui VERSION 0.4.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,12 +52,13 @@ if(TUXLING)
     target_compile_definitions(linauto-host PUBLIC TUXLING)
 endif()
 
-add_executable(linauto-ui src/main.cpp)
+add_executable(linauto-ui src/main.cpp src/shellcheck.cpp)
 qt_add_resources(linauto-ui "qml"
     PREFIX "/linauto"
     BASE qml
     FILES
         qml/Main.qml
+        qml/SafeMode.qml
         qml/Theme.qml
         qml/Rail.qml
         qml/ProjectionRail.qml

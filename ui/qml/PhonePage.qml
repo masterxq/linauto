@@ -118,6 +118,7 @@ Item {
                                 colour: tile.modelData.colour
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: tile.modelData.title
                                 color: Theme.text
@@ -194,6 +195,7 @@ Item {
                                 return letters.length > 1 ? letters : [];
                             }
                             delegate: Text {
+                                textFormat: Text.PlainText
                                 required property string modelData
                                 Layout.preferredWidth: Theme.px(44)
                                 Layout.fillHeight: true
@@ -236,6 +238,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 0
                                 Text {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     text: modelData.number
                                     color: Theme.text
@@ -243,6 +246,7 @@ Item {
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     visible: modelData.label !== ""
                                     text: modelData.label
                                     color: Theme.muted
@@ -275,6 +279,7 @@ Item {
                 ColumnLayout {
                     spacing: Theme.px(12)
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.px(62)
                         text: page.digits
@@ -302,12 +307,14 @@ Item {
                                     anchors.centerIn: parent
                                     spacing: 0
                                     Text {
+                                        textFormat: Text.PlainText
                                         Layout.alignment: Qt.AlignHCenter
                                         text: key.modelData[0]
                                         color: Theme.text
                                         font.pixelSize: Theme.px(40)
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         Layout.alignment: Qt.AlignHCenter
                                         visible: key.modelData[1] !== ""
                                         text: key.modelData[1]

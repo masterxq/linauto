@@ -35,6 +35,7 @@ Rectangle {
                 color: on ? Theme.accent : optionTap.pressed ? Theme.chip : "transparent"
                 opacity: isLocked ? 0.35 : 1
                 Text {
+                    textFormat: Text.PlainText
                     id: label
                     anchors.centerIn: parent
                     text: option.modelData.text

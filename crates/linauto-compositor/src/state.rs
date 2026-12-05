@@ -93,9 +93,7 @@ pub struct State {
     pub clock: Option<smithay::reexports::calloop::RegistrationToken>,
     /// A frame is queued to run once the event loop is idle.
     pub frame_scheduled: bool,
-    pub shell_command: Vec<String>,
-    pub shell_started: bool,
-    pub children: Vec<std::process::Child>,
+    pub shell: crate::shell::Shell,
     pub touch_slots: Vec<(u32, Point<f64, Logical>)>,
     pub bus: crate::carbus::Publisher,
     pub to_session: std::sync::mpsc::Sender<linauto_ipc::ToSession>,
@@ -290,16 +288,18 @@ impl State {
         }
     }
 
-    pub fn spawn(&mut self, argv: &[String]) {
-        let Some(prog) = argv.first() else { return };
-        let mut cmd = std::process::Command::new(prog);
+    /// Command for a client of this compositor.
+    pub fn client_command(&self, argv: &[String]) -> std::process::Command {
+        let mut cmd = std::process::Command::new(&argv[0]);
         cmd.args(&argv[1..])
             .env("WAYLAND_DISPLAY", &self.socket_name)
             .env("QT_QPA_PLATFORM", "wayland")
             .env("XDG_SESSION_TYPE", "wayland")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_SOCKET")
-            .env_remove(linauto_ipc::FD_ENV);
+            .env_remove(linauto_ipc::FD_ENV)
+            .env_remove(crate::shell::FD_ENV)
+            .env_remove(crate::shell::SAFE_MODE_ENV);
         // Without the GPU the compositor offers shared memory buffers only:
         // clients render in software.
         if self.render.gpu.is_none() {
@@ -309,13 +309,7 @@ impl State {
                 }
             }
         }
-        match cmd.spawn() {
-            Ok(c) => {
-                log::info!("started {prog} (pid {})", c.id());
-                self.children.push(c);
-            }
-            Err(e) => log::error!("starting {prog}: {e}"),
-        }
+        cmd
     }
 }
 

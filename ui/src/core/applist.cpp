@@ -32,6 +32,8 @@ AppList::AppList(CarPrivacy *privacy, QObject *parent)
 
 static QString desktopPath(const QString &appId)
 {
+    if (!CarPrivacy::validName(appId))
+        return {};
     return QStandardPaths::locate(QStandardPaths::ApplicationsLocation, appId + QStringLiteral(".desktop"));
 }
 
@@ -88,6 +90,9 @@ void AppList::note(const QString &desktopEntry, const QString &notifyRcName)
 {
     const QString key = CarPrivacy::key(desktopEntry, notifyRcName);
     if (key.isEmpty() || m_seen.contains(key))
+        return;
+    // Notifications may name any application: only installed ones count.
+    if (key.startsWith(QLatin1String("Applications/")) && desktopPath(key.section(QLatin1Char('/'), 1)).isEmpty())
         return;
     m_seen << key;
     if (!m_keys.contains(key))

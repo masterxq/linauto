@@ -147,6 +147,7 @@ Item {
                 color: Theme.muted
             }
             Text {
+                textFormat: Text.PlainText
                 text: tv.screen && tv.screen.loading ? i18nc("@info", "Updating…") : i18nc("@info", "Not up to date")
                 color: Theme.muted
                 font.pixelSize: Theme.px(22)

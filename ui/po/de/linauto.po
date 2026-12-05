@@ -653,3 +653,22 @@ msgstr "Wird aktualisiert …"
 msgctxt "@info"
 msgid "Not up to date"
 msgstr "Nicht aktuell"
+
+#: qml/SafeMode.qml:40
+msgctxt "@title safe mode of the car user interface"
+msgid "The car display had a problem"
+msgstr "Die Fahrzeuganzeige hatte ein Problem"
+
+#: qml/SafeMode.qml:52
+msgctxt "@info safe mode of the car user interface"
+msgid ""
+"It stopped unexpectedly several times. For now it shows no messages, calls "
+"or media; sound keeps playing. It tries again by itself."
+msgstr ""
+"Sie wurde mehrmals unerwartet beendet und zeigt vorerst keine Nachrichten, "
+"Anrufe oder Medien; der Ton läuft weiter. Sie versucht es von selbst erneut."
+
+#: qml/SafeMode.qml:64
+msgctxt "@action:button safe mode of the car user interface"
+msgid "Try again"
+msgstr "Erneut versuchen"

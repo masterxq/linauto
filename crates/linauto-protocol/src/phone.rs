@@ -331,7 +331,13 @@ impl PhoneSession {
                 }
                 let major = u16::from_be_bytes([m.payload[0], m.payload[1]]);
                 let minor = u16::from_be_bytes([m.payload[2], m.payload[3]]);
-                let (our_major, our_minor) = self.cfg.version;
+                // Phones answer a newer request with a version of the requested generation (a request for
+                // 5.1 is answered with 6.1, for 1.6 with 1.7); the messages used here are the same in all of
+                // them. Only an older major version than ours is refused.
+                let (our_major, our_minor) = match self.cfg.version {
+                    (ours, _) if major > ours => (major, minor),
+                    v => v,
+                };
                 let status: i16 = if major == our_major { 0 } else { ids::status::NO_COMPATIBLE_VERSION as i16 };
                 log::info!("car protocol version {major}.{minor}, answering {our_major}.{our_minor} status {status}");
                 let mut body = Vec::with_capacity(6);

@@ -71,6 +71,8 @@ public:
     /// application if the file names its desktop entry), else the desktop
     /// entry.
     static QString key(const QString &desktopEntry, const QString &notifyRcName);
+    /// A desktop entry or notifyrc name that is a plain file name.
+    static bool validName(const QString &name);
     /// Level of an x-kde-lock-screen-visibility hint; an unknown value hides.
     static int hintLevel(const QString &hint);
 

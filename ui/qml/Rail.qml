@@ -38,6 +38,7 @@ Rectangle {
             radius: height / 2
             color: Theme.bad
             Text {
+                textFormat: Text.PlainText
                 id: badgeText
                 anchors.centerIn: parent
                 text: button.badge > 99 ? "99+" : button.badge
@@ -65,6 +66,7 @@ Rectangle {
         RailButton { name: "apps"; icon: "view-list-icons" }
         Item { Layout.fillHeight: true }
         Text {
+            textFormat: Text.PlainText
             id: clock
             Layout.alignment: Qt.AlignHCenter
             color: Theme.railText

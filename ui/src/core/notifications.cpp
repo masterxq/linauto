@@ -2,6 +2,10 @@
 #include "notifications.h"
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusServiceWatcher>
+#include <QFileInfo>
+#include <QUrl>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -12,10 +16,25 @@ static const QString ServerPath = QStringLiteral("/org/freedesktop/Notifications
 static const QString Manager = QStringLiteral("org.kde.NotificationManager");
 /// Most notifications kept while a car is connected.
 static const int Keep = 50;
+/// Longest texts kept (characters): titles and names, bodies.
+static const int MaxTitle = 200;
+static const int MaxBody = 2000;
+/// Largest icon file.
+static const qint64 MaxIcon = 4 * 1024 * 1024;
 
 Notifications::Notifications(QObject *parent)
     : QObject(parent)
 {
+    auto *watcher = new QDBusServiceWatcher(Server, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
+        if (m_active)
+            m_serverOwner = owner;
+    });
+}
+
+bool Notifications::fromServer() const
+{
+    return !calledFromDBus() || (!m_serverOwner.isEmpty() && message().service() == m_serverOwner);
 }
 
 void Notifications::setActive(bool active)
@@ -25,6 +44,7 @@ void Notifications::setActive(bool active)
     m_active = active;
     auto bus = QDBusConnection::sessionBus();
     if (active) {
+        m_serverOwner = bus.interface()->serviceOwner(Server).value();
         bus.registerObject(QStringLiteral("/NotificationWatcher"), this, QDBusConnection::ExportScriptableSlots);
         registerWatcher(true);
         // Inline replies need a server that offers InvokeReply.
@@ -39,6 +59,7 @@ void Notifications::setActive(bool active)
     } else {
         registerWatcher(false);
         bus.unregisterObject(QStringLiteral("/NotificationWatcher"));
+        m_serverOwner.clear();
         clear();
     }
 }
@@ -54,10 +75,36 @@ void Notifications::registerWatcher(bool on)
     QDBusConnection::sessionBus().asyncCall(msg, 25000);
 }
 
-static QString plainText(const QString &body)
+static QString cut(const QString &text, int max)
 {
-    // Bodies may carry simple markup.
-    QString t = body;
+    if (text.size() <= max)
+        return text;
+    QString t = text.left(max);
+    // Not between the two halves of a surrogate pair.
+    if (t.back().isHighSurrogate())
+        t.chop(1);
+    return t + QChar(0x2026);
+}
+
+/// An icon name, or the path of a local picture file; else empty.
+static QString iconOf(const QString &icon)
+{
+    if (icon.size() > 4096)
+        return {};
+    if (!icon.contains(QLatin1Char('/')) && !icon.contains(QLatin1Char(':')))
+        return icon;
+    const QString path = icon.startsWith(QLatin1String("file:")) ? QUrl(icon).toLocalFile() : icon;
+    if (!path.startsWith(QLatin1Char('/')))
+        return {};
+    // Regular files only: a FIFO or device would block the reader.
+    const QFileInfo file(path);
+    return file.isFile() && file.size() <= MaxIcon ? path : QString();
+}
+
+static QString plainText(const QString &body, int max)
+{
+    // Bodies may carry simple markup. Cut first: a long text costs time.
+    QString t = body.left(max * 4);
     t.replace(QRegularExpression(QStringLiteral("<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption), QStringLiteral(" "));
     t.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
     t.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
@@ -65,32 +112,36 @@ static QString plainText(const QString &body)
     t.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
     t.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
     t.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
-    return t.simplified();
+    return cut(t.simplified(), max);
 }
 
 void Notifications::Notify(uint id, const QString &appName, uint replacesId, const QString &appIcon, const QString &summary,
                            const QString &body, const QStringList &actions, const QVariantMap &hints, int)
 {
-    if (!m_active)
+    if (!m_active || !fromServer())
         return;
+    // Everything here comes from any program that sends notifications.
+    auto hint = [&hints](const char *key, int max) {
+        return cut(hints.value(QLatin1String(key)).toString(), max);
+    };
     Notification n;
     n.id = id;
-    n.appName = hints.value(QStringLiteral("x-kde-origin-name")).toString();
+    n.appName = plainText(hint("x-kde-origin-name", MaxTitle * 4), MaxTitle);
     if (n.appName.isEmpty())
-        n.appName = appName;
-    n.app = hints.value(QStringLiteral("desktop-entry")).toString();
+        n.appName = plainText(appName, MaxTitle);
+    n.app = hint("desktop-entry", 255);
     if (n.app.endsWith(QLatin1String(".desktop")))
         n.app.chop(8);
     if (n.app.isEmpty())
-        n.app = appName;
-    n.notifyRc = hints.value(QStringLiteral("x-kde-appname")).toString();
-    n.appIcon = appIcon;
-    n.summary = plainText(summary);
-    n.body = plainText(body);
-    n.publicSummary = hints.value(QStringLiteral("x-kde-public-summary")).toString();
-    n.visibility = hints.value(QStringLiteral("x-kde-lock-screen-visibility")).toString();
-    n.category = hints.value(QStringLiteral("category")).toString();
-    n.conversation = hints.value(QStringLiteral("x-kde-conversation-id")).toString();
+        n.app = cut(appName, 255);
+    n.notifyRc = hint("x-kde-appname", 255);
+    n.appIcon = iconOf(appIcon);
+    n.summary = plainText(summary, MaxTitle);
+    n.body = plainText(body, MaxBody);
+    n.publicSummary = plainText(hint("x-kde-public-summary", MaxTitle * 4), MaxTitle);
+    n.visibility = hint("x-kde-lock-screen-visibility", 32);
+    n.category = hint("category", 64);
+    n.conversation = hint("x-kde-conversation-id", 255);
     n.time = QDateTime::currentDateTime();
     for (int i = 0; i + 1 < actions.size(); i += 2)
         if (actions.at(i) == QLatin1String("inline-reply"))
@@ -116,6 +167,8 @@ void Notifications::Notify(uint id, const QString &appName, uint replacesId, con
 
 void Notifications::CloseNotification(uint id)
 {
+    if (!fromServer())
+        return;
     const auto before = m_list.size();
     m_list.erase(std::remove_if(m_list.begin(), m_list.end(), [id](const Notification &n) { return n.id == id; }), m_list.end());
     if (m_list.size() != before)

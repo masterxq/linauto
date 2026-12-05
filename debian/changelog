@@ -1,3 +1,11 @@
+linauto (0.4.7) unstable; urgency=medium
+
+  * The video stream starts only after the car granted projected focus
+    and stops while the car shows its own screen; a car showed nothing
+    for a stream started before its focus.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 21:00:00 +0000
+
 linauto (0.4.6) unstable; urgency=medium
 
   * Video goes to the car only with projected video focus; the phone asks

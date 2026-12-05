@@ -301,7 +301,7 @@ Host::Shown Host::shown(const Notification &n) const
         s.content = true;
         break;
     case CarPrivacy::Sender:
-        s.title = n.publicSummary.isEmpty() ? n.summary : n.publicSummary;
+        s.title = !n.publicSummary.isEmpty() ? n.publicSummary : !n.summary.isEmpty() ? n.summary : n.appName;
         s.text = message ? i18nc("@info", "New message") : i18nc("@info", "New notification");
         break;
     case CarPrivacy::Application:

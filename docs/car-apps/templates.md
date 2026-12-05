@@ -1,0 +1,150 @@
+# Templates and elements
+
+A template is an `a{sv}` with `type` and the keys of its type. Values are variants; lists of elements may be
+`av` (each an `a{sv}`) or `aa{sv}`. Texts are plain text in the language of `locale`: markup is shown
+as it is, line breaks only where noted, control and direction override characters are removed. Every text
+has a length limit; longer texts are cut with "…". Times are `x` milliseconds since 1970 (UTC); the host
+formats them in its language.
+
+Limits of version 1.0 (also in `limits` of Hello):
+
+| What | Limit |
+|---|---|
+| rows in a template | 200; more through pages of 50, up to 1000 in total |
+| sections | 20 |
+| actions per row / in the header / floating / buttons of pane and message / of a conversation | 2 / 2 / 2 / 2 / 4 |
+| tabs | 4 |
+| pane rows | 8 |
+| messages of a conversation | the newest 50 |
+| stack depth | 5 (a push beyond replaces the top screen) |
+| titles / single lines / message texts / long texts | 200 / 300 / 4000 / 20000 characters |
+| ids, paths, fields | 512 characters (longer: the element is dropped) |
+
+## list
+
+Rows in sections, as a list (or, for media, a grid).
+
+| Key | Type | |
+|---|---|---|
+| `title` | s | title in the top bar |
+| `rows` | rows | rows without heading |
+| `sections` | `[{title, rows}]` | rows under headings |
+| `actions` | actions | up to 2 in the top bar |
+| `floating` | actions | up to 2 buttons over the list |
+| `empty` | s | text while there are no rows |
+| `paged` | `{list: s, count: u}` | more rows than the template holds: the host calls `GetItems(path, list, offset, 50)` while the user scrolls (`count` 0: unknown; fewer rows than asked end the list) |
+
+On wide displays rows with `preview` show the screen of that path beside the list (main list and detail,
+e.g. chats and the chosen chat); on narrow displays tapping such a row opens the path.
+
+## media-browse
+
+A `list` of a media tree: rows are `playable` (tapping calls `Activate`) or `browsable` (they push a path).
+`layout: "grid"` shows covers in a grid. Playback runs in the application and is controlled through its
+MPRIS player, which the host's media section shows.
+
+## search
+
+A `list` with a search field above: `query` (s, the current text), `hint` (s, placeholder), `field` (s,
+default `query`). Tapping the field opens the host's text input; the text arrives as
+`SubmitText(path, field, text)`. Answer with `invalidate` of the path and return the results in the next
+template. Without the keyboard (the car forbids typing) the field offers nothing to type.
+
+## grid
+
+Tiles in sections: `title`, `rows` or `sections` (tiles are rows; `image`, `title`, the first `text`
+line, `badge`/`count`/`progress`), `actions`, `empty`.
+
+## pane
+
+Up to 8 lines of label and value with an image and up to two buttons: `title`, `rows` (`[{title, text}]`),
+`image`, `actions`, `privacy` (the whole pane is content: at "only the sender" only the title remains).
+
+## message, long-message
+
+`message`: `title`, `text` (two lines, line breaks kept), `icon` or `image`, `loading` (b, a progress
+indicator), `actions` (2). `long-message`: `title`, `text` (scrolling, line breaks kept), `actions` (2).
+Both take `privacy` like a pane.
+
+## tabs
+
+Two to four tabs, each the path of another screen: `tabs` (`[{title, path, icon}]`), `current` (path of the
+selected tab). The screens of the tabs are fetched as the user selects them; their header actions appear
+beside the tabs.
+
+## conversation
+
+| Key | Type | |
+|---|---|---|
+| `id` | s | the conversation id (as in `x-kde-conversation-id`) |
+| `title` | s | name of the chat or person; counts as the sender |
+| `image` | image | avatar |
+| `group` | b | show the sender of each message |
+| `messages` | `[{id, sender, text, time, mine, attachment, failed}]` | oldest first; `text` keeps line breaks; `attachment` is a placeholder text ("Photo") |
+| `unread` | u | |
+| `actions` | actions | up to 4, e.g. `reply` (with `input`), `mark-read`, `call` |
+| `privacy` | privacy | `sender` replaces the title at "only the sender"; `public` is shown instead of the messages |
+
+Everything except the title is content. See [messaging.md](messaging.md).
+
+## Elements
+
+### Row
+
+| Key | Type | |
+|---|---|---|
+| `id` | s | required; passed as `row` in `Activate` |
+| `title` | s | |
+| `text` | s or as | up to two lines |
+| `icon` | s | icon name of the icon theme, drawn in one colour |
+| `image` | image | instead of the icon |
+| `push` | s | tapping opens this path |
+| `action` | s | tapping calls `Activate(path, action, {row})` (if no `push`) |
+| `preview` | s | path shown beside the list on wide displays |
+| `actions` | actions | up to 2 buttons at the end of the row |
+| `trailing` | a{sv} | one of `toggle` (b), `radio` (b), `badge` (s), `count` (u), `progress` (d, 0-1) |
+| `time` | x | shown at the end |
+| `enabled` | b | default true |
+| `playable`, `browsable` | b | media trees |
+| `privacy` | privacy | marks the row as private ([messaging.md](messaging.md)) |
+
+Tapping a row with `toggle` or `radio` calls `Activate(path, action, {row, value})` with the new value.
+
+### Action
+
+| Key | Type | |
+|---|---|---|
+| `id` | s | required |
+| `title` | s | up to 60 characters; title or icon required |
+| `icon` | s | icon name |
+| `style` | s | `primary`, `normal`, `destructive` |
+| `kind` | s | `reply`, `call`, `navigate`, `play`, `mark-read`, `open-on-phone`: lets the host treat equal actions equally |
+| `enabled` | b | |
+| `input` | `{field, prompt, confirm}` | the host asks for text first and calls `SubmitText(path, field, text)` instead of `Activate`; `confirm` (default true) shows the text again with "Send" |
+
+### Image
+
+`{id: s, rev: u, kind: s, aspect: d}`: the host calls `GetImage(id, size_px)` with the pixel size it draws
+and keeps the image until `rev` changes. `kind`: `avatar` (round), `cover`, `photo`, `icon`. Alternatively
+`{url: "file:///…", kind}` for a local file. Remote URLs are not loaded.
+
+`GetImage` returns the MIME type and a file descriptor with PNG, JPEG or SVG data: a sealed memfd (read
+from offset 0, the size is known) is best; a file works the same; a pipe is read until it ends, at most
+2 s. At most 8 MiB and 4096 pixels per side. Answer images about the asked size.
+
+## Results
+
+`Activate` and `SubmitText` return an `a{sv}` the host carries out:
+
+| Key | Type | |
+|---|---|---|
+| `push` | s | open a path |
+| `replace` | s | replace the shown screen |
+| `pop` | u | close screens (at most to the root) |
+| `invalidate` | as | fetch these paths again (empty list: all screens of the application) |
+| `toast` | s | a short notice |
+| `input` | `{field, prompt, confirm, suggestions}` | ask for text; `suggestions` (up to 6) are offered beside the prepared replies |
+| `call` | s | call this number with the phone function of the car |
+| `open-on-phone` | b | tell the user to continue on the phone |
+
+An empty result does nothing.

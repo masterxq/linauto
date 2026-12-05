@@ -70,7 +70,7 @@ flowchart TB
         player["Media players"]
         notifier["Applications sending<br/>notifications"]
         carapp["Applications with car templates"]
-        desktop["Applications with<br/>X-Linauto-Car=true"]
+        desktop["Applications with<br/>X-Linauto-Car=projection"]
     end
     subgraph ui["linauto-ui"]
         media["Media section"]
@@ -80,7 +80,7 @@ flowchart TB
     end
     player -- "MPRIS (org.mpris.MediaPlayer2.*)" --> media
     notifier -- "notifications via Plasma's watcher<br/>(org.kde.NotificationManager)" --> messages
-    carapp -. "org.linauto.CarApp1 (planned)" .-> templates
+    carapp -- "org.linauto.CarApp1<br/>(D-Bus activation on demand)" --> templates
     desktop -- "window projected by the compositor" --> appgrid
 ```
 
@@ -91,10 +91,53 @@ flowchart TB
   `x-kde-public-summary` (shown instead of the summary at "only the sender"), `x-kde-lock-screen-visibility`
   (`full`, `sender`, `application`, `hidden`; limits the car as it limits the lock screen), inline reply
   actions (answered from the car only if the server offers `InvokeReply`).
-- **Projection:** applications whose desktop file has `X-Linauto-Car=true` (or that are listed in
+- **Projection:** applications whose desktop file has `X-Linauto-Car=projection` (or that are listed in
   `~/.config/linauto/apps`) run as normal Wayland windows in the car compositor.
-- **Templates:** a D-Bus interface through which applications describe screens for the car is planned and
-  not part of linauto yet.
+- **Templates:** applications whose desktop file has `X-Linauto-Car=template` describe screens as data over
+  `org.linauto.CarApp1`; `linauto-ui` draws them (section below, developer documentation in
+  [car-apps/](car-apps/README.md)).
+
+## Applications with car templates
+
+```mermaid
+flowchart LR
+    subgraph app["Application (its own process)"]
+        service["org.linauto.CarApp1<br/>/org/linauto/CarApp<br/>(liblinauto-car or any D-Bus binding)"]
+    end
+    desktop["Desktop entry<br/>X-Linauto-Car=template<br/>X-Linauto-BusName, X-Linauto-Api"]
+    subgraph host["linauto-ui: liblinauto-host"]
+        apps["CarApps<br/>list of applications,<br/>one CarAppClient each"]
+        client["CarAppClient<br/>activation, Hello, time limits,<br/>Invalidated merged and limited,<br/>Goodbye"]
+        screen["CarScreen per open path<br/>loading, errors, pages"]
+        check["CarTemplate<br/>keys, plain text, limits,<br/>visibility of private elements"]
+        images["CarImages<br/>GetImage fd → decode off<br/>the main thread, cache"]
+        rules["Host.appVisibility<br/>(notification settings,<br/>do not disturb)"]
+    end
+    qml["QML template views<br/>list, grid, pane, message,<br/>tabs, search, conversation"]
+    desktop -- "scanned when a car connects" --> apps
+    apps --> client
+    client <-- "Hello, GetScreen, GetItems,<br/>Activate, SubmitText,<br/>ResolveConversation / Invalidated" --> service
+    images <-- "GetImage → memfd" --> service
+    client --> screen
+    screen --> check
+    rules --> check
+    check -- "checked template" --> qml
+    images -- "image://carapp" --> qml
+```
+
+- **Lifecycle.** Applications are listed when a car connects and called only when the user opens one (or
+  a notification with a conversation id of one): the first call activates it over D-Bus and says Hello.
+  `Goodbye` goes out when the car leaves or after 5 minutes without use; nothing is kept without a car.
+- **The stack is the host's.** QML keeps up to five paths per application; each open path is a `CarScreen`
+  that fetches its template, shows the last one at once when opened again, refreshes on `Invalidated`
+  (only while shown, at most four times a second) and turns results of actions into pushes, notices and
+  text input.
+- **One place for privacy.** `CarTemplate` applies the level `Host` gives for the application (the stricter
+  of its entries in the notification settings, "nothing" during "do not disturb") to rows, panes, messages
+  and conversations marked as private, before QML sees them.
+- **Robustness.** Time limits on every call, at most 8 calls in flight per application, limits on
+  everything a template may contain, images read with size and time limits in a worker thread; a hanging
+  or crashed application shows an error or its last screens, never a hanging user interface.
 
 ## Messages, calls and contacts
 
@@ -193,4 +236,5 @@ history. The levels are those of the lock screen:
 |---|---|---|
 | `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, night mode, driving status, `DoNotDisturb`, `Disconnect` |
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
-| `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `ShowSection`, `Screenshot` (diagnostics) |
+| `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |
+| `org.linauto.CarApp1` (bus name of the desktop entry) | applications | templates of screens for the car ([car-apps/interface.md](car-apps/interface.md)) |

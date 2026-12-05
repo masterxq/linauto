@@ -1,3 +1,20 @@
+linauto (0.4.0) unstable; urgency=medium
+
+  * org.linauto.CarApp1: applications describe screens for the car as data
+    (list, grid, pane, message, tabs, search, conversation, media tree);
+    linauto-ui lists them from their desktop entries, activates them on
+    demand, checks and limits every template, applies the visibility
+    settings to private elements and draws them in day and night colours.
+  * Notifications with a conversation id of such an application open its
+    conversation in the car.
+  * org.linauto.Host1: Connected, Context, Open, ResolveCaller.
+  * Keyboard in the car while the car allows typing.
+  * New packages liblinauto-car-dev (library, D-Bus descriptions,
+    linauto-app-check) and linauto-car-demo.
+  * Texts from messages and applications are shown as plain text.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 05 Dec 2026 04:00:00 +0000
+
 linauto (0.3.0) unstable; urgency=medium
 
   * What the car display shows comes from the notification settings of

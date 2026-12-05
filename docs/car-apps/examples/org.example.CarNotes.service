@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.example.CarNotes
+Exec=/usr/bin/python3 /usr/share/doc/car-notes/notes.py

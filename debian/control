@@ -72,4 +72,34 @@ Description: car user interface for linauto
  switch of the phone. Applications enabled for the car can still be shown
  by projecting their window.
  .
+ Applications with car templates (org.linauto.CarApp1) show their own
+ screens: the user interface draws lists, grids, panes, conversations and
+ search they describe as data, with the visibility settings of the phone
+ applied.
+ .
  Includes the settings module "Car" for Plasma and Plasma Mobile.
+
+Package: liblinauto-car-dev
+Section: libdevel
+Architecture: linux-any
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         qt6-base-dev
+Description: development files for applications in the linauto car user interface
+ Static library for Qt applications that show screens in the car user
+ interface of linauto through the D-Bus interface org.linauto.CarApp1: the
+ object on the session bus, delayed replies, images as memfd and builders
+ for templates. Includes the D-Bus descriptions of org.linauto.CarApp1 and
+ org.linauto.Host1, a CMake package (LinautoCar) and linauto-app-check,
+ which checks an application as the car user interface uses it.
+
+Package: linauto-car-demo
+Architecture: linux-any
+Depends: ${shlibs:Depends},
+         ${misc:Depends}
+Recommends: linauto-ui
+Description: example application for the linauto car user interface
+ An application of org.linauto.CarApp1 with test data only: chats, a media
+ library and screens that misbehave on purpose (slow, hanging, failing,
+ flooding, crashing) to try the car user interface. Started by D-Bus
+ activation, without a window.

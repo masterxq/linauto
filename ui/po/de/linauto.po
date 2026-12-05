@@ -1,128 +1,238 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: linauto\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-05 02:48+0100\n"
+"Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Language: de\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/core/host.cpp:75
+#: src/core/applist.cpp:47
+msgctxt "@label privacy setting of the built-in function"
+msgid "Phone calls"
+msgstr "Anrufe"
+
+#: src/core/applist.cpp:49
+msgctxt "@label privacy setting of the built-in function"
+msgid "SMS"
+msgstr "SMS"
+
+#: src/core/carapps.cpp:380
+msgctxt "@info"
+msgid "%1 needs another version of linauto."
+msgstr "%1 braucht eine andere Version von linauto."
+
+#: src/core/carapps.cpp:427
+msgctxt "@info"
+msgid "Not available"
+msgstr "Nicht verfügbar"
+
+#: src/core/carapps.cpp:429
+msgctxt "@info"
+msgid "Not available right now"
+msgstr "Gerade nicht verfügbar"
+
+#: src/core/carapps.cpp:431
+msgctxt "@info"
+msgid "Not allowed"
+msgstr "Nicht erlaubt"
+
+#: src/core/carapps.cpp:433
+msgctxt "@info"
+msgid "%1 did not understand the request."
+msgstr "%1 hat die Anfrage nicht verstanden."
+
+#: src/core/carapps.cpp:435
+msgctxt "@info"
+msgid "%1 does not answer."
+msgstr "%1 antwortet nicht."
+
+#: src/core/carapps.cpp:437
+msgctxt "@info"
+msgid "%1 is busy."
+msgstr "%1 ist beschäftigt."
+
+#: src/core/carapps.cpp:440
+msgctxt "@info"
+msgid "%1 could not be started."
+msgstr "%1 konnte nicht gestartet werden."
+
+#: src/core/carapps.cpp:442
+msgctxt "@info"
+msgid "%1 stopped."
+msgstr "%1 wurde beendet."
+
+#: src/core/carapps.cpp:443
+msgctxt "@info"
+msgid "Error in %1."
+msgstr "Fehler in %1."
+
+#: src/core/cartemplate.cpp:212
+msgctxt "@info content of an application hidden in the car"
+msgid "Content hidden"
+msgstr "Inhalt verborgen"
+
+#: src/core/cartemplate.cpp:312
+msgctxt "@info"
+msgid "The visibility setting of this application hides it in the car."
+msgstr "Die Sichtbarkeitseinstellung dieser Anwendung verbirgt sie im Auto."
+
+#: src/core/cartemplate.cpp:504
+msgctxt "@title"
+msgid "Nothing to show"
+msgstr "Nichts anzuzeigen"
+
+#: src/core/cartemplate.cpp:518
+msgctxt "@title"
+msgid "Not supported"
+msgstr "Nicht unterstützt"
+
+#: src/core/cartemplate.cpp:518
+msgctxt "@info"
+msgid "This screen of the application cannot be shown in the car."
+msgstr "Diese Ansicht der Anwendung lässt sich im Auto nicht zeigen."
+
+#: src/core/host.cpp:82
 msgctxt "@title group SMS"
 msgid "Group message"
 msgstr "Gruppennachricht"
 
-#: src/core/host.cpp:79 src/core/host.cpp:301
+#: src/core/host.cpp:84 src/core/host.cpp:359
+msgctxt "@title SMS without sender"
+msgid "SMS"
+msgstr "SMS"
+
+#: src/core/host.cpp:88 src/core/host.cpp:330 src/core/host.cpp:388
 msgctxt "@info"
 msgid "New message"
 msgstr "Neue Nachricht"
 
-#: src/core/host.cpp:111 src/core/host.cpp:325
-msgctxt "@info"
-msgid "New notification"
-msgstr "Neue Mitteilung"
-
-#: src/core/host.cpp:226
+#: src/core/host.cpp:234
 msgctxt "@info time of a message or call"
 msgid "yesterday"
 msgstr "gestern"
 
-#: src/core/host.cpp:257
+#: src/core/host.cpp:265
 msgctxt "@info phone number type"
 msgid "Mobile"
 msgstr "Mobil"
 
-#: src/core/host.cpp:259
+#: src/core/host.cpp:267
 msgctxt "@info phone number type"
 msgid "Work"
 msgstr "Arbeit"
 
-#: src/core/host.cpp:261
+#: src/core/host.cpp:269
 msgctxt "@info phone number type"
 msgid "Home"
 msgstr "Privat"
 
-#: src/core/host.cpp:299
-msgctxt "@info own message in a preview"
-msgid "You: %1"
-msgstr "Du: %1"
+#: src/core/host.cpp:330 src/core/host.cpp:334
+msgctxt "@info"
+msgid "New notification"
+msgstr "Neue Mitteilung"
 
-#: src/core/host.cpp:301
+#: src/core/host.cpp:363
+msgctxt "@info"
+msgid "%1 new message"
+msgid_plural "%1 new messages"
+msgstr[0] "%1 neue Nachricht"
+msgstr[1] "%1 neue Nachrichten"
+
+#: src/core/host.cpp:364 src/core/host.cpp:388 qml/TemplateList.qml:242
+#: qml/TemplatePane.qml:46
 msgctxt "@info"
 msgid "Content hidden"
 msgstr "Inhalt ausgeblendet"
 
-#: src/core/host.cpp:353
+#: src/core/host.cpp:386
+msgctxt "@info own message in a preview"
+msgid "You: %1"
+msgstr "Du: %1"
+
+#: src/core/host.cpp:439
 msgctxt "@info call"
 msgid "missed"
 msgstr "verpasst"
 
-#: src/core/host.cpp:353
+#: src/core/host.cpp:439
 msgctxt "@info call"
 msgid "incoming"
 msgstr "eingehend"
 
-#: src/core/host.cpp:353
+#: src/core/host.cpp:439
 msgctxt "@info call"
 msgid "outgoing"
 msgstr "ausgehend"
 
-#: src/core/host.cpp:401
+#: src/core/host.cpp:488
 msgctxt "@info MMS attachment"
 msgid "[Attachment]"
 msgstr "[Anhang]"
 
-#: src/core/host.cpp:426
+#: src/core/host.cpp:513
 msgctxt "@title call without caller"
 msgid "Call"
 msgstr "Anruf"
 
-#: src/core/host.cpp:433
+#: src/core/host.cpp:520
 msgctxt "@title caller without number"
 msgid "Unknown caller"
 msgstr "Unbekannter Anrufer"
 
-#: src/core/settings.cpp:87
+#: src/core/settings.cpp:91
 msgctxt "@info quick reply"
 msgid "I am driving, I will get back to you later."
 msgstr "Ich fahre gerade und melde mich später."
 
-#: src/core/settings.cpp:88
+#: src/core/settings.cpp:92
 msgctxt "@info quick reply"
 msgid "On my way."
 msgstr "Bin unterwegs."
 
-#: src/core/settings.cpp:89
+#: src/core/settings.cpp:93
 msgctxt "@info quick reply"
 msgid "Yes"
 msgstr "Ja"
 
-#: src/core/settings.cpp:90
+#: src/core/settings.cpp:94
 msgctxt "@info quick reply"
 msgid "No"
 msgstr "Nein"
 
-#: qml/AppsPage.qml:63 qml/TopBar.qml:20
+#: qml/AppsPage.qml:75 qml/TopBar.qml:20
 msgctxt "@title section"
 msgid "Phone"
 msgstr "Telefon"
 
-#: qml/AppsPage.qml:64 qml/HomePage.qml:157 qml/TopBar.qml:21
+#: qml/AppsPage.qml:76 qml/HomePage.qml:158 qml/TopBar.qml:21
 msgctxt "@title section"
 msgid "Messages"
 msgstr "Nachrichten"
 
-#: qml/AppsPage.qml:65 qml/TopBar.qml:22
+#: qml/AppsPage.qml:77 qml/TopBar.qml:22
 msgctxt "@title section"
 msgid "Media"
 msgstr "Medien"
 
-#: qml/AppsPage.qml:66 qml/HomePage.qml:159 qml/TopBar.qml:24
+#: qml/AppsPage.qml:78 qml/HomePage.qml:160 qml/TopBar.qml:24
 msgctxt "@title section"
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: qml/AppsPage.qml:83
+#: qml/AppsPage.qml:95
+msgctxt "@title"
+msgid "Applications"
+msgstr "Anwendungen"
+
+#: qml/AppsPage.qml:117
+msgctxt "@info"
+msgid "Needs another version"
+msgstr "Braucht eine andere Version"
+
+#: qml/AppsPage.qml:126
 msgctxt "@title"
 msgid "Applications on the phone (projected)"
 msgstr "Apps des Telefons (projiziert)"
@@ -167,55 +277,65 @@ msgctxt "@action:button"
 msgid "Hang up"
 msgstr "Auflegen"
 
-#: qml/HomePage.qml:55
+#: qml/CarAppPage.qml:112
+msgctxt "@info"
+msgid "Continue on the phone"
+msgstr "Am Telefon fortsetzen"
+
+#: qml/HomePage.qml:56
 msgctxt "@title"
 msgid "Now playing · %1"
 msgstr "Läuft gerade · %1"
 
-#: qml/HomePage.qml:55
+#: qml/HomePage.qml:56
 msgctxt "@title"
 msgid "Now playing"
 msgstr "Läuft gerade"
 
-#: qml/HomePage.qml:64 qml/MediaPage.qml:36
+#: qml/HomePage.qml:65 qml/MediaPage.qml:36
 msgctxt "@info"
 msgid "Nothing is playing"
 msgstr "Es läuft nichts"
 
-#: qml/HomePage.qml:90
+#: qml/HomePage.qml:91
 msgctxt "@action:button"
 msgid "Media"
 msgstr "Medien"
 
-#: qml/HomePage.qml:101
+#: qml/HomePage.qml:102
 msgctxt "@title"
 msgid "Communication"
 msgstr "Kommunikation"
 
-#: qml/HomePage.qml:137
+#: qml/HomePage.qml:138
 msgctxt "@info"
 msgid "No new messages"
 msgstr "Keine neuen Nachrichten"
 
-#: qml/HomePage.qml:146
+#: qml/HomePage.qml:147
 msgctxt "@title"
 msgid "Frequent"
 msgstr "Häufig"
 
-#: qml/HomePage.qml:146
+#: qml/HomePage.qml:147
 msgctxt "@title"
 msgid "Shortcuts"
 msgstr "Schnellzugriff"
 
-#: qml/HomePage.qml:156
+#: qml/HomePage.qml:157
 msgctxt "@action"
 msgid "Keypad"
 msgstr "Tastenfeld"
 
-#: qml/HomePage.qml:158 qml/TopBar.qml:23
+#: qml/HomePage.qml:159 qml/TopBar.qml:23
 msgctxt "@title section"
 msgid "Apps"
 msgstr "Apps"
+
+#: qml/Main.qml:135
+msgctxt "@info"
+msgid "Wants to show something. Tap to open."
+msgstr "Möchte etwas zeigen. Zum Öffnen tippen."
 
 #: qml/MediaPage.qml:87
 msgctxt "@title"
@@ -230,61 +350,62 @@ msgstr "Spielt"
 #: qml/MediaPage.qml:111
 msgctxt "@info"
 msgid "Start music, a podcast or the radio on the phone; it appears here."
-msgstr "Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
+msgstr ""
+"Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
 
-#: qml/MessagesPage.qml:56
+#: qml/MessagesPage.qml:64
 msgctxt "@title list section"
 msgid "SMS"
 msgstr "SMS"
 
-#: qml/MessagesPage.qml:59
+#: qml/MessagesPage.qml:68
 msgctxt "@title list section"
 msgid "Notifications"
 msgstr "Mitteilungen"
 
-#: qml/MessagesPage.qml:116
+#: qml/MessagesPage.qml:136
 msgctxt "@info"
 msgid "The SMS service of the phone is not running."
 msgstr "Der SMS-Dienst des Telefons läuft nicht."
 
-#: qml/MessagesPage.qml:125
+#: qml/MessagesPage.qml:146
 msgctxt "@info"
 msgid "No messages"
 msgstr "Keine Nachrichten"
 
-#: qml/MessagesPage.qml:214
+#: qml/MessagesPage.qml:236 qml/TemplateConversation.qml:107
 msgctxt "@info"
 msgid "Content hidden (sender only)"
 msgstr "Inhalt ausgeblendet (nur Absender)"
 
-#: qml/MessagesPage.qml:215
+#: qml/MessagesPage.qml:237 qml/TemplateConversation.qml:108
 msgctxt "@info"
 msgid "%1 received message"
 msgid_plural "%1 received messages"
 msgstr[0] "%1 empfangene Nachricht"
 msgstr[1] "%1 empfangene Nachrichten"
 
-#: qml/MessagesPage.qml:222 qml/MessagesPage.qml:295
+#: qml/MessagesPage.qml:244 qml/MessagesPage.qml:317
 msgctxt "@action:button"
 msgid "Reply"
 msgstr "Antworten"
 
-#: qml/MessagesPage.qml:228
+#: qml/MessagesPage.qml:250
 msgctxt "@action:button"
 msgid "Call"
 msgstr "Anrufen"
 
-#: qml/MessagesPage.qml:239
+#: qml/MessagesPage.qml:261
 msgctxt "@action:button"
 msgid "Mark read"
 msgstr "Gelesen"
 
-#: qml/MessagesPage.qml:300
+#: qml/MessagesPage.qml:322
 msgctxt "@action:button"
 msgid "Dismiss"
 msgstr "Schließen"
 
-#: qml/MessagesPage.qml:313
+#: qml/MessagesPage.qml:335
 msgctxt "@info"
 msgid "No conversation chosen"
 msgstr "Keine Unterhaltung gewählt"
@@ -331,219 +452,204 @@ msgctxt "@info"
 msgid "No contacts"
 msgstr "Keine Kontakte"
 
-#: qml/PhonePage.qml:260
+#: qml/PhonePage.qml:262
 msgctxt "@info"
 msgid "Choose a contact"
 msgstr "Kontakt wählen"
 
-#: qml/ReplySheet.qml:54
-msgctxt "@title"
-msgid "Reply to %1"
-msgstr "Antwort an %1"
-
-#: qml/ReplySheet.qml:54
+#: qml/ReplySheet.qml:34
 msgctxt "@title"
 msgid "Send to %1?"
 msgstr "An %1 senden?"
 
-#: qml/ReplySheet.qml:87
+#: qml/ReplySheet.qml:37
+msgctxt "@title"
+msgid "Reply to %1"
+msgstr "Antwort an %1"
+
+#: qml/ReplySheet.qml:138
+msgctxt "@info"
+msgid "Typing is not possible while driving."
+msgstr "Während der Fahrt ist Tippen nicht möglich."
+
+#: qml/ReplySheet.qml:185
 msgctxt "@action:button"
 msgid "Send"
 msgstr "Senden"
 
-#: qml/ReplySheet.qml:92
+#: qml/ReplySheet.qml:191
+msgctxt "@action:button"
+msgid "Keyboard"
+msgstr "Tastatur"
+
+#: qml/ReplySheet.qml:196
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: qml/SettingsPage.qml:20
-msgctxt "@option read aloud"
-msgid "Automatic"
-msgstr "Automatisch"
-
-#: qml/SettingsPage.qml:21
-msgctxt "@option read aloud"
-msgid "Ask"
-msgstr "Nachfragen"
-
-#: qml/SettingsPage.qml:22
-msgctxt "@option read aloud"
-msgid "Never"
-msgstr "Nie"
-
-#: qml/SettingsPage.qml:51
-msgctxt "@title"
-msgid "Appearance"
-msgstr "Darstellung"
-
-#: qml/SettingsPage.qml:55
-msgctxt "@option theme"
-msgid "Car"
-msgstr "Fahrzeug"
-
-#: qml/SettingsPage.qml:56
-msgctxt "@option theme"
-msgid "Day"
-msgstr "Tag"
-
-#: qml/SettingsPage.qml:57
-msgctxt "@option theme"
-msgid "Night"
-msgstr "Nacht"
-
-#: qml/SettingsPage.qml:61
-msgctxt "@title"
-msgid "Language"
-msgstr "Sprache"
-
-#: qml/SettingsPage.qml:65
-msgctxt "@option language"
-msgid "Phone"
-msgstr "Telefon"
-
-#: qml/SettingsPage.qml:71
-msgctxt "@title"
-msgid "Do not disturb"
-msgstr "Nicht stören"
-
-#: qml/SettingsPage.qml:75
-msgctxt "@option do not disturb"
-msgid "Off"
-msgstr "Aus"
-
-#: qml/SettingsPage.qml:76
-msgctxt "@option do not disturb"
-msgid "On"
-msgstr "An"
-
-#: qml/SettingsPage.qml:82
-msgctxt "@info"
-msgid "The same switch as on the phone: no messages, no calls, no contacts on the start screen, no notification sounds."
-msgstr "Derselbe Schalter wie am Telefon: keine Nachrichten, keine Anrufe, keine Kontakte auf der Startseite, keine Hinweistöne."
-
-#: qml/SettingsPage.qml:94
-msgctxt "@title"
-msgid "Privacy in the car"
-msgstr "Privatsphäre im Auto"
-
-#: kcm/ui/main.qml:21
-msgctxt "@item:inlistbox read aloud"
-msgid "Automatic"
-msgstr "Automatisch"
-
-#: kcm/ui/main.qml:22
-msgctxt "@item:inlistbox read aloud"
-msgid "Ask"
-msgstr "Nachfragen"
-
-#: kcm/ui/main.qml:23
-msgctxt "@item:inlistbox read aloud"
-msgid "Never"
-msgstr "Nie"
-
-#: kcm/ui/main.qml:41
-msgctxt "@label"
-msgid "Colours in the car:"
-msgstr "Farben im Auto:"
-
-#: kcm/ui/main.qml:42
-msgctxt "@item:inlistbox theme"
-msgid "Follow the car"
-msgstr "Wie das Fahrzeug"
-
-#: kcm/ui/main.qml:42
-msgctxt "@item:inlistbox theme"
-msgid "Day"
-msgstr "Tag"
-
-#: kcm/ui/main.qml:42
-msgctxt "@item:inlistbox theme"
-msgid "Night"
-msgstr "Nacht"
-
-#: kcm/ui/main.qml:48
-msgctxt "@label"
-msgid "Language in the car:"
-msgstr "Sprache im Auto:"
-
-#: kcm/ui/main.qml:49
-msgctxt "@item:inlistbox language"
-msgid "Language of the phone"
-msgstr "Sprache des Telefons"
-
-#, kde-format
-msgctxt "@info"
-msgid "%1 new message"
-msgid_plural "%1 new messages"
-msgstr[0] "%1 neue Nachricht"
-msgstr[1] "%1 neue Nachrichten"
-
-#, kde-format
-msgctxt "@info"
-msgid "Settings can only become stricter in the car; relax them in the settings of the phone."
-msgstr "Im Auto lassen sich Einstellungen nur verschärfen; lockern geht in den Einstellungen des Telefons."
-
-#, kde-format
-msgctxt "@info"
-msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
-msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, steht in den Einstellungen der Benachrichtigungen, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
-
-#, kde-format
-msgctxt "@info"
-msgid "What the car display shows of notifications, messages and calls; the same settings as in the notification settings of the phone. Only what is shown is read aloud. In the car settings can only become stricter."
-msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt; dieselben Einstellungen wie bei den Benachrichtigungen am Telefon. Vorgelesen wird nur, was angezeigt wird. Im Auto lassen sich Einstellungen nur verschärfen."
-
-#, kde-format
-msgctxt "@label"
-msgid "Read messages aloud"
-msgstr "Nachrichten vorlesen"
-
-#, kde-format
-msgctxt "@label"
-msgid "Read messages aloud:"
-msgstr "Nachrichten vorlesen:"
-
-#, kde-format
-msgctxt "@label car visibility"
-msgid "All applications"
-msgstr "Alle Anwendungen"
-
-#, kde-format
-msgctxt "@label privacy setting of the built-in function"
-msgid "Phone calls"
-msgstr "Anrufe"
-
-#, kde-format
-msgctxt "@label privacy setting of the built-in function"
-msgid "SMS"
-msgstr "SMS"
-
-#, kde-format
-msgctxt "@option car visibility"
-msgid "App only"
-msgstr "Nur App"
-
-#, kde-format
+#: qml/SettingsPage.qml:14
 msgctxt "@option car visibility"
 msgid "Everything"
 msgstr "Alles"
 
-#, kde-format
-msgctxt "@option car visibility"
-msgid "Nothing"
-msgstr "Nichts"
-
-#, kde-format
+#: qml/SettingsPage.qml:15 qml/SettingsPage.qml:21
 msgctxt "@option car visibility"
 msgid "Sender"
 msgstr "Absender"
 
-#, kde-format
+#: qml/SettingsPage.qml:16 qml/SettingsPage.qml:22
+msgctxt "@option car visibility"
+msgid "App only"
+msgstr "Nur App"
+
+#: qml/SettingsPage.qml:17 qml/SettingsPage.qml:23
+msgctxt "@option car visibility"
+msgid "Nothing"
+msgstr "Nichts"
+
+#: qml/SettingsPage.qml:20
 msgctxt "@option car visibility of an application"
 msgid "As for all"
 msgstr "Wie alle"
 
-#, kde-format
-msgctxt "@title SMS without sender"
-msgid "SMS"
-msgstr "SMS"
+#: qml/SettingsPage.qml:26
+msgctxt "@option read aloud"
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: qml/SettingsPage.qml:27
+msgctxt "@option read aloud"
+msgid "Ask"
+msgstr "Nachfragen"
+
+#: qml/SettingsPage.qml:28
+msgctxt "@option read aloud"
+msgid "Never"
+msgstr "Nie"
+
+#: qml/SettingsPage.qml:49
+msgctxt "@info"
+msgid ""
+"Settings can only become stricter in the car; relax them in the settings of "
+"the phone."
+msgstr ""
+"Im Auto lassen sich Einstellungen nur verschärfen; lockern geht in den "
+"Einstellungen des Telefons."
+
+#: qml/SettingsPage.qml:63
+msgctxt "@title"
+msgid "Appearance"
+msgstr "Darstellung"
+
+#: qml/SettingsPage.qml:67
+msgctxt "@option theme"
+msgid "Car"
+msgstr "Fahrzeug"
+
+#: qml/SettingsPage.qml:68
+msgctxt "@option theme"
+msgid "Day"
+msgstr "Tag"
+
+#: qml/SettingsPage.qml:69
+msgctxt "@option theme"
+msgid "Night"
+msgstr "Nacht"
+
+#: qml/SettingsPage.qml:73
+msgctxt "@title"
+msgid "Language"
+msgstr "Sprache"
+
+#: qml/SettingsPage.qml:77
+msgctxt "@option language"
+msgid "Phone"
+msgstr "Telefon"
+
+#: qml/SettingsPage.qml:83
+msgctxt "@title"
+msgid "Do not disturb"
+msgstr "Nicht stören"
+
+#: qml/SettingsPage.qml:87
+msgctxt "@option do not disturb"
+msgid "Off"
+msgstr "Aus"
+
+#: qml/SettingsPage.qml:88
+msgctxt "@option do not disturb"
+msgid "On"
+msgstr "An"
+
+#: qml/SettingsPage.qml:94
+msgctxt "@info"
+msgid ""
+"The same switch as on the phone: no messages, no calls, no contacts on the "
+"start screen, no notification sounds."
+msgstr ""
+"Derselbe Schalter wie am Telefon: keine Nachrichten, keine Anrufe, keine "
+"Kontakte auf der Startseite, keine Hinweistöne."
+
+#: qml/SettingsPage.qml:106
+msgctxt "@title"
+msgid "Privacy in the car"
+msgstr "Privatsphäre im Auto"
+
+#: qml/SettingsPage.qml:126
+msgctxt "@label car visibility"
+msgid "All applications"
+msgstr "Alle Anwendungen"
+
+#: qml/SettingsPage.qml:136
+msgctxt "@label"
+msgid "Read messages aloud"
+msgstr "Nachrichten vorlesen"
+
+#: qml/SettingsPage.qml:166
+msgctxt "@info"
+msgid ""
+"What the car display shows of notifications, messages and calls; the same "
+"settings as in the notification settings of the phone. Only what is shown is "
+"read aloud. In the car settings can only become stricter."
+msgstr ""
+"Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen "
+"zeigt; dieselben Einstellungen wie bei den Benachrichtigungen am Telefon. "
+"Vorgelesen wird nur, was angezeigt wird. Im Auto lassen sich Einstellungen "
+"nur verschärfen."
+
+#: qml/TemplateList.qml:94
+msgctxt "@info:placeholder"
+msgid "Search"
+msgstr "Suchen"
+
+#: qml/TemplateList.qml:181
+msgctxt "@info"
+msgid "%1 entry hidden by the visibility setting"
+msgid_plural "%1 entries hidden by the visibility setting"
+msgstr[0] "%1 Eintrag durch die Sichtbarkeitseinstellung verborgen"
+msgstr[1] "%1 Einträge durch die Sichtbarkeitseinstellung verborgen"
+
+#: qml/TemplateList.qml:243
+msgctxt "@info"
+msgid "Nothing here"
+msgstr "Nichts vorhanden"
+
+#: qml/TemplateList.qml:271
+msgctxt "@info"
+msgid "Nothing chosen"
+msgstr "Nichts ausgewählt"
+
+#: qml/TemplateView.qml:118
+msgctxt "@action:button"
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#: qml/TemplateView.qml:150
+msgctxt "@info"
+msgid "Updating…"
+msgstr "Wird aktualisiert …"
+
+#: qml/TemplateView.qml:150
+msgctxt "@info"
+msgid "Not up to date"
+msgstr "Nicht aktuell"

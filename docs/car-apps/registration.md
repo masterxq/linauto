@@ -1,0 +1,60 @@
+# Registration and activation
+
+## Desktop entry
+
+The host lists every desktop entry (XDG data directories, `applications/`) with these keys in
+`[Desktop Entry]`:
+
+```ini
+X-Linauto-Car=template
+X-Linauto-BusName=org.example.Podcasts.Car
+X-Linauto-Api=1
+X-Linauto-Categories=media;
+```
+
+| Key | Meaning |
+|---|---|
+| `X-Linauto-Car` | `template`: the application implements org.linauto.CarApp1. `projection` shows the window of the application instead (fallback for applications without templates). |
+| `X-Linauto-BusName` | well-known name on the session bus that owns `/org/linauto/CarApp` |
+| `X-Linauto-Api` | major version of the interface (`1`). Entries naming another major version are listed as needing another version of linauto and never called. |
+| `X-Linauto-Categories` | `media`, `messaging`, `calling`, `navigation`, `poi`, `weather`, `iot`, `utility` (informational) |
+
+`Name` (with its translations) and `Icon` come from the same entry. `NoDisplay=true` keeps the entry out of
+the launcher of the phone and does not hide it from the car.
+
+The host talks only to names listed in desktop entries. Which entry an application has in the
+notification settings (and so which visibility applies) is the notifyrc file whose `[Global]`
+`DesktopEntry` names this desktop entry, and the desktop entry itself; the stricter setting applies.
+
+## D-Bus activation
+
+Install a service file so that the first call starts the application:
+
+```ini
+# /usr/share/dbus-1/services/org.example.Podcasts.Car.service
+[D-BUS Service]
+Name=org.example.Podcasts.Car
+Exec=/usr/bin/podcasts --car-service
+```
+
+A `SystemdService=` line may name a systemd user unit instead.
+
+## One process for phone and car
+
+The data an application shows in the car is the data of its running instance. Rules:
+
+1. If the application already runs, the same process owns the car bus name and answers.
+2. Started for the car (`--car-service` or by activation), the application opens no window.
+3. If the user then opens the application on the phone, the running process shows its window instead of
+   starting a second instance (the pattern of `KDBusService` with `Unique`).
+4. After `Goodbye` (the car is gone or the application was not used for 5 minutes), a process that was
+   started only for the car quits after a short while (the examples wait 30 s).
+
+The car bus name may be the main bus name of the application or a second name owned by the same process.
+
+## Only the host may call
+
+Screens can contain messages. An application answers org.linauto.CarApp1 only for the owner of
+`org.linauto.Host` (check the sender of each call against `GetNameOwner("org.linauto.Host")`) and replies
+`org.linauto.Error.Denied` to everybody else. `liblinauto-car` does this; development tools need the
+application to be started with `LINAUTO_CAR_ANY_CALLER=1`.

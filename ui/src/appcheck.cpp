@@ -21,6 +21,8 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QLocale>
+#include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -58,6 +60,23 @@ public:
         if (ms)
             *ms = t.elapsed();
         return reply;
+    }
+
+    /// Warnings of a screen, equal ones of different rows once with a count.
+    void report(const QStringList &list)
+    {
+        static const QRegularExpression rowId(QStringLiteral("^row .*: "));
+        QMap<QString, int> counts;
+        QStringList order;
+        for (QString w : list) {
+            w.replace(rowId, QStringLiteral("row: "));
+            if (!counts.contains(w))
+                order << w;
+            ++counts[w];
+        }
+        for (const QString &w : std::as_const(order))
+            out << "  warning: " << w << (counts[w] > 1 ? QStringLiteral(" (%1 times)").arg(counts[w]) : QString()) << Qt::endl;
+        warnings += int(list.size());
     }
 
     void problem(const QString &text)
@@ -186,9 +205,7 @@ public:
                 << Qt::endl;
             if (ms > 200)
                 out << "  note: answers should come within 200 ms" << Qt::endl;
-            for (const QString &x : std::as_const(w))
-                out << "  warning: " << x << Qt::endl;
-            warnings += int(w.size());
+            report(w);
 
             QStringList paths, images;
             int privateRows = 0;
@@ -198,8 +215,6 @@ public:
             for (const QVariant &tab : DBusTypes::plain(m.value(QStringLiteral("tabs"))).toList())
                 paths << DBusTypes::plain(tab).toMap().value(QStringLiteral("path")).toString();
             const QString type = m.value(QStringLiteral("type")).toString();
-            if (type == QLatin1String("conversation") && !m.contains(QStringLiteral("privacy")))
-                out << "  note: conversation without privacy data: its title counts as the sender" << Qt::endl;
             if (privateRows)
                 out << "  " << privateRows << " private rows (filtered by the visibility setting)" << Qt::endl;
             const QVariantMap img = DBusTypes::plain(m.value(QStringLiteral("image"))).toMap();
@@ -221,9 +236,7 @@ public:
                     int hidden = 0;
                     const QVariantList rows = CarTemplate::rows(items.arguments().value(0), options, &hidden, &iw);
                     out << "  GetItems: " << rows.size() << " rows, " << ms << " ms" << Qt::endl;
-                    for (const QString &x : std::as_const(iw))
-                        out << "  warning: " << x << Qt::endl;
-                    warnings += int(iw.size());
+                    report(iw);
                 }
             }
             for (const QString &p : std::as_const(paths))

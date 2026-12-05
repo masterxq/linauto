@@ -17,7 +17,7 @@ AppModel::AppModel(Car *car, QObject *parent)
 }
 
 // Minimal desktop entry reader: [Desktop Entry] keys Name, Icon, Exec,
-// X-Linauto-Car ("projection", or "true" as before). Exec field codes are
+// X-Linauto-Car ("projection"; "true" means the same). Exec field codes are
 // dropped.
 bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey)
 {

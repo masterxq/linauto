@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Car Notes
+Name[de]=Auto-Notizen
+Icon=knotes
+Exec=/usr/bin/python3 /usr/share/doc/car-notes/notes.py
+NoDisplay=true
+X-Linauto-Car=template
+X-Linauto-BusName=org.example.CarNotes
+X-Linauto-Api=1
+X-Linauto-Categories=utility;

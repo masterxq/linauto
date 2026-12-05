@@ -223,6 +223,7 @@ void CarAppClient::send(const QString &method, const QVariantList &args, int tim
             m_timeouts = 0;
             if (m_state == Unresponsive)
                 setState(Ready);
+            qCDebug(lcCarApps) << m_info.id << method << started.elapsed() << "ms";
         }
         done(reply);
     });

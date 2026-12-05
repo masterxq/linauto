@@ -23,7 +23,9 @@ configurable certificate and key.
 | `crates/linauto-hu-sim` | Simulated head unit on TCP or USB (host side of accessory mode), for development |
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
 | `crates/linauto-capture` | Recording of car connections (`[capture]` in both configurations) and the tool `linauto-capture` that prints a recording (`dump`) or condenses it (`summary`) |
-| `ui/` | `linauto-ui`, the car user interface (Qt Quick, KDE Frameworks), its data sources, and the settings module "Car" for Plasma |
+| `ui/` | `linauto-ui`, the car user interface (Qt Quick, KDE Frameworks), its data sources, the settings module "Car" for Plasma, and `linauto-app-check` |
+| `car/` | `liblinauto-car`, the application side of `org.linauto.CarApp1` for Qt applications, and the example application `linauto-car-demo` |
+| `data/dbus/` | D-Bus descriptions of `org.linauto.CarApp1` and `org.linauto.Host1` |
 
 ## Building
 
@@ -54,9 +56,12 @@ replies with prepared texts), media (MPRIS players) and settings (colours
 following the car's night mode or fixed, language, "do not disturb",
 reading aloud, what the car display shows). What the car display shows of
 notifications, messages and calls is part of Plasma's notification settings
-(globally and per application, as for the lock screen). Applications enabled for the car can still
-be shown by projecting their window. How it works and how applications
-appear in the car: [docs/architecture.md](docs/architecture.md).
+(globally and per application, as for the lock screen). Applications show
+their own screens in the car through `org.linauto.CarApp1`: they describe
+lists, grids, panes, conversations and search as data, and `linauto-ui`
+draws them (developer documentation: [docs/car-apps/](docs/car-apps/README.md)).
+Other applications enabled for the car can be shown by projecting their
+window. How it works: [docs/architecture.md](docs/architecture.md).
 
 ![Messages at night](docs/images/ui-messages-night.png)
 

@@ -73,7 +73,8 @@ project_while_locked = true
 # Recording of car connections for analysis (read with linauto-capture):
 # a text log per start of the service and per connection a directory with
 # every message in plain text after decryption (media data cut short), the
-# first seconds of the video stream and the certificates of the car. The
+# first and the last seconds of the video stream (video.h264,
+# video-end.h264) and the certificates of the car. The
 # records contain what the car reports, including its position.
 enabled = false
 # dir = "~/.local/state/linauto/capture"

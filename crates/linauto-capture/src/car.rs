@@ -1,5 +1,6 @@
 //! Record of one car connection.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -19,11 +20,15 @@ const MEDIA_ACK: u16 = 0x8004;
 const MEDIA_KEEP: usize = 2 + 8 + 32;
 /// Upper bound of the video file.
 const VIDEO_MAX_BYTES: u64 = 64 << 20;
+/// Upper bound of the end of the video stream held in memory.
+const VIDEO_END_MAX_BYTES: u64 = 16 << 20;
 const SYNC_INTERVAL_NS: u64 = 5_000_000_000;
 
 #[derive(Debug, Clone)]
 pub struct CarSettings {
-    /// Seconds of the video stream sent to the car that are kept.
+    /// Seconds of the video stream sent to the car that are kept, from the
+    /// start (`video.h264`) and up to the end of the connection
+    /// (`video-end.h264`, from the keyframe before that span).
     pub video_seconds: u32,
     /// Size of `messages.cap` after which media data and acknowledgements
     /// are no longer recorded; at twice the size only meta records remain.
@@ -49,7 +54,23 @@ struct Inner {
     video_start: Option<u64>,
     video_bytes: u64,
     video_done: bool,
+    /// Units of the end of the video stream: time, keyframe or codec
+    /// configuration, Annex B data. Starts with a keyframe.
+    video_end: VecDeque<(u64, bool, Vec<u8>)>,
+    video_end_bytes: u64,
     last_sync: u64,
+}
+
+/// The unit starts with a sequence parameter set or an IDR picture.
+fn starts_keyframe(data: &[u8]) -> bool {
+    let hdr = if data.starts_with(&[0, 0, 0, 1]) {
+        4
+    } else if data.starts_with(&[0, 0, 1]) {
+        3
+    } else {
+        return false;
+    };
+    matches!(data.get(hdr).map(|b| b & 0x1f), Some(5) | Some(7))
 }
 
 impl Inner {
@@ -83,14 +104,16 @@ impl Inner {
     }
 
     fn video(&mut self, t: u64, id: u16, body: &[u8]) {
-        if self.video_done {
-            return;
-        }
         let data = match id {
             MEDIA_CODEC_CONFIG => &body[2..],
             MEDIA_DATA if body.len() >= 10 => &body[10..],
             _ => return,
         };
+        let key = id == MEDIA_CODEC_CONFIG || starts_keyframe(data);
+        self.keep_end(t, key, data);
+        if self.video_done {
+            return;
+        }
         let start = *self.video_start.get_or_insert(t);
         let over_time = t.saturating_sub(start) > self.settings.video_seconds as u64 * 1_000_000_000;
         if over_time || self.video_bytes + data.len() as u64 > VIDEO_MAX_BYTES {
@@ -103,6 +126,34 @@ impl Inner {
         if let Some(f) = self.video.as_mut() {
             if f.write_all(data).is_ok() {
                 self.video_bytes += data.len() as u64;
+            }
+        }
+    }
+
+    /// Holds the end of the stream: drops the oldest keyframe interval once
+    /// the next keyframe lies before the kept span or the size is over the
+    /// bound.
+    fn keep_end(&mut self, t: u64, key: bool, data: &[u8]) {
+        if self.video_end.is_empty() && !key {
+            return;
+        }
+        self.video_end.push_back((t, key, data.to_vec()));
+        self.video_end_bytes += data.len() as u64;
+        let span_start = t.saturating_sub(self.settings.video_seconds as u64 * 1_000_000_000);
+        loop {
+            let over = self.video_end_bytes > VIDEO_END_MAX_BYTES;
+            match self.video_end.iter().skip(1).position(|u| u.1).map(|p| p + 1) {
+                Some(next) if over || self.video_end[next].0 <= span_start => {
+                    for u in self.video_end.drain(..next) {
+                        self.video_end_bytes -= u.2.len() as u64;
+                    }
+                }
+                None if over => {
+                    self.video_end.clear();
+                    self.video_end_bytes = 0;
+                    break;
+                }
+                _ => break,
             }
         }
     }
@@ -135,6 +186,8 @@ impl CarCapture {
             video_start: None,
             video_bytes: 0,
             video_done: false,
+            video_end: VecDeque::new(),
+            video_end_bytes: 0,
             last_sync: crate::mono_ns(),
         };
         inner.meta(crate::mono_ns(), &crate::clock_line());
@@ -242,10 +295,29 @@ impl CarCapture {
         }
     }
 
-    /// Final meta record; everything goes to the storage device.
+    /// Final meta record; everything goes to the storage device. When the
+    /// start of the video stream did not cover the whole connection, its end
+    /// goes to `video-end.h264`.
     pub fn finish(&self, text: &str) {
         let t = crate::mono_ns();
         let mut i = self.inner.lock().unwrap();
+        if i.video_done && !i.video_end.is_empty() {
+            let first = i.video_end.front().map(|u| u.0).unwrap_or(t);
+            let since = first.saturating_sub(i.video_start.unwrap_or(first)) as f64 / 1e9;
+            let bytes = i.video_end_bytes;
+            let r = store::create_new(&self.dir.join("video-end.h264"), 0o600).and_then(|mut f| {
+                for u in &i.video_end {
+                    f.write_all(&u.2)?;
+                }
+                f.sync_all()
+            });
+            let line = match r {
+                Ok(()) => format!("video end record from {since:.3} s after the start of the stream, {bytes} bytes"),
+                Err(e) => format!("video end record not written: {e}"),
+            };
+            i.meta(t, &line);
+            i.video_end.clear();
+        }
         i.meta(t, text);
         let _ = i.file.sync_all();
         if let Some(v) = i.video.take() {
@@ -282,6 +354,42 @@ mod tests {
         assert_eq!(msgs, vec![(7, 7), (110, MEDIA_KEEP), (5, 5)]);
         let v = std::fs::read(c.dir().join("video.h264")).unwrap();
         assert_eq!(v.len(), 5 + 100);
+        assert!(!c.dir().join("video-end.h264").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn end_of_the_video_stream() {
+        let root = std::env::temp_dir().join(format!("linauto-car-end-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let c = CarCapture::create(&root, CarSettings { video_seconds: 1, ..Default::default() }).unwrap();
+        c.set_video_channel(3);
+        let unit = |c: &CarCapture, nal: u8, fill: u8| {
+            let mut b = vec![0, 0];
+            b.extend_from_slice(&0u64.to_be_bytes());
+            b.extend_from_slice(&[0, 0, 0, 1, nal, fill]);
+            c.message(DIR_TX, 3, 0x08, &b);
+        };
+        {
+            // Units at given times (milliseconds), the start record over.
+            let mut i = c.inner.lock().unwrap();
+            i.video_start = Some(0);
+            i.video_done = true;
+            for (t, nal, fill) in [(0u64, 0x67, 1u8), (500, 0x41, 2), (1_200, 0x67, 3), (1_700, 0x41, 4), (2_100, 0x41, 5), (2_500, 0x41, 6)] {
+                let mut d = vec![0, 0, 0, 1, nal, fill];
+                if nal == 0x67 {
+                    d.extend_from_slice(&[0, 0, 0, 1, 0x65, fill]);
+                }
+                let key = starts_keyframe(&d);
+                i.keep_end(t * 1_000_000, key, &d);
+            }
+        }
+        unit(&c, 0x41, 7);
+        c.finish("end");
+        let v = std::fs::read(c.dir().join("video-end.h264")).unwrap();
+        // The unit at 1.2 s is the last keyframe before the kept second.
+        assert_eq!(&v[..6], &[0, 0, 0, 1, 0x67, 3]);
+        assert_eq!(v.len(), 12 + 6 * 4);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

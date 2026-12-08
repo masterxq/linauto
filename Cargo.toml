@@ -17,6 +17,7 @@ members = [
 version = "0.4.7"
 edition = "2024"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/masterxq/linauto"
 rust-version = "1.85"
 
 [workspace.dependencies]

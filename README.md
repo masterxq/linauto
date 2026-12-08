@@ -6,9 +6,11 @@ car, shows a dedicated car user interface on the car display, receives touch
 and key input from the car and exchanges audio with it.
 
 linauto is not affiliated with or endorsed by Google. Android Auto is a
-trademark of Google LLC. Head units that only accept phones with a
-certificate issued by Google are not supported; the phone identity is a
-configurable certificate and key.
+trademark of Google LLC. The phone identifies itself with a certificate and
+key that `linauto-ident` creates on the phone (self-signed by default). Some
+head units accept such an identity; head units that only accept phones with
+a certificate issued by Google are not supported, and linauto neither
+contains nor obtains such a certificate.
 
 ## Components
 
@@ -121,6 +123,14 @@ connection got, the car, its services and how it ended;
 
 ## License
 
-GPL-3.0-or-later, see `LICENSE`.
+GPL-3.0-or-later (`LICENSE`), with these exceptions:
+
+- `car/` and `data/dbus/`: LGPL-2.1-or-later (`car/COPYING.LGPL`), so that
+  applications of any license can use `liblinauto-car` and the interface
+  descriptions.
+- `car/examples/` and `docs/car-apps/examples/`: CC0-1.0.
+- `crates/linauto-compositor/protocols/kde-back-navigation-v1.xml`: MIT (in
+  the file).
+- `third_party/smithay/`: MIT (`third_party/smithay/LICENSE.txt`).
 
 Parts of this project were written with the help of an AI assistant.

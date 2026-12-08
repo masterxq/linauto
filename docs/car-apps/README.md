@@ -6,6 +6,9 @@ own style (day and night colours, sizes for the car display, the language of the
 visibility settings of the phone before anything is shown. The application has no window in the car and
 draws nothing itself.
 
+The interface is not finished yet and can still change substantially, without compatibility to earlier
+versions.
+
 ![Chats of the example application with a conversation beside the list, night colours](../images/carapp-chats-night.png)
 
 | Document | Contents |

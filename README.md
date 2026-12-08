@@ -6,11 +6,25 @@ car, shows a dedicated car user interface on the car display, receives touch
 and key input from the car and exchanges audio with it.
 
 linauto is not affiliated with or endorsed by Google. Android Auto is a
-trademark of Google LLC. The phone identifies itself with a certificate and
-key that `linauto-ident` creates on the phone (self-signed by default). Some
-head units accept such an identity; head units that only accept phones with
-a certificate issued by Google are not supported, and linauto neither
-contains nor obtains such a certificate.
+trademark of Google LLC. The phone identifies itself with a self-signed
+identity that linauto creates on the phone. Head units that only accept
+phones with a certificate issued by Google are not supported.
+
+## Status and disclaimer
+
+linauto is highly experimental. So far it has been tried with two cars:
+one accepts the self-signed identity, the other does not.
+
+The interfaces are not finished: the application interface
+`org.linauto.CarApp1` with `liblinauto-car`, the other D-Bus interfaces and
+the configuration keys can still change substantially, without
+compatibility to earlier versions.
+
+It is not known whether linauto can harm a head unit, a car or a phone in
+any way. Any use is entirely at your own risk. Do not let the phone or the
+car display distract you while driving. linauto comes without any warranty
+and without any liability of its authors, as far as the law permits; see
+sections 15 and 16 of the GPL (`LICENSE`).
 
 ## Components
 

@@ -5,7 +5,7 @@
 device_name = "Linux phone"
 
 [identity]
-# Certificate (PEM, may include intermediate certificates) and private key
+# Certificate (PEM) and private key
 # that identify the phone. Created on first start if both are missing;
 # linauto-ident creates them with other names or validity.
 cert = "~/.local/share/linauto/identity/phone.crt"

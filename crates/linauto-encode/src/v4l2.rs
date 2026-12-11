@@ -61,11 +61,53 @@ const CID_BITRATE_MODE: u32 = CID_CODEC_BASE + 206;
 const CID_BITRATE: u32 = CID_CODEC_BASE + 207;
 const CID_FORCE_KEY_FRAME: u32 = CID_CODEC_BASE + 229;
 const CID_H264_I_PERIOD: u32 = CID_CODEC_BASE + 358;
+const CID_H264_LEVEL: u32 = CID_CODEC_BASE + 359;
 const CID_H264_PROFILE: u32 = CID_CODEC_BASE + 363;
 const CID_PREPEND_SPSPPS_TO_IDR: u32 = CID_CODEC_BASE + 644;
 const BITRATE_MODE_CBR: i32 = 1;
 const H264_PROFILE_BASELINE: i32 = 0;
 const H264_PROFILE_CONSTRAINED_BASELINE: i32 = 1;
+
+/// H.264 levels (Rec. ITU-T H.264 table A-1) as V4L2 menu value
+/// (enum v4l2_mpeg_video_h264_level), name, MaxMBPS (macroblocks per
+/// second), MaxFS (macroblocks per frame) and MaxBR (VCL, 1000 bit/s);
+/// level 1b is left out.
+const H264_LEVELS: [(i32, &str, u32, u32, u32); 15] = [
+    (0, "1", 1485, 99, 64),
+    (2, "1.1", 3000, 396, 192),
+    (3, "1.2", 6000, 396, 384),
+    (4, "1.3", 11880, 396, 768),
+    (5, "2", 11880, 396, 2000),
+    (6, "2.1", 19800, 792, 4000),
+    (7, "2.2", 20250, 1620, 4000),
+    (8, "3", 40500, 1620, 10000),
+    (9, "3.1", 108000, 3600, 14000),
+    (10, "3.2", 216000, 5120, 20000),
+    (11, "4", 245760, 8192, 20000),
+    (12, "4.1", 245760, 8192, 50000),
+    (13, "4.2", 522240, 8704, 50000),
+    (14, "5", 589824, 22080, 135000),
+    (15, "5.1", 983040, 36864, 240000),
+];
+
+/// The lowest H.264 level that allows the picture size, rate and bit
+/// rate. Encoders signal the level in the SPS and may limit their rate
+/// control to it; decoders size their buffers by it.
+fn h264_level(settings: &EncoderSettings) -> (i32, &'static str) {
+    let (mbw, mbh) = (settings.width.div_ceil(16), settings.height.div_ceil(16));
+    let fs = mbw * mbh;
+    let mbps = fs * settings.fps.max(1);
+    let fits = |&&(_, _, max_mbps, max_fs, max_br): &&(i32, &str, u32, u32, u32)| {
+        // Frame width and height in macroblocks are limited to sqrt(8 * MaxFS).
+        fs <= max_fs
+            && mbw * mbw <= 8 * max_fs
+            && mbh * mbh <= 8 * max_fs
+            && mbps <= max_mbps
+            && settings.bitrate as u64 <= max_br as u64 * 1000
+    };
+    let l = H264_LEVELS.iter().find(fits).unwrap_or(&H264_LEVELS[H264_LEVELS.len() - 1]);
+    (l.0, l.1)
+}
 
 #[repr(C)]
 pub(crate) struct Capability {
@@ -752,6 +794,12 @@ impl V4l2Encoder {
         {
             log::warn!("{card}: baseline profile not selectable");
         }
+        if coded == FMT_H264 {
+            let (level, name) = h264_level(settings);
+            if !ctrl(CID_H264_LEVEL, level, "level") {
+                log::warn!("{card}: H.264 level {name} not selectable");
+            }
+        }
         ctrl(CID_B_FRAMES, 0, "B frames");
         ctrl(CID_BITRATE_MODE, BITRATE_MODE_CBR, "bitrate mode");
         ctrl(CID_BITRATE, settings.bitrate as i32, "bitrate");
@@ -1078,6 +1126,17 @@ mod tests {
         assert_eq!(VIDIOC_S_SELECTION, 0xc040_565f);
         assert_eq!(std::mem::offset_of!(Format, fmt), 8);
         assert_eq!(VIDIOC_QBUF, 0xc058_560f);
+    }
+
+    #[test]
+    fn levels() {
+        let level = |width, height, fps, bitrate| h264_level(&EncoderSettings { width, height, fps, bitrate }).1;
+        assert_eq!(level(800, 480, 30, 800 * 480 * 30 / 8), "3.1");
+        assert_eq!(level(1280, 720, 30, 1280 * 720 * 30 / 8), "3.1");
+        assert_eq!(level(1920, 1080, 30, 1920 * 1080 * 30 / 8), "4");
+        assert_eq!(level(1920, 1080, 60, 4_000_000), "4.2");
+        assert_eq!(level(176, 144, 15, 64_000), "1");
+        assert_eq!(level(800, 480, 30, 30_000_000), "4.1");
     }
 
     /// Runs against a real device: LINAUTO_V4L2_DEVICE=/dev/videoN and

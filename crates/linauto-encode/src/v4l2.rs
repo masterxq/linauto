@@ -204,6 +204,27 @@ struct StreamParm {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct Rect {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+
+#[repr(C)]
+struct Selection {
+    type_: u32,
+    target: u32,
+    flags: u32,
+    r: Rect,
+    reserved: [u32; 9],
+}
+
+/// Selection target of the visible part of an encoder's source frames.
+const SEL_TGT_CROP: u32 = 0;
+
+#[repr(C)]
 struct Control {
     id: u32,
     value: i32,
@@ -239,6 +260,7 @@ pub(crate) const VIDIOC_STREAMON: u64 = ioc(W, 18, 4);
 pub(crate) const VIDIOC_STREAMOFF: u64 = ioc(W, 19, 4);
 pub(crate) const VIDIOC_S_PARM: u64 = ioc(R | W, 22, std::mem::size_of::<StreamParm>());
 pub(crate) const VIDIOC_S_CTRL: u64 = ioc(R | W, 28, std::mem::size_of::<Control>());
+const VIDIOC_S_SELECTION: u64 = ioc(R | W, 95, std::mem::size_of::<Selection>());
 
 pub(crate) fn xioctl<T>(fd: RawFd, req: u64, arg: &mut T) -> io::Result<()> {
     loop {
@@ -538,6 +560,7 @@ pub enum SourceMemory {
 /// Layout of the source frames the encoder reads.
 #[derive(Debug, Clone, Copy)]
 pub struct SourceLayout {
+    /// Visible picture: the encoded size.
     pub width: u32,
     pub height: u32,
     /// `FMT_NV12` (chroma after luma in one plane) or `FMT_NV12M`.
@@ -547,6 +570,10 @@ pub struct SourceLayout {
     pub pitch: [usize; 2],
     /// Bytes of each plane (one-plane NV12: the whole frame).
     pub sizes: [usize; 2],
+    /// Offset of the chroma plane in a one-plane NV12 frame: the luma
+    /// plane has the lines of the format height, which encoders may round
+    /// up from the visible height.
+    pub chroma_offset: usize,
 }
 
 pub struct V4l2Encoder {
@@ -556,8 +583,6 @@ pub struct V4l2Encoder {
     width: u32,
     height: u32,
     layout: SourceLayout,
-    /// Offset of the chroma plane in a one-plane NV12 source buffer.
-    chroma_offset: usize,
     colorimetry: Colorimetry,
     output: Queue,
     capture: Queue,
@@ -679,7 +704,30 @@ impl V4l2Encoder {
             ([bpl0, pf[1].bytesperline as usize], 0, [size0, pf[1].sizeimage as usize])
         };
         anyhow::ensure!(pitch[0] >= settings.width as usize, "line pitch {} too small", pitch[0]);
-        let layout = SourceLayout { width: fw, height: fh, fourcc: src, planes: np, pitch, sizes };
+        // Encoders may round the source format up to their alignment (venus:
+        // width to 128, height to 32 pixels) and encode the whole format
+        // unless the visible part is cropped.
+        if (fw, fh) != (settings.width, settings.height) {
+            let mut s: Selection = zeroed();
+            s.type_ = BUF_TYPE_OUTPUT_MPLANE;
+            s.target = SEL_TGT_CROP;
+            s.r = Rect { left: 0, top: 0, width: settings.width, height: settings.height };
+            xioctl(fd, VIDIOC_S_SELECTION, &mut s)
+                .with_context(|| format!("cropping the {fw}x{fh} source to {}x{}", settings.width, settings.height))?;
+            let r = s.r;
+            anyhow::ensure!(
+                (r.left, r.top, r.width, r.height) == (0, 0, settings.width, settings.height),
+                "encoder crops to {}x{}+{}+{}, not {}x{}",
+                r.width,
+                r.height,
+                r.left,
+                r.top,
+                settings.width,
+                settings.height
+            );
+        }
+        let layout =
+            SourceLayout { width: settings.width, height: settings.height, fourcc: src, planes: np, pitch, sizes, chroma_offset };
 
         let mut p: StreamParm = zeroed();
         p.type_ = BUF_TYPE_OUTPUT_MPLANE;
@@ -740,7 +788,6 @@ impl V4l2Encoder {
             width: settings.width,
             height: settings.height,
             layout,
-            chroma_offset,
             colorimetry,
             output,
             capture,
@@ -758,9 +805,11 @@ impl V4l2Encoder {
             stream(fd, t, true).context("VIDIOC_STREAMON")?;
         }
         log::info!(
-            "V4L2 encoder {} ({}): {}x{} source {} pitch {} from {}, {}",
+            "V4L2 encoder {} ({}): {}x{} of {}x{} source {} pitch {} from {}, {}",
             e.card,
             path.display(),
+            settings.width,
+            settings.height,
             fw,
             fh,
             if np == 1 { "NV12" } else { "NV12M" },
@@ -820,7 +869,7 @@ impl V4l2Encoder {
     fn fill(&mut self, index: usize, f: &Nv12Frame<'_>) {
         let (w, h) = (self.width as usize, self.height as usize);
         let [p0, p1] = self.layout.pitch;
-        let off = self.chroma_offset;
+        let off = self.layout.chroma_offset;
         let fds: Vec<RawFd> = self.output.fds.get(index).map(|v| v.iter().map(|f| f.as_raw_fd()).collect()).unwrap_or_default();
         for &d in &fds {
             dmabuf_sync(d, SYNC_WRITE);
@@ -1025,6 +1074,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<Plane>(), 64);
         assert_eq!(std::mem::offset_of!(Plane, data_offset), 16);
         assert_eq!(std::mem::size_of::<StreamParm>(), 204);
+        assert_eq!(std::mem::size_of::<Selection>(), 64);
+        assert_eq!(VIDIOC_S_SELECTION, 0xc040_565f);
         assert_eq!(std::mem::offset_of!(Format, fmt), 8);
         assert_eq!(VIDIOC_QBUF, 0xc058_560f);
     }

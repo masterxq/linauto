@@ -132,6 +132,14 @@ impl V4l2Converter {
         let dst = unsafe { f.fmt.pix_mp };
         let (dw, dh, dfmt, np) = (dst.width, dst.height, dst.pixelformat, dst.num_planes as usize);
         anyhow::ensure!(dfmt == target.fourcc && dw == w && dh == h && np == target.planes, "destination format refused");
+        if np == 1 {
+            let offset = dst.plane_fmt[0].bytesperline as usize * dh as usize;
+            anyhow::ensure!(
+                offset == target.chroma_offset,
+                "converter writes chroma at {offset}, encoder reads it at {}",
+                target.chroma_offset
+            );
+        }
         for k in 0..np {
             let p = dst.plane_fmt[k];
             let (bpl, size) = (p.bytesperline as usize, p.sizeimage as usize);

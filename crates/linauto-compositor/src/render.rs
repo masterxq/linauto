@@ -10,7 +10,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use linauto_encode::{EncoderSettings, FMT_XRGB8888, Frame, Pipeline};
+use linauto_encode::{EncoderSettings, FMT_XRGB8888, Frame, Pipeline, PipelineTimes, StepStart, StepTime};
 use linauto_ipc::ToSession;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Fourcc};
@@ -104,7 +104,16 @@ pub struct Renderer {
     start: Instant,
     pub pictures: u64,
     pub direct_pictures: u64,
+    /// Rendering (with the read back) and the pipeline steps since
+    /// `times_since`, logged at debug level every `TIMES_PERIOD`.
+    render_time: StepTime,
+    pipeline_times: PipelineTimes,
+    times_since: Instant,
+    times_pictures: u64,
 }
+
+/// Interval of the debug log of the rendering and encoding times.
+const TIMES_PERIOD: Duration = Duration::from_secs(10);
 
 /// Longest time without a new picture while the stream runs.
 const KEEPALIVE: Duration = Duration::from_secs(1);
@@ -130,6 +139,10 @@ impl Renderer {
             start: Instant::now(),
             pictures: 0,
             direct_pictures: 0,
+            render_time: StepTime::default(),
+            pipeline_times: PipelineTimes::default(),
+            times_since: Instant::now(),
+            times_pictures: 0,
         })
     }
 
@@ -258,6 +271,7 @@ impl Renderer {
             return Ok(Vec::new());
         }
         let started = Instant::now();
+        let render_start = StepStart::now();
         let (damaged, picked) = match &mut t.surface {
             Surface::Canvas(image) => {
                 t.pipeline.begin_cpu_access()?;
@@ -288,6 +302,7 @@ impl Renderer {
                 gpu_frame(gpu, t, output, space, self.direct_allowed)?
             }
         };
+        self.render_time.add(render_start);
         let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
         log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", started.elapsed().as_secs_f64() * 1e3);
         rendered();
@@ -334,6 +349,12 @@ impl Renderer {
         };
         drop(picked);
         log::trace!("encoded after {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
+        let p = t.pipeline.take_times();
+        for (sum, step) in [(&mut self.pipeline_times.convert, p.convert), (&mut self.pipeline_times.encode, p.encode)] {
+            sum.count += step.count;
+            sum.wall += step.wall;
+            sum.cpu += step.cpu;
+        }
         let mut out = Vec::new();
         if let Some(u) = encoded {
             if let Some(c) = u.config {
@@ -346,6 +367,7 @@ impl Renderer {
             });
             self.credit -= 1;
             self.keyframe = false;
+            self.times_pictures += 1;
             // The period counts from the start of the frame, as the clock does.
             self.last_sent = Some(started);
             self.pictures += 1;
@@ -358,9 +380,34 @@ impl Renderer {
                 }
             }
         }
+        self.log_times();
         Ok(out)
     }
 
+    /// Logs the mean times per picture of the last period.
+    fn log_times(&mut self) {
+        let el = self.times_since.elapsed();
+        if el < TIMES_PERIOD {
+            return;
+        }
+        if self.times_pictures > 0 {
+            let p = &self.pipeline_times;
+            log::debug!(
+                "{} pictures in {:.1} s ({:.1}/s); mean wall/CPU time: rendering {} ({} times), conversion {}, encoder {}",
+                self.times_pictures,
+                el.as_secs_f64(),
+                self.times_pictures as f64 / el.as_secs_f64(),
+                self.render_time,
+                self.render_time.count,
+                p.convert,
+                p.encode
+            );
+        }
+        self.render_time = StepTime::default();
+        self.pipeline_times = PipelineTimes::default();
+        self.times_since = Instant::now();
+        self.times_pictures = 0;
+    }
 }
 
 /// Sends frame callbacks so clients draw their next frame.

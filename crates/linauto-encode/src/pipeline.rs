@@ -8,6 +8,7 @@
 
 use std::os::fd::RawFd;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
@@ -78,9 +79,62 @@ enum Route {
     Hardware(Box<Hardware>),
 }
 
+/// CPU time the calling thread has used.
+pub fn thread_cpu_time() -> Duration {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: t is a valid timespec; the clock exists on Linux.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
+/// Time spent on one step of making pictures: wall clock time and CPU
+/// time of the thread doing it (the difference is waiting, e.g. for a
+/// device).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StepTime {
+    pub count: u32,
+    pub wall: Duration,
+    pub cpu: Duration,
+}
+
+/// Start of a measured step.
+pub struct StepStart(Instant, Duration);
+
+impl StepStart {
+    pub fn now() -> Self {
+        Self(Instant::now(), thread_cpu_time())
+    }
+}
+
+impl StepTime {
+    pub fn add(&mut self, start: StepStart) {
+        self.count += 1;
+        self.wall += start.0.elapsed();
+        self.cpu += thread_cpu_time().saturating_sub(start.1);
+    }
+}
+
+impl std::fmt::Display for StepTime {
+    /// Mean per step in milliseconds, wall clock / CPU.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n = self.count.max(1) as f64;
+        write!(f, "{:.2}/{:.2} ms", self.wall.as_secs_f64() * 1e3 / n, self.cpu.as_secs_f64() * 1e3 / n)
+    }
+}
+
+/// Times of the steps of a pipeline since they were last taken.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PipelineTimes {
+    /// RGB to NV12, on the CPU or a converter.
+    pub convert: StepTime,
+    /// Encoding, including the copy into the encoder's buffers.
+    pub encode: StepTime,
+}
+
 pub struct Pipeline {
     route: Route,
     description: String,
+    times: PipelineTimes,
 }
 
 /// Device choice of an option value: `None` = not wanted (`off`),
@@ -133,6 +187,7 @@ impl Pipeline {
                 uv: vec![128; n / 2],
             }),
             description,
+            times: PipelineTimes::default(),
         })
     }
 
@@ -163,12 +218,18 @@ impl Pipeline {
                 height: layout.height,
             })),
             description,
+            times: PipelineTimes::default(),
         })
     }
 
     /// Converter and encoder in use.
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// Times of the steps since the last call.
+    pub fn take_times(&mut self) -> PipelineTimes {
+        std::mem::take(&mut self.times)
     }
 
     pub fn hardware_conversion(&self) -> bool {
@@ -241,22 +302,15 @@ impl Pipeline {
             Route::Software(s) => {
                 let w = s.width as usize;
                 let len = frame.offset as usize + frame.stride as usize * frame.height as usize;
+                let t = StepStart::now();
                 let map = ReadMapping::new(frame.fd, len).context("mapping a picture")?;
                 let src = &map.bytes()[frame.offset as usize..];
                 xrgb_to_nv12(src, frame.stride as usize, s.width, s.height, &mut s.y, w, &mut s.uv, w, s.encoder.colorimetry());
                 drop(map);
-                let f = Nv12Frame { width: s.width, height: s.height, y: &s.y, y_stride: w, uv: &s.uv, uv_stride: w };
-                s.encoder.encode(&f, force_keyframe)
+                self.times.convert.add(t);
+                Self::encode_software(s, &mut self.times, force_keyframe)
             }
-            Route::Hardware(h) => {
-                h.encoder.reclaim()?;
-                let Some(index) = (0..h.converter.buffers()).find(|&i| !h.encoder.source_busy(i)) else {
-                    log::warn!("encoder busy, frame dropped");
-                    return Ok(None);
-                };
-                h.converter.convert(convert::Source { fd: frame.fd, offset: frame.offset }, index)?;
-                h.encoder.encode_dmabuf(index, &h.converter.target(index), force_keyframe)
-            }
+            Route::Hardware(h) => Self::encode_hardware(h, &mut self.times, convert::Source { fd: frame.fd, offset: frame.offset }, force_keyframe),
         }
     }
 
@@ -267,9 +321,39 @@ impl Pipeline {
         let Route::Software(s) = &mut self.route else { anyhow::bail!("the converter reads DMA-BUFs only") };
         let w = s.width as usize;
         anyhow::ensure!(stride >= w * 4 && data.len() >= stride * (s.height as usize - 1) + w * 4, "picture too small");
+        let t = StepStart::now();
         xrgb_to_nv12(data, stride, s.width, s.height, &mut s.y, w, &mut s.uv, w, s.encoder.colorimetry());
+        self.times.convert.add(t);
+        Self::encode_software(s, &mut self.times, force_keyframe)
+    }
+
+    fn encode_software(s: &mut Software, times: &mut PipelineTimes, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        let w = s.width as usize;
         let f = Nv12Frame { width: s.width, height: s.height, y: &s.y, y_stride: w, uv: &s.uv, uv_stride: w };
-        s.encoder.encode(&f, force_keyframe)
+        let t = StepStart::now();
+        let r = s.encoder.encode(&f, force_keyframe);
+        times.encode.add(t);
+        r
+    }
+
+    fn encode_hardware(
+        h: &mut Hardware,
+        times: &mut PipelineTimes,
+        source: convert::Source,
+        force_keyframe: bool,
+    ) -> Result<Option<EncodedUnit>> {
+        h.encoder.reclaim()?;
+        let Some(index) = (0..h.converter.buffers()).find(|&i| !h.encoder.source_busy(i)) else {
+            log::warn!("encoder busy, frame dropped");
+            return Ok(None);
+        };
+        let t = StepStart::now();
+        h.converter.convert(source, index)?;
+        times.convert.add(t);
+        let t = StepStart::now();
+        let r = h.encoder.encode_dmabuf(index, &h.converter.target(index), force_keyframe);
+        times.encode.add(t);
+        r
     }
 
     /// Encodes the current canvas. `None`: the encoder dropped the frame.
@@ -277,21 +361,17 @@ impl Pipeline {
         match &mut self.route {
             Route::Software(s) => {
                 let w = s.width as usize;
+                let t = StepStart::now();
                 // SAFETY: the canvas holds w * height pixels.
                 let src = unsafe { std::slice::from_raw_parts(s.canvas.as_ptr() as *const u8, s.canvas.len() * 4) };
                 xrgb_to_nv12(src, w * 4, s.width, s.height, &mut s.y, w, &mut s.uv, w, s.encoder.colorimetry());
-                let f = Nv12Frame { width: s.width, height: s.height, y: &s.y, y_stride: w, uv: &s.uv, uv_stride: w };
-                s.encoder.encode(&f, force_keyframe)
+                self.times.convert.add(t);
+                Self::encode_software(s, &mut self.times, force_keyframe)
             }
             Route::Hardware(h) => {
-                h.encoder.reclaim()?;
-                let Some(index) = (0..h.converter.buffers()).find(|&i| !h.encoder.source_busy(i)) else {
-                    log::warn!("encoder busy, frame dropped");
-                    return Ok(None);
-                };
                 let canvas = h.canvas.as_ref().context("no canvas allocated")?;
-                h.converter.convert(convert::Source { fd: canvas.fd(), offset: 0 }, index)?;
-                h.encoder.encode_dmabuf(index, &h.converter.target(index), force_keyframe)
+                let source = convert::Source { fd: canvas.fd(), offset: 0 };
+                Self::encode_hardware(h, &mut self.times, source, force_keyframe)
             }
         }
     }

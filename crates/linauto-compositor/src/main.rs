@@ -8,6 +8,7 @@
 mod backnav;
 mod carbus;
 mod gpu;
+mod gpuconv;
 mod input;
 mod render;
 mod shell;

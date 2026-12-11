@@ -106,8 +106,11 @@ window. How it works: [docs/architecture.md](docs/architecture.md).
   buffer; Pixman: the system DMA heap, else a memfd through `/dev/udmabuf`)
   and the encoder imports the converter's buffers: no conversion or copy on
   the CPU. A client buffer (XRGB8888 or ARGB8888) that alone covers the
-  whole picture goes to the converter without composition. Otherwise the
-  CPU converts (the GPU picture is read back first). The pictures use the
+  whole picture goes to the converter without composition. Without such a
+  converter and with GLES rendering, the GPU converts the rendered picture
+  into NV12 buffers (linear GBM buffers in the encoder's layout) that the
+  encoder imports. Otherwise the CPU converts (the GPU picture is read back
+  first). The pictures use the
   Y'CbCr encoding the encoder signals in the stream (BT.601 limited range is
   requested).
 - The compositor and its clients stay running between cars

@@ -112,6 +112,12 @@ impl Gpu {
         anyhow::ensure!(dmabuf.format().modifier == Modifier::Linear, "picture buffer is not linear");
         Ok(Picture { dmabuf, _bo: bo })
     }
+
+    /// A linear buffer of `width` x `height` bytes (R8) for a plane of a
+    /// Y'CbCr frame.
+    pub fn allocate_plane(&mut self, width: u32, height: u32) -> Result<GbmBuffer> {
+        self.allocator.create_buffer(width, height, Fourcc::R8, &[Modifier::Linear]).context("allocating a plane buffer")
+    }
 }
 
 /// The picture in a client or GPU buffer, if it is one linear plane in a

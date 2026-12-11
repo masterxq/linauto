@@ -4,7 +4,8 @@
 //! comes as a DMA-BUF from elsewhere (a GPU or a client). With a V4L2
 //! encoder and a V4L2 RGB converter, the converter reads the DMA-BUF (the
 //! canvas is one, too) and its NV12 buffers go to the encoder as DMA-BUFs.
-//! Otherwise the CPU converts the picture to NV12.
+//! Otherwise the CPU converts the picture to NV12, unless the caller makes
+//! NV12 itself (a GPU) in DMA-BUFs that the encoder imports.
 
 use std::os::fd::RawFd;
 use std::path::Path;
@@ -14,7 +15,7 @@ use anyhow::{Context, Result};
 
 use crate::convert::{self, V4l2Converter};
 use crate::dmabuf::{DmaBuffer, ReadMapping};
-use crate::v4l2::{FMT_H264, SourceMemory, V4l2Encoder};
+use crate::v4l2::{FMT_H264, SourceLayout, SourceMemory, V4l2Encoder};
 use crate::{Colorimetry, EncodedUnit, EncoderSettings, Nv12Frame, VideoEncoder, xrgb_to_nv12};
 
 /// Memory the compositor draws into: XRGB8888, `stride` bytes per line.
@@ -74,9 +75,17 @@ struct Hardware {
     height: u32,
 }
 
+/// NV12 frames made by the caller in DMA-BUFs laid out as the encoder's
+/// source layout, `buffers` of them in rotation.
+struct Imported {
+    encoder: V4l2Encoder,
+    buffers: usize,
+}
+
 enum Route {
     Software(Software),
     Hardware(Box<Hardware>),
+    Imported(Box<Imported>),
 }
 
 /// CPU time the calling thread has used.
@@ -222,6 +231,52 @@ impl Pipeline {
         })
     }
 
+    /// A pipeline without conversion: the caller makes NV12 frames in
+    /// `buffers` DMA-BUFs laid out as [`Self::import_layout`] and passes
+    /// them to [`Self::encode_import`]. `encoder` must name a V4L2 encoder
+    /// (see [`crate::create`]).
+    /// `source` names the maker of the frames in the description.
+    pub fn imported(encoder: &str, settings: &EncoderSettings, buffers: u32, source: &str) -> Result<Self> {
+        let Some(device) = device_choice(encoder, "software", "encoder")? else {
+            anyhow::bail!("imported NV12 frames need a V4L2 encoder");
+        };
+        let enc = V4l2Encoder::open(device, settings, FMT_H264, SourceMemory::Dmabuf { buffers })?;
+        let description = format!("{source} -> {}, {}", enc.card(), enc.colorimetry());
+        Ok(Self {
+            route: Route::Imported(Box::new(Imported { encoder: enc, buffers: buffers as usize })),
+            description,
+            times: PipelineTimes::default(),
+        })
+    }
+
+    /// Layout of the NV12 frames the caller makes, for an imported route.
+    pub fn import_layout(&self) -> Option<SourceLayout> {
+        match &self.route {
+            Route::Imported(i) => Some(i.encoder.source_layout()),
+            _ => None,
+        }
+    }
+
+    /// An import buffer the encoder is done with, for an imported route.
+    pub fn free_import(&mut self) -> Result<Option<usize>> {
+        let Route::Imported(i) = &mut self.route else { anyhow::bail!("the pipeline converts itself") };
+        i.encoder.reclaim()?;
+        Ok((0..i.buffers).find(|&k| !i.encoder.source_busy(k)))
+    }
+
+    /// Encodes the NV12 frame in import buffer `index`: per plane of
+    /// [`Self::import_layout`] the DMA-BUF and its length. The frame must
+    /// be complete (GPU work finished) and stay until the encoder is done
+    /// with it (see [`Self::free_import`]).
+    pub fn encode_import(&mut self, index: usize, planes: &[(RawFd, u32)], force_keyframe: bool) -> Result<Option<EncodedUnit>> {
+        let Route::Imported(i) = &mut self.route else { anyhow::bail!("the pipeline converts itself") };
+        anyhow::ensure!(index < i.buffers, "import buffer {index} of {}", i.buffers);
+        let t = StepStart::now();
+        let r = i.encoder.encode_dmabuf(index, planes, force_keyframe);
+        self.times.encode.add(t);
+        r
+    }
+
     /// Converter and encoder in use.
     pub fn description(&self) -> &str {
         &self.description
@@ -242,6 +297,7 @@ impl Pipeline {
             Route::Software(s) => {
                 Canvas { data: s.canvas.as_mut_ptr() as *mut u8, stride: s.width as usize * 4, width: s.width, height: s.height }
             }
+            Route::Imported(_) => anyhow::bail!("the caller makes NV12 frames"),
             Route::Hardware(h) => {
                 if h.canvas.is_none() {
                     let size = h.converter.source_layout().1;
@@ -280,11 +336,18 @@ impl Pipeline {
         match &self.route {
             Route::Software(s) => FrameLayout { width: s.width, height: s.height, stride: None },
             Route::Hardware(h) => FrameLayout { width: h.width, height: h.height, stride: Some(h.stride as u32) },
+            Route::Imported(i) => {
+                let l = i.encoder.source_layout();
+                FrameLayout { width: l.width, height: l.height, stride: None }
+            }
         }
     }
 
     /// Whether `frame` can be encoded without a copy into the canvas.
     pub fn accepts(&self, frame: &Frame) -> bool {
+        if matches!(self.route, Route::Imported(_)) {
+            return false;
+        }
         let l = self.frame_layout();
         (frame.fourcc == convert::FMT_XRGB8888 || frame.fourcc == FMT_ARGB8888)
             && frame.width == l.width
@@ -311,6 +374,7 @@ impl Pipeline {
                 Self::encode_software(s, &mut self.times, force_keyframe)
             }
             Route::Hardware(h) => Self::encode_hardware(h, &mut self.times, convert::Source { fd: frame.fd, offset: frame.offset }, force_keyframe),
+            Route::Imported(_) => anyhow::bail!("the caller makes NV12 frames"),
         }
     }
 
@@ -368,6 +432,7 @@ impl Pipeline {
                 self.times.convert.add(t);
                 Self::encode_software(s, &mut self.times, force_keyframe)
             }
+            Route::Imported(_) => anyhow::bail!("the caller makes NV12 frames"),
             Route::Hardware(h) => {
                 let canvas = h.canvas.as_ref().context("no canvas allocated")?;
                 let source = convert::Source { fd: canvas.fd(), offset: 0 };
@@ -380,6 +445,7 @@ impl Pipeline {
         match &self.route {
             Route::Software(s) => s.encoder.colorimetry(),
             Route::Hardware(h) => h.encoder.colorimetry(),
+            Route::Imported(i) => i.encoder.colorimetry(),
         }
     }
 }

@@ -15,6 +15,7 @@ pub mod v4l2;
 use anyhow::Result;
 
 pub use pipeline::{Canvas, FMT_ARGB8888, Frame, FrameLayout, Pipeline, PipelineTimes, StepStart, StepTime, thread_cpu_time};
+pub use v4l2::SourceLayout;
 pub use convert::FMT_XRGB8888;
 pub use software::SoftwareEncoder;
 
@@ -195,6 +196,20 @@ impl Coefficients {
     }
 }
 
+/// The RGB to Y'CbCr conversion `c` for a shader: per output component
+/// (Y', Cb, Cr) the factors of R, G and B and the offset, for values
+/// normalised to 0..1 (8-bit value / 255). Same rounding of the factors as
+/// the CPU conversion.
+pub fn ycbcr_rows(c: Colorimetry) -> [[f32; 4]; 3] {
+    let k = Coefficients::new(c);
+    let f = |v: i32| v as f32 / 65536.0;
+    [
+        [f(k.y[0]), f(k.y[1]), f(k.y[2]), k.y_offset as f32 / 255.0],
+        [f(k.cb[0]), f(k.cb[1]), f(k.cb[2]), 128.0 / 255.0],
+        [f(k.cr[0]), f(k.cr[1]), f(k.cr[2]), 128.0 / 255.0],
+    ]
+}
+
 /// Converts XRGB8888 (little endian, B G R X in memory) to NV12 with the
 /// Y'CbCr encoding `c`; chroma is the mean of each 2x2 block. Width and
 /// height must be even. `y` and `uv` start at the destination position,
@@ -322,6 +337,18 @@ mod tests {
         }
         let forced = enc.encode(&f, true).unwrap().unwrap();
         assert!(forced.keyframe);
+    }
+
+    #[test]
+    fn shader_rows() {
+        let [y, cb, cr] = ycbcr_rows(Colorimetry::BT601_LIMITED);
+        let apply = |r: [f32; 4], c: [f32; 3]| ((r[0] * c[0] + r[1] * c[1] + r[2] * c[2] + r[3]) * 255.0).round();
+        assert_eq!(apply(y, [1.0, 1.0, 1.0]), 235.0);
+        assert_eq!(apply(y, [0.0, 0.0, 0.0]), 16.0);
+        assert_eq!(apply(cb, [0.5, 0.5, 0.5]), 128.0);
+        assert_eq!(apply(cr, [1.0, 1.0, 1.0]), 128.0);
+        assert_eq!(apply(cb, [0.0, 0.0, 1.0]), 240.0);
+        assert_eq!(apply(cr, [1.0, 0.0, 0.0]), 240.0);
     }
 
     #[test]

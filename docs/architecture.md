@@ -20,7 +20,7 @@ flowchart LR
 
     subgraph hw["Hardware"]
         gpu["GPU (render node)"]
-        mdp["V4L2 converter<br/>XRGB8888 → NV12"]
+        mdp["V4L2 converter or GPU<br/>XRGB8888 → NV12"]
         venc["V4L2 encoder<br/>H.264"]
     end
 
@@ -43,7 +43,9 @@ flowchart LR
 - **Video.** The session configures the compositor with the video mode the car offers (picture size,
   margins the car crops, density). Clients render with the GPU into linear DMA-BUFs. If one surface covers
   the whole picture, its buffer goes to the converter as it is; otherwise the compositor composes with
-  GLES into a linear buffer. The converter makes NV12 for the encoder; H.264 units go back to the session,
+  GLES into a linear buffer. The converter makes NV12 for the encoder; without a V4L2 converter a GLES
+  shader writes NV12 into buffers the encoder imports, and only without a GPU the CPU converts. H.264
+  units go back to the session,
   which sends them within the credit the car grants. Without changes one picture per second is sent.
   The stream starts once the car shows the projection (projected video focus) and stops while the car
   shows its own screen; a car that grants focus only to a started stream gets the start after 1.5 s.

@@ -44,7 +44,8 @@ max_fps = 30
 # auto (hardware if available) | software | v4l2 | v4l2:/dev/videoN
 encoder = "auto"
 # colour conversion of the user interface for the encoder: auto (V4L2 RGB
-# converter if one works with a V4L2 encoder, else the CPU) | cpu | v4l2 |
+# converter if one works with a V4L2 encoder, else the GPU for a V4L2
+# encoder when rendering with GLES, else the CPU) | cpu | gpu | v4l2 |
 # v4l2:/dev/videoN
 converter = "auto"
 # compositor command; "--scale FACTOR" overrides the scale derived from the

@@ -117,7 +117,7 @@ pub struct Video {
     pub max_fps: u32,
     /// Encoder selection, see `linauto_encode::create`.
     pub encoder: String,
-    /// RGB -> NV12 converter, see `linauto_encode::Pipeline::new`.
+    /// RGB -> NV12 conversion: auto | cpu | gpu | v4l2[:device] (compositor).
     pub converter: String,
     pub compositor: Vec<String>,
     /// The compositor and its clients keep running between cars.

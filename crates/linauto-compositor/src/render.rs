@@ -4,8 +4,9 @@
 //! converter of the encoding pipeline reads as a DMA-BUF. A client buffer
 //! that alone covers the whole picture goes to the converter as it is,
 //! without composition. Without a converter, the rendered picture is read
-//! back for the CPU conversion. Without a GPU, Pixman draws into the
-//! pipeline's canvas.
+//! back for the CPU conversion, unless the encoder imports NV12 DMA-BUFs:
+//! then the GPU converts. Without a GPU, Pixman draws into the pipeline's
+//! canvas.
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,11 @@ use smithay::utils::{Physical, Rectangle, Transform};
 use smithay::wayland::dmabuf::get_dmabuf;
 
 use crate::gpu::{Gpu, Picture, frame_of};
+use crate::gpuconv::GpuConverter;
+
+/// NV12 buffers of the GPU conversion: one with the encoder, one being
+/// written.
+const GPU_CONVERSION_BUFFERS: u32 = 2;
 
 /// Picture geometry requested by the session.
 #[derive(Debug, Clone)]
@@ -75,6 +81,8 @@ pub struct Target {
     direct: Option<(Id, CommitCounter)>,
     /// Rendered picture read back for the CPU conversion.
     readback: Vec<u8>,
+    /// Conversion of the rendered picture on the GPU.
+    gpu_conv: Option<GpuConverter>,
     pipeline: Pipeline,
 }
 
@@ -85,6 +93,8 @@ enum Picked {
     Buffer { frame: Frame, _open: Dmabuf },
     /// The picture in `Target::readback`, lines of `stride` bytes.
     Readback { stride: usize },
+    /// The rendered picture, for the GPU conversion.
+    Rendered,
 }
 
 pub struct Renderer {
@@ -190,6 +200,12 @@ impl Renderer {
     fn canvas_target(g: &Geometry, encoder: &str, converter: &str) -> Result<Target> {
         let (cw, ch) = g.content();
         let (ox, oy) = g.offset();
+        let converter = if converter == "gpu" {
+            log::warn!("no GPU for the conversion, converting on the CPU");
+            "cpu"
+        } else {
+            converter
+        };
         let mut pipeline = Pipeline::new(encoder, converter, &Self::settings(g), None)?;
         let canvas = pipeline.canvas()?;
         anyhow::ensure!(canvas.width >= g.width && canvas.height >= g.height, "canvas smaller than the picture");
@@ -211,16 +227,43 @@ impl Renderer {
             geometry: g.clone(),
             encoder: encoder.into(),
             converter: converter.into(),
-            surface: Surface::Canvas(image), damage, age: 0, direct: None, readback: Vec::new(), pipeline })
+            surface: Surface::Canvas(image), damage, age: 0, direct: None, readback: Vec::new(), gpu_conv: None, pipeline })
+    }
+
+    /// The pipeline behind GLES rendering: with `converter` "auto" a V4L2
+    /// converter if one works, else the GPU converts for a V4L2 encoder
+    /// that imports NV12, else the CPU.
+    fn gpu_pipeline(gpu: &mut Gpu, settings: &EncoderSettings, encoder: &str, converter: &str) -> Result<(Pipeline, Option<GpuConverter>)> {
+        if converter == "auto" || converter.starts_with("v4l2") {
+            match Pipeline::new(encoder, if converter == "auto" { "v4l2" } else { converter }, settings, None) {
+                Ok(p) => return Ok((p, None)),
+                Err(e) if converter == "auto" => log::info!("no V4L2 conversion ({e:#})"),
+                Err(e) => return Err(e),
+            }
+        }
+        if converter == "auto" || converter == "gpu" {
+            let mut conversion = || -> Result<(Pipeline, Option<GpuConverter>)> {
+                let pipeline = Pipeline::imported(encoder, settings, GPU_CONVERSION_BUFFERS, "GPU conversion")?;
+                let layout = pipeline.import_layout().context("no layout of the encoder's frames")?;
+                let conv = GpuConverter::new(gpu, &layout, pipeline.colorimetry(), GPU_CONVERSION_BUFFERS)?;
+                Ok((pipeline, Some(conv)))
+            };
+            match conversion() {
+                Ok(r) => return Ok(r),
+                Err(e) if converter == "auto" => log::info!("no GPU conversion ({e:#}), converting on the CPU"),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((Pipeline::new(encoder, "cpu", settings, None)?, None))
     }
 
     fn gpu_target(gpu: &mut Gpu, g: &Geometry, encoder: &str, converter: &str) -> Result<Target> {
         let settings = Self::settings(g);
-        let mut pipeline = Pipeline::new(encoder, converter, &settings, None)?;
+        let (mut pipeline, gpu_conv) = Self::gpu_pipeline(gpu, &settings, encoder, converter)?;
         let layout = pipeline.frame_layout();
         let picture = gpu.allocate(layout.width, layout.height)?;
         let frame = frame_of(&picture.dmabuf).context("picture buffer layout")?;
-        if !pipeline.accepts(&frame) {
+        if pipeline.hardware_conversion() && !pipeline.accepts(&frame) {
             // The converter reads lines at the pitch of the GPU buffer.
             drop(pipeline);
             pipeline = Pipeline::new(encoder, converter, &settings, Some(frame.stride as usize))?;
@@ -232,7 +275,7 @@ impl Renderer {
             geometry: g.clone(),
             encoder: encoder.into(),
             converter: converter.into(),
-            surface: Surface::Gpu(picture), damage, age: 0, direct: None, readback: Vec::new(), pipeline })
+            surface: Surface::Gpu(picture), damage, age: 0, direct: None, readback: Vec::new(), gpu_conv, pipeline })
     }
 
     /// Stops and closes the encoding devices until the next configuration.
@@ -318,6 +361,10 @@ impl Renderer {
             Picked::Canvas => t.pipeline.encode(self.keyframe),
             Picked::Buffer { frame, .. } => t.pipeline.encode_frame(frame, self.keyframe),
             Picked::Readback { stride } => t.pipeline.encode_pixels(&t.readback, *stride, self.keyframe),
+            Picked::Rendered => match self.gpu.as_mut() {
+                Some(gpu) => convert_on_gpu(gpu, t, self.keyframe, &mut self.pipeline_times.convert),
+                None => Err(anyhow::anyhow!("GPU conversion without a GPU")),
+            },
         };
         let encoded = match encoded {
             Ok(u) => u,
@@ -327,6 +374,13 @@ impl Renderer {
                 let (g, encoder, converter) = (t.geometry.clone(), t.encoder.clone(), t.converter.clone());
                 drop(picked);
                 self.configure(g, &encoder, &converter)?;
+                return Ok(Vec::new());
+            }
+            Err(e) if matches!(picked, Picked::Rendered) => {
+                log::error!("GPU conversion failed ({e:#}), converting on the CPU");
+                let (g, encoder) = (t.geometry.clone(), t.encoder.clone());
+                drop(picked);
+                self.configure(g, &encoder, "cpu")?;
                 return Ok(Vec::new());
             }
             Err(e) if direct => {
@@ -458,6 +512,9 @@ fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Windo
     if converter {
         return Ok((damaged, Picked::Buffer { frame, _open: dmabuf }));
     }
+    if t.gpu_conv.is_some() {
+        return Ok((damaged, Picked::Rendered));
+    }
     // Read back through the GPU: a CPU mapping of the buffer may be
     // uncached device memory.
     if damaged || first || t.readback.is_empty() {
@@ -468,6 +525,25 @@ fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Windo
         t.readback.extend_from_slice(data);
     }
     Ok((damaged, Picked::Readback { stride: frame.width as usize * 4 }))
+}
+
+/// Converts the rendered picture into a free NV12 buffer of the encoder
+/// and encodes it; the conversion time goes to `time`.
+fn convert_on_gpu(gpu: &mut Gpu, t: &mut Target, keyframe: bool, time: &mut StepTime) -> Result<Option<linauto_encode::EncodedUnit>> {
+    let Some(index) = t.pipeline.free_import()? else {
+        log::warn!("encoder busy, frame dropped");
+        return Ok(None);
+    };
+    let (Some(conv), Surface::Gpu(picture)) = (t.gpu_conv.as_mut(), &t.surface) else {
+        anyhow::bail!("no GPU conversion");
+    };
+    let start = StepStart::now();
+    let sync = conv.convert(&mut gpu.renderer, &picture.dmabuf, index)?;
+    // V4L2 devices do not wait for the fences of imported buffers.
+    sync.wait().map_err(|_| anyhow::anyhow!("waiting for the GPU interrupted"))?;
+    time.add(start);
+    let planes = conv.planes(index);
+    t.pipeline.encode_import(index, &planes, keyframe)
 }
 
 /// The client buffer that makes the whole picture: the topmost element,

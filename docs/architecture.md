@@ -51,6 +51,13 @@ flowchart LR
   compositor does not handle (phone, media, navigation) are published as `org.linauto.Car1.Key`.
 - **Audio.** PipeWire sinks of the session carry media, guidance and system sounds to the car; the car
   microphone is a PipeWire source. While a car is connected, the car media sink is the default output.
+- **Bluetooth.** Phone calls do not travel over the car connection: the car takes them as a Bluetooth
+  hands-free unit. A car that offers its Bluetooth service gives its address; the session sends the
+  address of the phone and asks to pair. If the car does not know the phone, the session starts the
+  pairing through BlueZ and answers its questions with an agent of its own: the pairing is confirmed
+  only for the address of the car and only if its number equals the one the car sends over the car
+  connection (`bluetooth.pairing`). Then the car is connected. A pairing the car has lost is removed
+  and made again. Nothing happens while Bluetooth is switched off.
 - **Residency.** Session, compositor and user interface keep running between cars; only the encoder
   devices are opened per connection, and the data sources of the user interface are active only while a
   car is connected.

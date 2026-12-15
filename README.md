@@ -119,6 +119,10 @@ window. How it works: [docs/architecture.md](docs/architecture.md).
   head unit, unplugging) instead of leaving accessory mode again. Sleep is
   only blocked once the car has sent something.
 
+- Phone calls: BlueZ with a hands-free audio gateway (for example the
+  one of PipeWire). The session pairs and connects the Bluetooth of a car
+  that offers it over the car connection; without it, pair the car by hand.
+
 ## Configuration
 
 `linauto-session` reads `/etc/linauto/session.toml` and

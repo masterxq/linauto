@@ -17,6 +17,7 @@
 //! Nothing is done while Bluetooth is switched off.
 
 use std::collections::HashMap;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -270,10 +271,13 @@ fn parse_address(text: &str) -> Option<[u8; 6]> {
     parts.next().is_none().then_some(out)
 }
 
-/// Opens and closes a connection to the service discovery of the car.
-/// BlueZ creates the device object of an address it has not seen with the
-/// first connection; a pairing needs that object.
-fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<()> {
+/// Opens a connection to the service discovery of the car. BlueZ creates
+/// the device object of an address it has not seen with the first
+/// connection, and a pairing needs that object. For a car that also
+/// answers on Bluetooth Low Energy, the open connection makes BlueZ pair
+/// over the classic link, the one of the hands-free unit; left to itself it
+/// may wait for a Low Energy connection that never comes.
+fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<OwnedFd> {
     const BTPROTO_L2CAP: libc::c_int = 0;
     const PSM_SDP: u16 = 1;
     #[repr(C)]
@@ -295,31 +299,30 @@ fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<()> {
         libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, &tv as *const _ as *const libc::c_void, std::mem::size_of_val(&tv) as libc::socklen_t);
         let mut bdaddr = address;
         bdaddr.reverse();
+        let fd = OwnedFd::from_raw_fd(fd);
         let sa = SockaddrL2 { family: libc::AF_BLUETOOTH as libc::sa_family_t, psm: PSM_SDP.to_le(), bdaddr, cid: 0, bdaddr_type: 0 };
-        let r = libc::connect(fd, &sa as *const _ as *const libc::sockaddr, std::mem::size_of::<SockaddrL2>() as libc::socklen_t);
-        let err = std::io::Error::last_os_error();
-        libc::close(fd);
+        let r = libc::connect(fd.as_raw_fd(), &sa as *const _ as *const libc::sockaddr, std::mem::size_of::<SockaddrL2>() as libc::socklen_t);
         if r < 0 {
-            return Err(err);
+            return Err(std::io::Error::last_os_error());
         }
+        Ok(fd)
     }
-    Ok(())
 }
 
-/// The device object of the car, made known to BlueZ first if needed.
-async fn device_object(conn: &Connection, car: &str) -> Result<OwnedObjectPath> {
+/// The device object of the car and an open connection to it (see
+/// [`contact`]); the connection is to be kept until the pairing is over.
+async fn reach(conn: &Connection, car: &str) -> Result<(OwnedObjectPath, OwnedFd)> {
     let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
-    let reached = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT)).await?;
+    let link = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT))
+        .await?
+        .map_err(|e| anyhow!("the car is not reachable over Bluetooth: {e}"))?;
     for _ in 0..10 {
         if let Some(Found { device: Some(d), .. }) = find(conn, car).await? {
-            return Ok(d);
+            return Ok((d, link));
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
-    match reached {
-        Ok(()) => bail!("BlueZ does not show the car after a connection"),
-        Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
-    }
+    bail!("BlueZ does not show the car after a connection")
 }
 
 fn choose_method(offered: &[i32]) -> i32 {
@@ -419,11 +422,11 @@ async fn run(
         log::info!("bluetooth: the car is not paired; pairing over the car connection is switched off");
         return Ok(());
     }
-    let device = match device {
-        Some(d) => d,
-        None => device_object(&conn, car).await?,
-    };
-    pair(&conn, &device, pairing, auth).await?;
+    drop(device);
+    let (device, link) = reach(&conn, car).await?;
+    let paired = pair(&conn, &device, pairing, auth).await;
+    drop(link);
+    paired?;
     match connect(&conn, &device).await {
         Ok(_) => log::info!("bluetooth: car connected"),
         // Cars connect by themselves after the pairing; ours may collide.

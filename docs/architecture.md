@@ -56,8 +56,10 @@ flowchart LR
   address of the phone and asks to pair. If the car does not know the phone, the session starts the
   pairing through BlueZ and answers its questions with an agent of its own: the pairing is confirmed
   only for the address of the car and only if its number equals the one the car sends over the car
-  connection (`bluetooth.pairing`). Then the car is connected. A pairing the car has lost is removed
-  and made again. Nothing happens while Bluetooth is switched off.
+  connection (`bluetooth.pairing`). While a pairing may happen, that agent is the default agent of
+  BlueZ, so that it is asked whichever side starts; requests of other devices are refused for that
+  time. Then the car is connected. A pairing the car denies is tested with its key and, if the key is
+  refused, removed and made again. Nothing happens while Bluetooth is switched off.
 - **Residency.** Session, compositor and user interface keep running between cars; only the encoder
   devices are opened per connection, and the data sources of the user interface are active only while a
   car is connected.

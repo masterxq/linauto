@@ -13,7 +13,13 @@
 //!
 //! The pairing is confirmed here only for the address the car gave and,
 //! unless configured otherwise, only if the number BlueZ reports equals the
-//! one the car sent. Everything else is left to the user as before.
+//! one the car sent. While a pairing may happen, the agent of the session
+//! is the default agent of BlueZ, so that it is asked whichever side
+//! starts; pairing requests of other devices are refused for that time.
+//!
+//! A pairing the phone has but the car denies is tested with its key: if
+//! the key works (or the car renews the pairing in answer) it is kept,
+//! otherwise it is removed and made again.
 //! Nothing is done while Bluetooth is switched off.
 
 use std::collections::HashMap;
@@ -34,6 +40,9 @@ const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
 const PAIR_TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest wait for a link authenticated with the stored key; a new
+/// pairing may happen within.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 /// Longest wait for the first contact with a car BlueZ has not seen yet.
 const CONTACT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -117,6 +126,7 @@ trait Adapter {
 trait AgentManager {
     fn register_agent(&self, agent: &ObjectPath<'_>, capability: &str) -> zbus::Result<()>;
     fn unregister_agent(&self, agent: &ObjectPath<'_>) -> zbus::Result<()>;
+    fn request_default_agent(&self, agent: &ObjectPath<'_>) -> zbus::Result<()>;
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -129,14 +139,15 @@ enum AgentError {
 
 /// Answers the questions of BlueZ during the pairing with the car.
 struct Agent {
-    device: OwnedObjectPath,
+    /// Last element of the object path BlueZ gives the car.
+    device: String,
     pairing: Pairing,
     auth: watch::Receiver<Option<String>>,
 }
 
 impl Agent {
     fn check_device(&self, device: &ObjectPath<'_>) -> Result<(), AgentError> {
-        if device.as_str() == self.device.as_str() {
+        if device.as_str().rsplit('/').next() == Some(self.device.as_str()) {
             Ok(())
         } else {
             Err(AgentError::Rejected("not the car".into()))
@@ -345,27 +356,45 @@ fn choose_method(offered: &[i32]) -> i32 {
         .unwrap_or(pairing_method::NUMERIC_COMPARISON)
 }
 
-async fn pair(conn: &Connection, device: &OwnedObjectPath, pairing: Pairing, auth: watch::Receiver<Option<String>>) -> Result<()> {
-    let agent = Agent { device: device.clone(), pairing, auth };
-    conn.object_server().at(AGENT_PATH, agent).await?;
+/// Our agent answers for the car while the pairing may happen. It is the
+/// default agent for that time, so that it is also asked when the car
+/// starts the pairing or BlueZ renews a lost key by itself; requests for
+/// other devices are refused meanwhile. BlueZ returns to the agent of the
+/// desktop when ours leaves.
+async fn register_agent(conn: &Connection, car: &str, pairing: Pairing, auth: watch::Receiver<Option<String>>) -> Result<()> {
+    let device = format!("dev_{}", car.to_ascii_uppercase().replace(':', "_"));
+    conn.object_server().at(AGENT_PATH, Agent { device, pairing, auth }).await?;
     let path = ObjectPath::try_from(AGENT_PATH)?;
     let manager = AgentManagerProxy::new(conn).await?;
     manager.register_agent(&path, "DisplayYesNo").await.context("registering the pairing agent")?;
-    let dev = DeviceProxy::builder(conn).path(device).build().await?;
-    let result = tokio::time::timeout(PAIR_TIMEOUT, dev.pair()).await;
-    let _ = manager.unregister_agent(&path).await;
+    manager.request_default_agent(&path).await.context("becoming the pairing agent")?;
+    Ok(())
+}
+
+async fn unregister_agent(conn: &Connection) {
+    if let (Ok(path), Ok(manager)) = (ObjectPath::try_from(AGENT_PATH), AgentManagerProxy::new(conn).await) {
+        let _ = manager.unregister_agent(&path).await;
+    }
     let _ = conn.object_server().remove::<Agent, _>(AGENT_PATH).await;
-    match result {
+}
+
+async fn pair(conn: &Connection, device: &OwnedObjectPath) -> Result<()> {
+    let dev = DeviceProxy::builder(conn).path(device).build().await?;
+    match tokio::time::timeout(PAIR_TIMEOUT, dev.pair()).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => bail!("pairing with the car failed: {e}"),
         Err(_) => bail!("pairing with the car took longer than {} s", PAIR_TIMEOUT.as_secs()),
     }
-    // The car connects by itself from now on without a question.
-    if let Err(e) = dev.set_trusted(true).await {
-        log::warn!("bluetooth: marking the car as trusted: {e}");
-    }
     log::info!("bluetooth: paired with the car");
     Ok(())
+}
+
+/// The car connects by itself from now on without a question.
+async fn trust(conn: &Connection, device: &OwnedObjectPath) {
+    let r = async { DeviceProxy::builder(conn).path(device).build().await?.set_trusted(true).await }.await;
+    if let Err(e) = r {
+        log::warn!("bluetooth: marking the car as trusted: {e}");
+    }
 }
 
 /// Connects the profiles of the car that are not connected yet.
@@ -410,37 +439,54 @@ async fn run(
     };
     log::info!("bluetooth: paired on the phone: {ours}, in the car: {theirs}");
 
-    if ours {
-        let d = found.device.clone().expect("paired device has an object");
-        let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
-        // Whatever the car answered: the pairing is good if its key works.
-        match tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT, true)).await? {
-            Ok(link) => {
-                connect(&conn, &d).await;
-                drop(link);
-                return Ok(());
-            }
-            Err(e) if e.raw_os_error() == Some(libc::EACCES) => {
-                if pairing == Pairing::Off {
-                    bail!("the car has lost the pairing; pair again by hand");
-                }
-                // The old pairing is of no use any more and is in the way
-                // of a new one.
-                log::info!("bluetooth: the car has lost the pairing, pairing again");
-                AdapterProxy::builder(&conn).path(&found.adapter).build().await?.remove_device(&ObjectPath::from(&*d)).await?;
-            }
-            Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
-        }
+    if ours && (theirs || pairing == Pairing::Off) {
+        connect(&conn, found.device.as_ref().expect("paired device has an object")).await;
+        return Ok(());
     }
     if pairing == Pairing::Off {
         log::info!("bluetooth: the car is not paired; pairing over the car connection is switched off");
         return Ok(());
     }
-    let (device, link) = reach(&conn, car).await?;
-    let paired = pair(&conn, &device, pairing, auth).await;
+    register_agent(&conn, car, pairing, auth).await?;
+    let result = renew(&conn, car, &found, ours).await;
+    unregister_agent(&conn).await;
+    result
+}
+
+/// Makes the pairing with the car, or makes sure the one we have works.
+async fn renew(conn: &Connection, car: &str, found: &Found, ours: bool) -> Result<()> {
+    let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
+    if ours {
+        // The car says it does not know the phone. The pairing is good all
+        // the same if its key works; if the car asks for a new pairing in
+        // answer, our agent confirms it.
+        let d = found.device.clone().expect("paired device has an object");
+        let probe = tokio::task::spawn_blocking(move || contact(address, PROBE_TIMEOUT - Duration::from_secs(5), true));
+        match tokio::time::timeout(PROBE_TIMEOUT, probe).await {
+            Ok(link) => match link? {
+                Ok(link) => {
+                    log::info!("bluetooth: the key of the pairing works");
+                    trust(conn, &d).await;
+                    connect(conn, &d).await;
+                    drop(link);
+                    return Ok(());
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EACCES) => {}
+                Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
+            },
+            Err(_) => bail!("the car did not answer over Bluetooth"),
+        }
+        // The old pairing is of no use any more and is in the way of a new
+        // one.
+        log::info!("bluetooth: the car has lost the pairing, pairing again");
+        AdapterProxy::builder(conn).path(&found.adapter).build().await?.remove_device(&ObjectPath::from(&*d)).await?;
+    }
+    let (device, link) = reach(conn, car).await?;
+    let paired = pair(conn, &device).await;
     drop(link);
     paired?;
-    connect(&conn, &device).await;
+    trust(conn, &device).await;
+    connect(conn, &device).await;
     Ok(())
 }
 

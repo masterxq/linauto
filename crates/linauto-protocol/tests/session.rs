@@ -205,3 +205,27 @@ fn car_ends_session() {
     assert!(pair.phone_events.contains(&Event::CarClosed { reason: 1 }));
     assert!(pair.car_events.contains(&SimEvent::Closed));
 }
+
+#[test]
+fn bluetooth_pairing_over_the_car_connection() {
+    let p = pki();
+    let phone = PhoneSession::new(PhoneConfig::new(tls(&p.phone, Some(&p.ca)))).unwrap();
+    let mut cfg = HeadUnitConfig::new(tls(&p.car, Some(&p.ca)));
+    cfg.bluetooth = Some(("00:11:22:AA:BB:CC".into(), vec![ids::pairing_method::NUMERIC_COMPARISON, ids::pairing_method::PIN]));
+    let mut car = HeadUnit::new(cfg).unwrap();
+    car.start().unwrap();
+    let mut pair = Pair { phone, car, phone_events: Vec::new(), car_events: Vec::new() };
+    pair.pump().unwrap();
+    let bt = pair.phone.services().bluetooth.clone().expect("Bluetooth service offered");
+    assert_eq!(bt.address, "00:11:22:AA:BB:CC");
+    assert_eq!(bt.pairing_methods, vec![2, 4]);
+    pair.phone.open_channel(bt.channel).unwrap();
+    pair.pump().unwrap();
+    pair.phone.bluetooth_pair("00:11:22:33:44:55", ids::pairing_method::NUMERIC_COMPARISON).unwrap();
+    pair.pump().unwrap();
+    assert!(pair.car_events.iter().any(|e| matches!(e, SimEvent::BluetoothPairingRequested { address, method: 2 } if address == "00:11:22:33:44:55")));
+    assert!(pair.phone_events.iter().any(|e| matches!(e, Event::BluetoothPairing { status: 0, already_paired: false })));
+    pair.car.send_bluetooth_auth("012345").unwrap();
+    pair.pump().unwrap();
+    assert!(pair.phone_events.iter().any(|e| matches!(e, Event::BluetoothAuthData(d) if d == "012345")));
+}

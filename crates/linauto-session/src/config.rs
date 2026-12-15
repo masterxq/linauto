@@ -13,6 +13,7 @@ pub struct Config {
     pub transport: Transport,
     pub video: Video,
     pub audio: Audio,
+    pub bluetooth: Bluetooth,
     pub policy: Policy,
     pub capture: Capture,
     pub device_name: String,
@@ -26,6 +27,7 @@ impl Default for Config {
             transport: Transport::default(),
             video: Video::default(),
             audio: Audio::default(),
+            bluetooth: Bluetooth::default(),
             policy: Policy::default(),
             capture: Capture::default(),
             device_name: "Linux phone".into(),
@@ -147,6 +149,33 @@ pub struct Audio {
 impl Default for Audio {
     fn default() -> Self {
         Self { enabled: true, microphone: true, pause_players: true, default_output: true }
+    }
+}
+
+/// Pairing with the Bluetooth of the car over the car connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pairing {
+    /// Confirmed without a question if the number of the pairing equals
+    /// the one the car sends over the car connection.
+    Verified,
+    /// Also confirmed if the car sends no number.
+    Accept,
+    /// Never paired from here; a car paired by hand is still connected.
+    Off,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bluetooth {
+    /// Pair and connect the Bluetooth of the car (phone calls use it).
+    pub enabled: bool,
+    pub pairing: Pairing,
+}
+
+impl Default for Bluetooth {
+    fn default() -> Self {
+        Self { enabled: true, pairing: Pairing::Verified }
     }
 }
 

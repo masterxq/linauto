@@ -62,6 +62,17 @@ pause_players = true
 # another one was chosen meanwhile.
 default_output = true
 
+[bluetooth]
+# Phone calls reach the car over Bluetooth, not over the car connection. A
+# car that offers it is asked to pair, and is connected. Nothing happens
+# while Bluetooth is switched off.
+enabled = true
+# verified: the pairing is confirmed without a question if its number equals
+#           the one the car sends over the car connection
+# accept:   also if the car sends no number
+# off:      never pair from here; a car paired by hand is still connected
+pairing = "verified"
+
 [policy]
 # Accept a car only after the phone was unlocked once since the session
 # started (login).

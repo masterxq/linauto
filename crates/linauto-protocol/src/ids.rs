@@ -60,6 +60,19 @@ pub mod sensor {
 }
 
 /// Media codec identifiers.
+pub mod bluetooth {
+    pub const PAIRING_REQUEST: u16 = 0x8001;
+    pub const PAIRING_RESPONSE: u16 = 0x8002;
+    pub const AUTH_DATA: u16 = 0x8003;
+}
+
+pub mod pairing_method {
+    pub const OUT_OF_BAND: i32 = 1;
+    pub const NUMERIC_COMPARISON: i32 = 2;
+    pub const PASSKEY_ENTRY: i32 = 3;
+    pub const PIN: i32 = 4;
+}
+
 pub mod codec {
     pub const AUDIO_PCM: i32 = 1;
     pub const AUDIO_AAC_LC: i32 = 2;

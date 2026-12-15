@@ -264,6 +264,31 @@ pub struct BluetoothService {
     pub pairing_methods: Vec<i32>,
 }
 
+/// The phone asks the car to pair over Bluetooth.
+#[derive(Clone, PartialEq, Message)]
+pub struct BluetoothPairingRequest {
+    #[prost(string, required, tag = "1")]
+    pub phone_address: String,
+    #[prost(int32, required, tag = "2")]
+    pub method: i32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct BluetoothPairingResponse {
+    #[prost(int32, optional, tag = "1")]
+    pub status: Option<i32>,
+    #[prost(bool, optional, tag = "2")]
+    pub already_paired: Option<bool>,
+}
+
+/// What the car shows for the pairing: the number to compare, the passkey
+/// or the PIN.
+#[derive(Clone, PartialEq, Message)]
+pub struct BluetoothAuthData {
+    #[prost(string, optional, tag = "1")]
+    pub auth_data: Option<String>,
+}
+
 #[derive(Clone, PartialEq, Message)]
 pub struct ChannelOpenRequest {
     #[prost(sint32, required, tag = "1")]

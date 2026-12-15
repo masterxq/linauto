@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use linauto_protocol::ids::{byebye, touch_action};
+use linauto_protocol::ids::{self, byebye, touch_action};
 use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
 use linauto_protocol::tls::{PeerVerify, TlsConfig};
 
@@ -98,6 +98,9 @@ fn main() -> Result<()> {
     let mut version: Option<(u16, u16)> = None;
     let mut video_focus: Option<linauto_protocol::sim::SimVideoFocus> = None;
     let mut decoder_bound = false;
+    let mut bluetooth: Option<String> = None;
+    let mut bt_paired = false;
+    let mut bt_auth_file: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -128,6 +131,9 @@ fn main() -> Result<()> {
                 })
             }
             "--decoder-bound" => decoder_bound = true,
+            "--bluetooth" => bluetooth = Some(v()?),
+            "--bt-paired" => bt_paired = true,
+            "--bt-auth-file" => bt_auth_file = Some(v()?.into()),
             "--version" => {
                 let s = v()?;
                 let (a, b) = s.split_once('.').context("--version takes MAJOR.MINOR")?;
@@ -139,13 +145,17 @@ fn main() -> Result<()> {
                      \x20      [--video-out FILE] [--profile small|wide]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
+                     \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\
                      actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
                      --reset-at: USB only, reset the port at this time if still connected, then end\n\
                      --video-focus: projected focus with the setup reply (default), after the start, or only on request\n\
-                     --decoder-bound: video of a stream started without projected focus is acknowledged, not shown"
+                     --decoder-bound: video of a stream started without projected focus is acknowledged, not shown\n\
+                     --bluetooth: offer the Bluetooth service with this address of the head unit (numeric comparison, PIN);\n\
+                     \x20 --bt-paired: answer pairing requests with \"already paired\"; --bt-auth-file: once the file has\n\
+                     \x20 content after a pairing request, send it as the number the head unit shows"
                 );
                 return Ok(());
             }
@@ -196,6 +206,9 @@ fn main() -> Result<()> {
         hc.video_focus = f;
     }
     hc.decoder_bound_at_start = decoder_bound;
+    hc.bluetooth = bluetooth.map(|a| (a, vec![ids::pairing_method::NUMERIC_COMPARISON, ids::pairing_method::PIN]));
+    hc.bluetooth_paired = bt_paired;
+    let mut bt_auth_wanted = false;
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
     let mut video = video_out.map(File::create).transpose()?;
@@ -265,6 +278,11 @@ fn main() -> Result<()> {
                     SimEvent::VideoHidden { .. } => {
                         counts.entry(254).or_default().0 += 1;
                     }
+                    SimEvent::BluetoothPairingRequested { method, .. } => {
+                        // The address of the phone is not logged.
+                        log::info!("Bluetooth pairing requested, method {method}; answered paired={bt_paired}");
+                        bt_auth_wanted = !bt_paired;
+                    }
                     other => log::info!("{other:?}"),
                 }
             }
@@ -279,6 +297,13 @@ fn main() -> Result<()> {
             }
             hu.send_microphone(mic_sample * 1_000_000 / 16000, &pcm)?;
             mic_next += Duration::from_millis(20);
+        }
+        if bt_auth_wanted {
+            if let Some(data) = bt_auth_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).filter(|d| !d.trim().is_empty()) {
+                log::info!("sending the number of the Bluetooth pairing");
+                hu.send_bluetooth_auth(data.trim())?;
+                bt_auth_wanted = false;
+            }
         }
         while next_action < script.len() && t0.elapsed().as_secs_f64() >= script[next_action].0 {
             let a = script[next_action].1.clone();

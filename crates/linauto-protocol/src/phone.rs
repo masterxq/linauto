@@ -8,7 +8,7 @@
 
 use prost::Message as _;
 
-use crate::ids::{self, codec, control, input, media, sensor, sensor_type};
+use crate::ids::{self, bluetooth, codec, control, input, media, sensor, sensor_type};
 use crate::link::{Link, LinkEvent, Message, Role, Tap};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
@@ -182,6 +182,10 @@ pub enum Event {
     MicData { timestamp: u64, data: Vec<u8> },
     Input(InputEvent),
     Sensor(SensorEvent),
+    /// Answer of the car to [`PhoneSession::bluetooth_pair`].
+    BluetoothPairing { status: i32, already_paired: bool },
+    /// Number, passkey or PIN the car shows for the pairing.
+    BluetoothAuthData(String),
     /// The car ended the session; the response has been queued.
     CarClosed { reason: i32 },
     /// Our bye-bye request was answered.
@@ -318,7 +322,8 @@ impl PhoneSession {
             Kind::Microphone => self.handle_microphone(m, ev),
             Kind::Input => self.handle_input(m, ev),
             Kind::Sensors => self.handle_sensor(m, ev),
-            Kind::Bluetooth | Kind::Other => {
+            Kind::Bluetooth => self.handle_bluetooth(m, ev),
+            Kind::Other => {
                 log::debug!("channel {}: unhandled message {:#06x} ({} bytes)", m.channel, m.id, m.payload.len());
                 Ok(())
             }
@@ -765,6 +770,30 @@ impl PhoneSession {
                 ev.push(Event::KeysBound { status: r.status });
             }
             other => log::debug!("input: unhandled message {other:#06x}"),
+        }
+        Ok(())
+    }
+
+    /// Asks the car to pair with the Bluetooth adapter of the phone
+    /// (`address` as `AA:BB:CC:DD:EE:FF`); the channel must be open.
+    pub fn bluetooth_pair(&mut self, address: &str, method: i32) -> Result<(), Error> {
+        let Some(channel) = self.services.bluetooth.as_ref().map(|b| b.channel) else {
+            return Err(Error::Protocol("no Bluetooth service".into()));
+        };
+        self.send(channel, bluetooth::PAIRING_REQUEST, &BluetoothPairingRequest { phone_address: address.into(), method })
+    }
+
+    fn handle_bluetooth(&mut self, m: Message, ev: &mut Vec<Event>) -> Result<(), Error> {
+        match m.id {
+            bluetooth::PAIRING_RESPONSE => {
+                let r: BluetoothPairingResponse = decode(&m.payload)?;
+                ev.push(Event::BluetoothPairing { status: r.status.unwrap_or(0), already_paired: r.already_paired.unwrap_or(false) });
+            }
+            bluetooth::AUTH_DATA => {
+                let r: BluetoothAuthData = decode(&m.payload)?;
+                ev.push(Event::BluetoothAuthData(r.auth_data.unwrap_or_default()));
+            }
+            id => log::debug!("bluetooth: unhandled message {id:#06x} ({} bytes)", m.payload.len()),
         }
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! linauto-session: connects the phone to a car head unit.
 
 mod audio;
+mod bluetooth;
 mod bus;
 mod capture;
 mod config;
@@ -480,6 +481,8 @@ async fn session_inner(
     let mut audio: Option<audio::Audio> = None;
     let mut router: Option<router::Router> = None;
     let mut system_channels: Vec<u8> = Vec::new();
+    let (bt_tx, mut bt_rx) = mpsc::unbounded_channel();
+    let mut bt: Option<bluetooth::Bluetooth> = None;
     // The connection to the car breaks if the phone suspends; taken once
     // the car sends something.
     let mut inhibitor = None;
@@ -518,6 +521,11 @@ async fn session_inner(
                         log::warn!("video source ended, starting it again");
                         v.source = None;
                     }
+                }
+            }
+            Some(req) = bt_rx.recv() => {
+                match req {
+                    bluetooth::Request::Pair { address, method } => phone.bluetooth_pair(&address, method)?,
                 }
             }
             Some(ev) = audio_rx.recv() => {
@@ -700,6 +708,9 @@ async fn session_inner(
                     if let Some(s) = &services.sensors {
                         phone.open_channel(s.channel)?;
                     }
+                    if let Some(b) = services.bluetooth.as_ref().filter(|b| cfg.bluetooth.enabled && !b.address.is_empty()) {
+                        phone.open_channel(b.channel)?;
+                    }
                     system_channels = services.audio.iter().filter(|a| a.stream == ids::audio_stream::SYSTEM).map(|a| a.channel).collect();
                     if cfg.audio.enabled {
                         let r = router::Router::new(&services, bus_conn.clone(), cfg.audio.pause_players, cfg.audio.microphone);
@@ -727,6 +738,9 @@ async fn session_inner(
                 }
                 Event::ChannelOpened { channel, status } => {
                     log::debug!("channel {channel} opened, status {status}");
+                    if let Some(b) = phone.services().bluetooth.as_ref().filter(|b| b.channel == channel && status == 0 && cfg.bluetooth.enabled) {
+                        bt = Some(bluetooth::Bluetooth::start(b.address.clone(), b.pairing_methods.clone(), cfg.bluetooth.pairing, bt_tx.clone()));
+                    }
                     if let Some(r) = router.as_mut().filter(|r| r.mic_channel() == Some(channel) && status == 0) {
                         r.on_mic_channel_open(&mut phone)?;
                     }
@@ -810,6 +824,16 @@ async fn session_inner(
                 Event::MicData { data, .. } => {
                     if let Some(a) = audio.as_ref() {
                         a.mic_data(data);
+                    }
+                }
+                Event::BluetoothPairing { status, already_paired } => {
+                    if let Some(b) = &bt {
+                        b.on_pairing_response(status, already_paired);
+                    }
+                }
+                Event::BluetoothAuthData(data) => {
+                    if let Some(b) = &bt {
+                        b.on_auth_data(data);
                     }
                 }
                 Event::CarClosed { reason } => {

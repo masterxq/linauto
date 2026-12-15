@@ -6,7 +6,7 @@
 
 use prost::Message as _;
 
-use crate::ids::{self, audio_stream, codec, control, input, media, sensor, sensor_type};
+use crate::ids::{self, audio_stream, bluetooth, codec, control, input, media, sensor, sensor_type};
 use crate::link::{Link, LinkEvent, Message, Role};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
@@ -34,6 +34,10 @@ pub struct HeadUnitConfig {
     /// at the media start: a video stream started without projected focus
     /// is acknowledged but not shown ([`SimEvent::VideoHidden`]).
     pub decoder_bound_at_start: bool,
+    /// Bluetooth service: address of the head unit and its pairing methods.
+    pub bluetooth: Option<(String, Vec<i32>)>,
+    /// What the head unit answers to a pairing request.
+    pub bluetooth_paired: bool,
 }
 
 /// When a simulated head unit grants projected video focus. Video units
@@ -64,6 +68,8 @@ impl HeadUnitConfig {
             version: (1, 6),
             video_focus: SimVideoFocus::AfterSetup,
             decoder_bound_at_start: false,
+            bluetooth: None,
+            bluetooth_paired: false,
         }
     }
 
@@ -103,6 +109,7 @@ pub const CH_GUIDANCE_AUDIO: u8 = 5;
 pub const CH_SYSTEM_AUDIO: u8 = 6;
 pub const CH_INPUT: u8 = 8;
 pub const CH_MICROPHONE: u8 = 9;
+pub const CH_BLUETOOTH: u8 = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimEvent {
@@ -128,6 +135,8 @@ pub enum SimEvent {
     VideoFocusRequested(i32),
     KeysRequested(Vec<i32>),
     SensorRequested(i32),
+    /// The phone asked for a Bluetooth pairing; already answered.
+    BluetoothPairingRequested { address: String, method: i32 },
     AudioFocusRequested(i32),
     MicrophoneRequested(bool),
     MicAcked,
@@ -284,6 +293,12 @@ impl HeadUnit {
                     _ => {}
                 }
             }
+            (CH_BLUETOOTH, bluetooth::PAIRING_REQUEST) => {
+                let r: BluetoothPairingRequest = decode(&m.payload)?;
+                ev.push(SimEvent::BluetoothPairingRequested { address: r.phone_address, method: r.method });
+                let reply = BluetoothPairingResponse { status: Some(0), already_paired: Some(self.cfg.bluetooth_paired) };
+                self.send(CH_BLUETOOTH, bluetooth::PAIRING_RESPONSE, &reply)?;
+            }
             (ch, media::SETUP) => {
                 let r: MediaSetup = decode(&m.payload)?;
                 ev.push(SimEvent::MediaSetup { channel: ch, codec: r.codec });
@@ -420,6 +435,13 @@ impl HeadUnit {
                 ..Default::default()
             });
         }
+        if let Some((address, methods)) = &c.bluetooth {
+            services.push(ServiceEntry {
+                id: CH_BLUETOOTH as i32,
+                bluetooth: Some(BluetoothService { car_address: Some(address.clone()), pairing_methods: methods.clone() }),
+                ..Default::default()
+            });
+        }
         DiscoveryResponse {
             services,
             vehicle: Some(VehicleInfo {
@@ -482,6 +504,11 @@ impl HeadUnit {
         body.extend_from_slice(pcm);
         self.link.send(CH_MICROPHONE, false, media::DATA, &body)?;
         Ok(true)
+    }
+
+    /// Sends what the head unit shows for the Bluetooth pairing.
+    pub fn send_bluetooth_auth(&mut self, data: &str) -> Result<(), Error> {
+        self.send(CH_BLUETOOTH, bluetooth::AUTH_DATA, &BluetoothAuthData { auth_data: Some(data.into()) })
     }
 
     pub fn bye_bye(&mut self, reason: i32) -> Result<(), Error> {

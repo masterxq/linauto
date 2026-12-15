@@ -1,0 +1,462 @@
+//! Bluetooth of the car: pairing over the car connection and connecting.
+//!
+//! Phone calls do not travel over the car connection; the car takes them
+//! as a Bluetooth hands-free unit. A car that offers the Bluetooth service
+//! tells its address, and the phone asks it to pair:
+//!
+//! 1. the phone sends its own address and a pairing method,
+//! 2. the car answers whether it knows the phone already,
+//! 3. if a pairing is needed the phone starts it through BlueZ; the car
+//!    sends what it shows (the number to compare, the passkey or the PIN)
+//!    over the car connection, so that nobody has to confirm on the phone,
+//! 4. the phone connects the car.
+//!
+//! The pairing is confirmed here only for the address the car gave and,
+//! unless configured otherwise, only if the number BlueZ reports equals the
+//! one the car sent. Everything else is left to the user as before.
+//! Nothing is done while Bluetooth is switched off.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use linauto_protocol::ids::pairing_method;
+use tokio::sync::{mpsc, watch};
+use zbus::{interface, proxy, Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
+
+use crate::config::Pairing;
+
+const AGENT_PATH: &str = "/org/linauto/BluetoothAgent";
+/// Longest wait for the answer of the car to the pairing request.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for the number of the car once BlueZ asks.
+const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
+const PAIR_TIMEOUT: Duration = Duration::from_secs(60);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest wait for the first contact with a car BlueZ has not seen yet.
+const CONTACT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// From the session to the Bluetooth task.
+#[derive(Debug)]
+pub enum Reply {
+    Pairing { status: i32, already_paired: bool },
+}
+
+/// From the Bluetooth task to the session.
+#[derive(Debug)]
+pub enum Request {
+    /// Send the pairing request with the address of the phone.
+    Pair { address: String, method: i32 },
+}
+
+pub struct Bluetooth {
+    replies: mpsc::UnboundedSender<Reply>,
+    auth: watch::Sender<Option<String>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Bluetooth {
+    /// Starts the work for a car with the Bluetooth address `car` once its
+    /// channel is open.
+    pub fn start(car: String, methods: Vec<i32>, pairing: Pairing, requests: mpsc::UnboundedSender<Request>) -> Self {
+        let (replies, reply_rx) = mpsc::unbounded_channel();
+        let (auth, auth_rx) = watch::channel(None);
+        let task = tokio::spawn(async move {
+            match run(&car, &methods, pairing, requests, reply_rx, auth_rx).await {
+                Ok(()) => {}
+                Err(e) => log::warn!("bluetooth: {e:#}"),
+            }
+        });
+        Self { replies, auth, task }
+    }
+
+    pub fn on_pairing_response(&self, status: i32, already_paired: bool) {
+        let _ = self.replies.send(Reply::Pairing { status, already_paired });
+    }
+
+    pub fn on_auth_data(&self, data: String) {
+        self.auth.send_replace(Some(data));
+    }
+}
+
+impl Drop for Bluetooth {
+    fn drop(&mut self) {
+        // Ends a pairing in progress: BlueZ cancels it when the caller
+        // leaves the bus, and drops the agent.
+        self.task.abort();
+    }
+}
+
+type Props = HashMap<String, OwnedVariant>;
+type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
+
+#[proxy(interface = "org.freedesktop.DBus.ObjectManager", default_service = "org.bluez", default_path = "/")]
+trait ObjectManager {
+    fn get_managed_objects(&self) -> zbus::Result<Objects>;
+}
+
+#[proxy(interface = "org.bluez.Device1", default_service = "org.bluez")]
+trait Device {
+    fn pair(&self) -> zbus::Result<()>;
+    fn connect(&self) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn paired(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn connected(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn set_trusted(&self, trusted: bool) -> zbus::Result<()>;
+}
+
+#[proxy(interface = "org.bluez.Adapter1", default_service = "org.bluez")]
+trait Adapter {
+    fn remove_device(&self, device: &ObjectPath<'_>) -> zbus::Result<()>;
+}
+
+#[proxy(interface = "org.bluez.AgentManager1", default_service = "org.bluez", default_path = "/org/bluez")]
+trait AgentManager {
+    fn register_agent(&self, agent: &ObjectPath<'_>, capability: &str) -> zbus::Result<()>;
+    fn unregister_agent(&self, agent: &ObjectPath<'_>) -> zbus::Result<()>;
+}
+
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum AgentError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    Rejected(String),
+}
+
+/// Answers the questions of BlueZ during the pairing with the car.
+struct Agent {
+    device: OwnedObjectPath,
+    pairing: Pairing,
+    auth: watch::Receiver<Option<String>>,
+}
+
+impl Agent {
+    fn check_device(&self, device: &ObjectPath<'_>) -> Result<(), AgentError> {
+        if device.as_str() == self.device.as_str() {
+            Ok(())
+        } else {
+            Err(AgentError::Rejected("not the car".into()))
+        }
+    }
+
+    /// What the car shows, waiting for it if it has not arrived yet.
+    async fn car_data(&self) -> Option<String> {
+        let mut rx = self.auth.clone();
+        let wait = async {
+            loop {
+                if let Some(d) = rx.borrow_and_update().clone() {
+                    return Some(d);
+                }
+                if rx.changed().await.is_err() {
+                    return None;
+                }
+            }
+        };
+        tokio::time::timeout(AUTH_TIMEOUT, wait).await.ok().flatten()
+    }
+}
+
+/// The digits of a number the car sent as text.
+fn digits(data: &str) -> Option<u32> {
+    let d: String = data.chars().filter(|c| !c.is_whitespace()).collect();
+    if d.is_empty() || d.len() > 6 || !d.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    d.parse().ok()
+}
+
+#[interface(name = "org.bluez.Agent1")]
+impl Agent {
+    async fn request_confirmation(&self, device: ObjectPath<'_>, passkey: u32) -> Result<(), AgentError> {
+        self.check_device(&device)?;
+        match self.car_data().await {
+            Some(d) if digits(&d) == Some(passkey) => {
+                log::info!("bluetooth: the number of the pairing equals the one of the car, confirmed");
+                Ok(())
+            }
+            Some(_) => {
+                log::warn!("bluetooth: the number of the pairing differs from the one of the car, refused");
+                Err(AgentError::Rejected("number differs".into()))
+            }
+            None if self.pairing == Pairing::Accept => {
+                log::info!("bluetooth: the car sent no number, pairing confirmed as configured");
+                Ok(())
+            }
+            None => {
+                log::warn!("bluetooth: the car sent no number to compare, pairing refused (pair by hand or set bluetooth.pairing)");
+                Err(AgentError::Rejected("no number from the car".into()))
+            }
+        }
+    }
+
+    async fn request_passkey(&self, device: ObjectPath<'_>) -> Result<u32, AgentError> {
+        self.check_device(&device)?;
+        self.car_data().await.as_deref().and_then(digits).ok_or_else(|| AgentError::Rejected("no passkey from the car".into()))
+    }
+
+    async fn request_pin_code(&self, device: ObjectPath<'_>) -> Result<String, AgentError> {
+        self.check_device(&device)?;
+        self.car_data().await.ok_or_else(|| AgentError::Rejected("no PIN from the car".into()))
+    }
+
+    fn display_passkey(&self, _device: ObjectPath<'_>, _passkey: u32, _entered: u16) {}
+
+    fn display_pin_code(&self, device: ObjectPath<'_>, _pincode: &str) -> Result<(), AgentError> {
+        self.check_device(&device)
+    }
+
+    /// Pairing without a number (the other side cannot show one).
+    fn request_authorization(&self, device: ObjectPath<'_>) -> Result<(), AgentError> {
+        self.check_device(&device)?;
+        if self.pairing == Pairing::Accept {
+            Ok(())
+        } else {
+            Err(AgentError::Rejected("pairing without a number".into()))
+        }
+    }
+
+    fn authorize_service(&self, device: ObjectPath<'_>, _uuid: &str) -> Result<(), AgentError> {
+        self.check_device(&device)
+    }
+
+    fn cancel(&self) {}
+
+    fn release(&self) {}
+}
+
+fn prop<'a, T: TryFrom<&'a Variant<'a>>>(props: &'a Props, name: &str) -> Option<T> {
+    props.get(name).and_then(|v| T::try_from(&**v).ok())
+}
+
+struct Found {
+    adapter: OwnedObjectPath,
+    address: String,
+    device: Option<OwnedObjectPath>,
+}
+
+/// The first powered adapter and the device object of the car on it.
+async fn find(conn: &Connection, car: &str) -> Result<Option<Found>> {
+    let objects = ObjectManagerProxy::new(conn).await?.get_managed_objects().await.context("asking BlueZ for its objects")?;
+    let mut adapters: Vec<(&OwnedObjectPath, &Props)> =
+        objects.iter().filter_map(|(p, i)| i.get("org.bluez.Adapter1").map(|a| (p, a))).collect();
+    adapters.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    let Some((adapter, props)) = adapters.into_iter().find(|(_, a)| prop::<bool>(a, "Powered") == Some(true)) else {
+        return Ok(None);
+    };
+    let address = prop::<&str>(props, "Address").ok_or_else(|| anyhow!("adapter without address"))?.to_string();
+    let device = objects
+        .iter()
+        .find(|(p, i)| {
+            p.as_str().starts_with(adapter.as_str())
+                && i.get("org.bluez.Device1").and_then(|d| prop::<&str>(d, "Address")).is_some_and(|a| a.eq_ignore_ascii_case(car))
+        })
+        .map(|(p, _)| p.clone());
+    Ok(Some(Found { adapter: adapter.clone(), address, device }))
+}
+
+fn parse_address(text: &str) -> Option<[u8; 6]> {
+    let mut out = [0u8; 6];
+    let mut parts = text.split(':');
+    for b in out.iter_mut() {
+        let p = parts.next()?;
+        if p.len() != 2 {
+            return None;
+        }
+        *b = u8::from_str_radix(p, 16).ok()?;
+    }
+    parts.next().is_none().then_some(out)
+}
+
+/// Opens and closes a connection to the service discovery of the car.
+/// BlueZ creates the device object of an address it has not seen with the
+/// first connection; a pairing needs that object.
+fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<()> {
+    const BTPROTO_L2CAP: libc::c_int = 0;
+    const PSM_SDP: u16 = 1;
+    #[repr(C)]
+    struct SockaddrL2 {
+        family: libc::sa_family_t,
+        psm: u16,
+        bdaddr: [u8; 6],
+        cid: u16,
+        bdaddr_type: u8,
+    }
+    // SAFETY: plain socket calls on a descriptor owned here; the address
+    // structure lives on the stack for the duration of the call.
+    unsafe {
+        let fd = libc::socket(libc::AF_BLUETOOTH, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, BTPROTO_L2CAP);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let tv = libc::timeval { tv_sec: timeout.as_secs() as libc::time_t, tv_usec: 0 };
+        libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, &tv as *const _ as *const libc::c_void, std::mem::size_of_val(&tv) as libc::socklen_t);
+        let mut bdaddr = address;
+        bdaddr.reverse();
+        let sa = SockaddrL2 { family: libc::AF_BLUETOOTH as libc::sa_family_t, psm: PSM_SDP.to_le(), bdaddr, cid: 0, bdaddr_type: 0 };
+        let r = libc::connect(fd, &sa as *const _ as *const libc::sockaddr, std::mem::size_of::<SockaddrL2>() as libc::socklen_t);
+        let err = std::io::Error::last_os_error();
+        libc::close(fd);
+        if r < 0 {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+/// The device object of the car, made known to BlueZ first if needed.
+async fn device_object(conn: &Connection, car: &str) -> Result<OwnedObjectPath> {
+    let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
+    let reached = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT)).await?;
+    for _ in 0..10 {
+        if let Some(Found { device: Some(d), .. }) = find(conn, car).await? {
+            return Ok(d);
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    match reached {
+        Ok(()) => bail!("BlueZ does not show the car after a connection"),
+        Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
+    }
+}
+
+fn choose_method(offered: &[i32]) -> i32 {
+    [pairing_method::NUMERIC_COMPARISON, pairing_method::PASSKEY_ENTRY, pairing_method::PIN]
+        .into_iter()
+        .find(|m| offered.contains(m))
+        .unwrap_or(pairing_method::NUMERIC_COMPARISON)
+}
+
+/// A connection failed because one side has lost the key of the pairing.
+fn key_lost(e: &zbus::Error) -> bool {
+    let text = e.to_string();
+    text.contains("key-missing") || text.contains("Authentication")
+}
+
+async fn pair(conn: &Connection, device: &OwnedObjectPath, pairing: Pairing, auth: watch::Receiver<Option<String>>) -> Result<()> {
+    let agent = Agent { device: device.clone(), pairing, auth };
+    conn.object_server().at(AGENT_PATH, agent).await?;
+    let path = ObjectPath::try_from(AGENT_PATH)?;
+    let manager = AgentManagerProxy::new(conn).await?;
+    manager.register_agent(&path, "DisplayYesNo").await.context("registering the pairing agent")?;
+    let dev = DeviceProxy::builder(conn).path(device).build().await?;
+    let result = tokio::time::timeout(PAIR_TIMEOUT, dev.pair()).await;
+    let _ = manager.unregister_agent(&path).await;
+    let _ = conn.object_server().remove::<Agent, _>(AGENT_PATH).await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => bail!("pairing with the car failed: {e}"),
+        Err(_) => bail!("pairing with the car took longer than {} s", PAIR_TIMEOUT.as_secs()),
+    }
+    // The car connects by itself from now on without a question.
+    if let Err(e) = dev.set_trusted(true).await {
+        log::warn!("bluetooth: marking the car as trusted: {e}");
+    }
+    log::info!("bluetooth: paired with the car");
+    Ok(())
+}
+
+async fn connect(conn: &Connection, device: &OwnedObjectPath) -> zbus::Result<bool> {
+    let dev = DeviceProxy::builder(conn).path(device).build().await?;
+    if dev.connected().await.unwrap_or(false) {
+        return Ok(false);
+    }
+    match tokio::time::timeout(CONNECT_TIMEOUT, dev.connect()).await {
+        Ok(r) => r.map(|()| true),
+        Err(_) => Err(zbus::Error::Failure("no answer".into())),
+    }
+}
+
+async fn run(
+    car: &str,
+    methods: &[i32],
+    pairing: Pairing,
+    requests: mpsc::UnboundedSender<Request>,
+    mut replies: mpsc::UnboundedReceiver<Reply>,
+    auth: watch::Receiver<Option<String>>,
+) -> Result<()> {
+    let conn = Connection::system().await.context("system bus")?;
+    let Some(found) = find(&conn, car).await? else {
+        log::info!("bluetooth: switched off, the car is not paired or connected");
+        return Ok(());
+    };
+    let ours = match &found.device {
+        Some(d) => DeviceProxy::builder(&conn).path(d).build().await?.paired().await.unwrap_or(false),
+        None => false,
+    };
+    requests.send(Request::Pair { address: found.address.clone(), method: choose_method(methods) }).map_err(|_| anyhow!("session ended"))?;
+    let reply = tokio::time::timeout(RESPONSE_TIMEOUT, replies.recv()).await;
+    let theirs = match reply {
+        Ok(Some(Reply::Pairing { status: 0, already_paired })) => already_paired,
+        Ok(Some(Reply::Pairing { status, .. })) => bail!("the car refused the pairing request with status {status}"),
+        Ok(None) => return Ok(()),
+        Err(_) => bail!("the car did not answer the pairing request"),
+    };
+    log::info!("bluetooth: paired on the phone: {ours}, in the car: {theirs}");
+
+    let mut device = found.device;
+    if ours {
+        let d = device.clone().expect("paired device has an object");
+        match connect(&conn, &d).await {
+            Ok(true) => {
+                log::info!("bluetooth: car connected");
+                return Ok(());
+            }
+            Ok(false) => return Ok(()),
+            // The car has forgotten the phone: the old pairing is of no
+            // use any more and is in the way of a new one.
+            Err(e) if !theirs && key_lost(&e) && pairing != Pairing::Off => {
+                log::info!("bluetooth: the car has lost the pairing ({e}), pairing again");
+                AdapterProxy::builder(&conn).path(&found.adapter).build().await?.remove_device(&ObjectPath::from(&*d)).await?;
+                device = None;
+            }
+            Err(e) => bail!("connecting the car: {e}"),
+        }
+    }
+    if pairing == Pairing::Off {
+        log::info!("bluetooth: the car is not paired; pairing over the car connection is switched off");
+        return Ok(());
+    }
+    let device = match device {
+        Some(d) => d,
+        None => device_object(&conn, car).await?,
+    };
+    pair(&conn, &device, pairing, auth).await?;
+    match connect(&conn, &device).await {
+        Ok(_) => log::info!("bluetooth: car connected"),
+        // Cars connect by themselves after the pairing; ours may collide.
+        Err(e) => log::info!("bluetooth: connecting the car after the pairing: {e}"),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_of_the_car() {
+        assert_eq!(digits("123456"), Some(123456));
+        assert_eq!(digits("012 345"), Some(12345));
+        assert_eq!(digits(""), None);
+        assert_eq!(digits("12a456"), None);
+        assert_eq!(digits("1234567"), None);
+    }
+
+    #[test]
+    fn addresses() {
+        assert_eq!(parse_address("00:1A:2b:3C:4d:5E"), Some([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]));
+        assert_eq!(parse_address("00:1A:2b:3C:4d"), None);
+        assert_eq!(parse_address("00:1A:2b:3C:4d:5E:6F"), None);
+        assert_eq!(parse_address(""), None);
+    }
+
+    #[test]
+    fn method_preference() {
+        assert_eq!(choose_method(&[4, 2]), pairing_method::NUMERIC_COMPARISON);
+        assert_eq!(choose_method(&[4]), pairing_method::PIN);
+        assert_eq!(choose_method(&[]), pairing_method::NUMERIC_COMPARISON);
+    }
+}

@@ -337,9 +337,19 @@ fn contact(address: [u8; 6], timeout: Duration, secure: bool) -> std::io::Result
 /// [`contact`]); the connection is to be kept until the pairing is over.
 async fn reach(conn: &Connection, car: &str) -> Result<(OwnedObjectPath, OwnedFd)> {
     let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
-    let link = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT, false))
-        .await?
-        .map_err(|e| anyhow!("the car is not reachable over Bluetooth: {e}"))?;
+    // A link that is just going down (after a refused key) takes the new
+    // connection with it: try again shortly.
+    let mut tries = 0;
+    let link = loop {
+        match tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT, false)).await? {
+            Ok(link) => break link,
+            Err(e) if tries < 4 && matches!(e.raw_os_error(), Some(libc::ECONNABORTED | libc::ECONNRESET | libc::EBUSY)) => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
+        }
+    };
     for _ in 0..10 {
         if let Some(Found { device: Some(d), .. }) = find(conn, car).await? {
             return Ok((d, link));

@@ -277,7 +277,10 @@ fn parse_address(text: &str) -> Option<[u8; 6]> {
 /// answers on Bluetooth Low Energy, the open connection makes BlueZ pair
 /// over the classic link, the one of the hands-free unit; left to itself it
 /// may wait for a Low Energy connection that never comes.
-fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<OwnedFd> {
+///
+/// With `secure` the link is authenticated with the stored key of the
+/// pairing first: that fails with `EACCES` if the car has lost the key.
+fn contact(address: [u8; 6], timeout: Duration, secure: bool) -> std::io::Result<OwnedFd> {
     const BTPROTO_L2CAP: libc::c_int = 0;
     const PSM_SDP: u16 = 1;
     #[repr(C)]
@@ -297,9 +300,19 @@ fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<OwnedFd> {
         }
         let tv = libc::timeval { tv_sec: timeout.as_secs() as libc::time_t, tv_usec: 0 };
         libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, &tv as *const _ as *const libc::c_void, std::mem::size_of_val(&tv) as libc::socklen_t);
+        let fd = OwnedFd::from_raw_fd(fd);
+        if secure {
+            const SOL_BLUETOOTH: libc::c_int = 274;
+            const BT_SECURITY: libc::c_int = 4;
+            const BT_SECURITY_MEDIUM: u8 = 2;
+            // struct bt_security { level, key_size }
+            let sec = [BT_SECURITY_MEDIUM, 0u8];
+            if libc::setsockopt(fd.as_raw_fd(), SOL_BLUETOOTH, BT_SECURITY, sec.as_ptr() as *const libc::c_void, 2) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
         let mut bdaddr = address;
         bdaddr.reverse();
-        let fd = OwnedFd::from_raw_fd(fd);
         let sa = SockaddrL2 { family: libc::AF_BLUETOOTH as libc::sa_family_t, psm: PSM_SDP.to_le(), bdaddr, cid: 0, bdaddr_type: 0 };
         let r = libc::connect(fd.as_raw_fd(), &sa as *const _ as *const libc::sockaddr, std::mem::size_of::<SockaddrL2>() as libc::socklen_t);
         if r < 0 {
@@ -313,7 +326,7 @@ fn contact(address: [u8; 6], timeout: Duration) -> std::io::Result<OwnedFd> {
 /// [`contact`]); the connection is to be kept until the pairing is over.
 async fn reach(conn: &Connection, car: &str) -> Result<(OwnedObjectPath, OwnedFd)> {
     let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
-    let link = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT))
+    let link = tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT, false))
         .await?
         .map_err(|e| anyhow!("the car is not reachable over Bluetooth: {e}"))?;
     for _ in 0..10 {
@@ -330,12 +343,6 @@ fn choose_method(offered: &[i32]) -> i32 {
         .into_iter()
         .find(|m| offered.contains(m))
         .unwrap_or(pairing_method::NUMERIC_COMPARISON)
-}
-
-/// A connection failed because one side has lost the key of the pairing.
-fn key_lost(e: &zbus::Error) -> bool {
-    let text = e.to_string();
-    text.contains("key-missing") || text.contains("Authentication")
 }
 
 async fn pair(conn: &Connection, device: &OwnedObjectPath, pairing: Pairing, auth: watch::Receiver<Option<String>>) -> Result<()> {
@@ -361,14 +368,18 @@ async fn pair(conn: &Connection, device: &OwnedObjectPath, pairing: Pairing, aut
     Ok(())
 }
 
-async fn connect(conn: &Connection, device: &OwnedObjectPath) -> zbus::Result<bool> {
-    let dev = DeviceProxy::builder(conn).path(device).build().await?;
-    if dev.connected().await.unwrap_or(false) {
-        return Ok(false);
-    }
+/// Connects the profiles of the car that are not connected yet.
+async fn connect(conn: &Connection, device: &OwnedObjectPath) {
+    let dev = match DeviceProxy::builder(conn).path(device).build().await {
+        Ok(d) => d,
+        Err(e) => return log::warn!("bluetooth: {e}"),
+    };
     match tokio::time::timeout(CONNECT_TIMEOUT, dev.connect()).await {
-        Ok(r) => r.map(|()| true),
-        Err(_) => Err(zbus::Error::Failure("no answer".into())),
+        Ok(Ok(())) => log::info!("bluetooth: car connected"),
+        Ok(Err(e)) if e.to_string().contains("AlreadyConnected") => log::info!("bluetooth: car connected already"),
+        // BlueZ and the car connect by themselves as well; ours may collide.
+        Ok(Err(e)) => log::info!("bluetooth: connecting the car: {e}"),
+        Err(_) => log::info!("bluetooth: connecting the car: no answer"),
     }
 }
 
@@ -399,39 +410,37 @@ async fn run(
     };
     log::info!("bluetooth: paired on the phone: {ours}, in the car: {theirs}");
 
-    let mut device = found.device;
     if ours {
-        let d = device.clone().expect("paired device has an object");
-        match connect(&conn, &d).await {
-            Ok(true) => {
-                log::info!("bluetooth: car connected");
+        let d = found.device.clone().expect("paired device has an object");
+        let address = parse_address(car).ok_or_else(|| anyhow!("the car gave no usable Bluetooth address"))?;
+        // Whatever the car answered: the pairing is good if its key works.
+        match tokio::task::spawn_blocking(move || contact(address, CONTACT_TIMEOUT, true)).await? {
+            Ok(link) => {
+                connect(&conn, &d).await;
+                drop(link);
                 return Ok(());
             }
-            Ok(false) => return Ok(()),
-            // The car has forgotten the phone: the old pairing is of no
-            // use any more and is in the way of a new one.
-            Err(e) if !theirs && key_lost(&e) && pairing != Pairing::Off => {
-                log::info!("bluetooth: the car has lost the pairing ({e}), pairing again");
+            Err(e) if e.raw_os_error() == Some(libc::EACCES) => {
+                if pairing == Pairing::Off {
+                    bail!("the car has lost the pairing; pair again by hand");
+                }
+                // The old pairing is of no use any more and is in the way
+                // of a new one.
+                log::info!("bluetooth: the car has lost the pairing, pairing again");
                 AdapterProxy::builder(&conn).path(&found.adapter).build().await?.remove_device(&ObjectPath::from(&*d)).await?;
-                device = None;
             }
-            Err(e) => bail!("connecting the car: {e}"),
+            Err(e) => bail!("the car is not reachable over Bluetooth: {e}"),
         }
     }
     if pairing == Pairing::Off {
         log::info!("bluetooth: the car is not paired; pairing over the car connection is switched off");
         return Ok(());
     }
-    drop(device);
     let (device, link) = reach(&conn, car).await?;
     let paired = pair(&conn, &device, pairing, auth).await;
     drop(link);
     paired?;
-    match connect(&conn, &device).await {
-        Ok(_) => log::info!("bluetooth: car connected"),
-        // Cars connect by themselves after the pairing; ours may collide.
-        Err(e) => log::info!("bluetooth: connecting the car after the pairing: {e}"),
-    }
+    connect(&conn, &device).await;
     Ok(())
 }
 

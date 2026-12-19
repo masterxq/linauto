@@ -211,6 +211,31 @@ pub fn xrgb_to_nv12(
     uv_stride: usize,
     c: Colorimetry,
 ) {
+    // Larger pictures: two halves at the same time.
+    let top = height as usize / 4 * 2;
+    if width * height < 640 * 480 || top == 0 {
+        return convert_rows(src, src_stride, width, height, y, y_stride, uv, uv_stride, c);
+    }
+    let (y0, y1) = y.split_at_mut(top * y_stride);
+    let (uv0, uv1) = uv.split_at_mut(top / 2 * uv_stride);
+    std::thread::scope(|s| {
+        s.spawn(move || convert_rows(src, src_stride, width, top as u32, y0, y_stride, uv0, uv_stride, c));
+        convert_rows(&src[top * src_stride..], src_stride, width, height - top as u32, y1, y_stride, uv1, uv_stride, c);
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn convert_rows(
+    src: &[u8],
+    src_stride: usize,
+    width: u32,
+    height: u32,
+    y: &mut [u8],
+    y_stride: usize,
+    uv: &mut [u8],
+    uv_stride: usize,
+    c: Colorimetry,
+) {
     const ROUND: i32 = 1 << 15;
     let k = Coefficients::new(c);
     let (w, h) = (width as usize, height as usize);
@@ -245,6 +270,18 @@ pub fn xrgb_to_nv12(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halves_equal_whole() {
+        let (w, h) = (1280usize, 722usize);
+        let src: Vec<u8> = (0..w * h * 4).map(|i| (i * 31 + i / 977) as u8).collect();
+        let c = Colorimetry::BT601_LIMITED;
+        let (mut y, mut uv) = (vec![0; w * h], vec![0; w * h / 2]);
+        let (mut y2, mut uv2) = (y.clone(), uv.clone());
+        xrgb_to_nv12(&src, w * 4, w as u32, h as u32, &mut y, w, &mut uv, w, c);
+        convert_rows(&src, w * 4, w as u32, h as u32, &mut y2, w, &mut uv2, w, c);
+        assert!(y == y2 && uv == uv2);
+    }
 
     #[test]
     fn split_sets() {

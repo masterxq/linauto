@@ -61,6 +61,7 @@ private:
     };
     void findModem();
     void setModems(const QStringList &modems, const QString &dial);
+    void findDefaultSim(const QHash<QString, QString> &simOfModem);
     void readCall(const QString &path);
     void applyCall(const QString &path, const QVariantMap &props);
     QString current() const;

@@ -1,3 +1,20 @@
+linauto (0.6.0) unstable; urgency=medium
+
+  * More phones and head units: transport tcp-listen for a relay to a
+    wireless car, PulseAudio as audio backend (build feature), V4L2
+    encoders that take only DMA-BUFs, source frames cropped for encoders
+    that round the picture size up, colour conversion on the GPU for
+    encoders without a converter, the touch range of head units that
+    announce the whole picture ([input] touch_area).
+  * The video mode is chosen within what the hardware encoder takes, and
+    the H.264 level is set for the picture.
+  * A single failed picture no longer costs the hardware path: the same
+    route is set up again, three errors in a row step down.
+  * Frame callbacks go out after rendering, not after encoding.
+  * History file with the log from info level up ([history]).
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 09:00:00 +0000
+
 linauto (0.5.0) unstable; urgency=medium
 
   * Bluetooth of the car: a car that offers it is asked to pair over the

@@ -6,6 +6,8 @@ linauto (0.9.0) unstable; urgency=medium
     over, or only charge), switch Wi-Fi and Bluetooth on for the car.
   * A car is never served on both ways at once; after the cable is
     unplugged the wireless way comes back by itself.
+  * A request to end that came while no car was connected no longer ends
+    the next connection.
   * Bluetooth that is off is switched on for a car on the cable and off
     again afterwards; an adapter that was switched on accepts connections.
   * The car is told the host name on every way (session, USB product name).

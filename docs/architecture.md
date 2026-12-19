@@ -84,7 +84,9 @@ flowchart LR
   cable, and the gadget service makes the car ask again; otherwise the cable only charges. A link to
   the serial service that was there while the cable was used does not start the car again, so it is
   left for that time. It is made anew once the cable is unplugged, not earlier: otherwise the two ways
-  would take turns. What the user chooses on the settings page (file `linauto/uirc`, group
+  would take turns. A car that asks on the cable and then does not connect over it within 20 s is
+  served over Wi-Fi again until the cable is unplugged. Switching the wireless way off ends a
+  wireless connection. What the user chooses on the settings page (file `linauto/uirc`, group
   `Connection`) counts over the configuration and takes effect at once.
 - **One name.** The car is told the host name on every way: as the name of the session, as the USB
   product name of the accessory device and of the normal gadget (`name_gadget` of the gadget service),

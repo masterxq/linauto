@@ -226,6 +226,9 @@ const SOURCE_RESTART: Duration = Duration::from_secs(2);
 /// A car that stays silent this long goes away: the phone leaves accessory
 /// mode, and the car enumerates it again.
 const CAR_SILENCE: Duration = Duration::from_secs(10);
+/// Longest wait for a car that asked over the cable while it was served
+/// over Wi-Fi to connect over the cable.
+const CABLE_TAKEOVER: Duration = Duration::from_secs(20);
 
 /// Connections in a row that ended before the car described its services
 /// (silent car, refused protocol version), after which the phone stops
@@ -325,6 +328,13 @@ struct Shared {
     car_discovered: bool,
     /// The last session ended to let the cable take over.
     to_cable: bool,
+    /// Counts the changes of the settings page.
+    settings: watch::Receiver<u64>,
+    /// The car is connected over its Wi-Fi.
+    over_wifi: bool,
+    /// The car asked for the cable but did not come over it: it is left
+    /// on Wi-Fi until the cable is unplugged.
+    cable_failed: bool,
 }
 
 impl Shared {
@@ -365,7 +375,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -447,7 +457,11 @@ async fn wireless_session(cfg: &Config, opts: &Options, sh: &mut Shared, offer: 
         return;
     }
     log::info!("car connected over Wi-Fi");
-    if let Err(e) = session(cfg, opts, sh, rd, wr, None, usbd, false, origin).await {
+    sh.settings.borrow_and_update();
+    sh.over_wifi = true;
+    let r = session(cfg, opts, sh, rd, wr, None, usbd, false, origin).await;
+    sh.over_wifi = false;
+    if let Err(e) = r {
         log::warn!("session ended: {e:#}");
     }
     drop(guard);
@@ -505,6 +519,10 @@ async fn usb_service(
         // wireless way stays closed until it is gone, so that the two do
         // not take turns. Counts the looks that found the cable gone.
         let mut cable_hold: Option<u32> = None;
+        // Looks in a row that found no cable.
+        let mut gone = 0u32;
+        // Since when the cable is to take over from Wi-Fi.
+        let mut takeover: Option<Instant> = None;
         if !ready {
             log::info!("cars are accepted after the phone was unlocked once");
         }
@@ -530,6 +548,8 @@ async fn usb_service(
                         if let Some(w) = &wireless {
                             let _ = w.cable.send(true);
                         }
+                        takeover = None;
+                        sh.cable_failed = false;
                         match transport::usb(ep_in, ep_out) {
                             Ok((rd, wr)) => {
                                 let origin = format!(
@@ -602,22 +622,36 @@ async fn usb_service(
                             let _ = w.cable.send(true);
                         }
                         cable_hold = Some(0);
+                        takeover = Some(Instant::now());
                     }
                     ready = sh.gate_open(cfg);
                     usbd.send(&ToUsbd::Ready(ready))?;
                 }
-                _ = tokio::time::sleep(Duration::from_secs(2)), if cable_hold.is_some() => {
+                _ = tokio::time::sleep(Duration::from_secs(2)), if cable_hold.is_some() || sh.cable_failed => {
                     // Twice in a row: the gadget is unbound for a moment
                     // when it changes.
-                    let gone = if cable_attached() { 0 } else { cable_hold.unwrap_or(0) + 1 };
+                    gone = if cable_attached() { 0 } else { gone + 1 };
                     if gone >= 2 {
-                        log::info!("cable unplugged");
+                        gone = 0;
+                        takeover = None;
+                        sh.cable_failed = false;
+                        if cable_hold.take().is_some() {
+                            log::info!("cable unplugged");
+                            if let Some(w) = &wireless {
+                                let _ = w.cable.send(false);
+                            }
+                        }
+                    } else if takeover.is_some_and(|t| t.elapsed() > CABLE_TAKEOVER) {
+                        // Without this a car that asks over the cable and
+                        // then does not use it would be served over
+                        // neither way.
+                        log::warn!("the car did not come over the cable within {} s: it is served over Wi-Fi until the cable is unplugged", CABLE_TAKEOVER.as_secs());
+                        takeover = None;
                         cable_hold = None;
+                        sh.cable_failed = true;
                         if let Some(w) = &wireless {
                             let _ = w.cable.send(false);
                         }
-                    } else {
-                        cable_hold = Some(gone);
                     }
                 }
                 _ = async { sh.lock.as_mut().unwrap().changed().await }, if sh.lock.is_some() => {
@@ -773,6 +807,13 @@ async fn session_inner(
                     }
                 }
             }
+            Ok(()) = sh.settings.changed(), if sh.over_wifi => {
+                if closing_since.is_none() && !config::Choice::load(cfg).wireless {
+                    log::info!("the wireless way was switched off: ending the session over Wi-Fi");
+                    phone.bye_bye(ids::byebye::USER_SELECTION)?;
+                    closing_since = Some(Instant::now());
+                }
+            }
             Some(req) = sh.req_rx.recv() => match req {
                 bus::Request::Disconnect => {
                     phone.bye_bye(ids::byebye::USER_SELECTION)?;
@@ -789,7 +830,7 @@ async fn session_inner(
             },
             m = async { cable_watch.unwrap().recv().await }, if cable_watch.is_some() && !cable_watch_over => match m {
                 Ok(Some((linauto_ipc::usbd::FromUsbd::Asked, _))) => {
-                    if closing_since.is_none() && !config::Choice::load(cfg).prefer_wireless {
+                    if closing_since.is_none() && !sh.cable_failed && !config::Choice::load(cfg).prefer_wireless {
                         log::info!("the car asks for the cable: ending the session over Wi-Fi");
                         sh.to_cable = true;
                         phone.bye_bye(ids::byebye::USER_SELECTION)?;

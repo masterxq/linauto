@@ -30,7 +30,8 @@ impl Conn {
             Conn::Tcp(s) => match s.read(buf) {
                 Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
                 Ok(n) => Ok(n),
-                Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => Ok(0),
+                // Interrupted: the process was stopped and continued.
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => Ok(0),
                 Err(e) => Err(e),
             },
             Conn::Usb(l) => l.read(buf, Duration::from_millis(5)),

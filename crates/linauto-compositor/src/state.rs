@@ -315,7 +315,21 @@ impl State {
     pub fn produce_frame(&mut self) {
         let Some(output) = self.output.clone() else { return };
         let rendering = self.render.running && self.render.credit > 0;
-        match self.render.frame(&output, &self.space) {
+        // Clients draw their next frame while this one is encoded: the
+        // callbacks go out as soon as their buffers are rendered. After the
+        // encoder they would come late by its time, and clients take a
+        // window without a callback for 100 ms as hidden (Qt then repaints
+        // all of it, which a slow encoder answers with the next delay).
+        let (space, now) = (&self.space, self.start.elapsed());
+        let mut display = self.display.clone();
+        let mut sent = false;
+        let mut rendered = || {
+            crate::render::send_frames(&output, space, now);
+            // The event loop writes to the clients only after this frame.
+            let _ = display.flush_clients();
+            sent = true;
+        };
+        match self.render.frame(&output, space, &mut rendered) {
             Ok(msgs) => {
                 for m in msgs {
                     let _ = self.to_session.send(m);
@@ -324,8 +338,8 @@ impl State {
             Err(e) => log::error!("{e:#}"),
         }
         self.check_dmabuf_global();
-        if rendering {
-            self.render.send_frames(&output, &self.space, self.start.elapsed());
+        if rendering && !sent {
+            crate::render::send_frames(&output, &self.space, self.start.elapsed());
         }
     }
 

@@ -250,8 +250,9 @@ impl Renderer {
     }
 
     /// Renders the scene; encodes and returns messages for the session if
-    /// a picture is due.
-    pub fn frame(&mut self, output: &Output, space: &Space<Window>) -> Result<Vec<ToSession>> {
+    /// a picture is due. `rendered` is called once the scene is rendered,
+    /// before encoding.
+    pub fn frame(&mut self, output: &Output, space: &Space<Window>, rendered: &mut dyn FnMut()) -> Result<Vec<ToSession>> {
         let Some(t) = self.target.as_mut() else { return Ok(Vec::new()) };
         if !self.running || self.credit == 0 {
             return Ok(Vec::new());
@@ -289,6 +290,7 @@ impl Renderer {
         };
         let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
         log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", started.elapsed().as_secs_f64() * 1e3);
+        rendered();
         if damaged {
             self.last_damage = Some(Instant::now());
         }
@@ -359,14 +361,15 @@ impl Renderer {
         Ok(out)
     }
 
-    /// Sends frame callbacks so clients draw their next frame.
-    pub fn send_frames(&self, output: &Output, space: &Space<Window>, now: Duration) {
-        for w in space.elements() {
-            w.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
-        }
-        for l in layer_map_for_output(output).layers() {
-            l.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
-        }
+}
+
+/// Sends frame callbacks so clients draw their next frame.
+pub fn send_frames(output: &Output, space: &Space<Window>, now: Duration) {
+    for w in space.elements() {
+        w.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    for l in layer_map_for_output(output).layers() {
+        l.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
 }
 

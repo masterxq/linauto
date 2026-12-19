@@ -21,7 +21,24 @@ Window {
     readonly property string shownMessenger: section === "messages" ? "sms"
                                              : section === "app" && appPage.item && messengers.has(appPage.item.appId) ? appPage.item.appId : ""
 
-    Binding { target: Theme; property: "u"; value: Math.max(0.3, screen.height / 720) }
+    // Size of the user interface: by the density the car states, so that
+    // it has the same physical size on every display and a larger display
+    // shows more; times the size chosen for this car (settings). Without
+    // a density the display counts as 720 design pixels high. The limits
+    // keep the pages usable: 600 to 1200 design pixels of height.
+    readonly property int displaySize: settings.cars, settings.displaySize(session.carKeys)
+    readonly property real smallest: screen.height / 1200
+    readonly property real largest: screen.height / 600
+    readonly property real designScale: {
+        const fit = screen.height / 720;
+        const stated = session.density > 0 ? session.density / 240 / Screen.devicePixelRatio : fit;
+        const wanted = Math.min(largest, Math.max(screen.height / 1080, stated)) * displaySize / 100;
+        return Math.max(0.3, Math.min(largest, Math.max(smallest, wanted)));
+    }
+    // Whether a step of the size still changes something on this display.
+    readonly property bool canGrow: displaySize < 160 && designScale < largest * 0.999
+    readonly property bool canShrink: displaySize > 60 && designScale > smallest * 1.001
+    Binding { target: Theme; property: "u"; value: win.designScale }
     Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
 
     function show(name, from) {

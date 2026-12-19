@@ -64,6 +64,8 @@ pub struct CarInfo {
     pub unit_model: String,
     pub unit_version: String,
     pub display_name: String,
+    /// Identifier the car gives itself; empty if it sends none.
+    pub vehicle_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -422,6 +424,7 @@ impl PhoneSession {
             unit_model: pick(v.unit_model, r.unit_model),
             unit_version: pick(v.unit_version, r.unit_version),
             display_name: r.display_name.unwrap_or_default(),
+            vehicle_id: pick(v.vehicle_id, r.vehicle_id),
         };
         let ping = r.connection.and_then(|c| c.ping).map(|p| (p.interval_ms.unwrap_or(1000), p.timeout_ms.unwrap_or(3000)));
         let mut s = CarServices::default();

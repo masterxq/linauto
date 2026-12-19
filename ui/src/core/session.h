@@ -13,6 +13,11 @@ class SessionState : public QObject
     Q_OBJECT
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
     Q_PROPERTY(QString carName READ carName NOTIFY changed)
+    /// Keys to store settings of the connected car under, the most
+    /// specific first.
+    Q_PROPERTY(QStringList carKeys READ carKeys NOTIFY changed)
+    /// Pixels per inch the car states for its display; 0 if unknown.
+    Q_PROPERTY(int density READ density NOTIFY changed)
     Q_PROPERTY(bool nightMode READ nightMode NOTIFY changed)
     Q_PROPERTY(int drivingStatus READ drivingStatus NOTIFY changed)
     /// True while the car restricts interaction (any driving status bit).
@@ -25,6 +30,8 @@ public:
 
     bool connected() const { return m_connected; }
     QString carName() const { return m_carName; }
+    QStringList carKeys() const { return m_carKeys; }
+    int density() const { return m_density; }
     bool nightMode() const { return m_nightMode; }
     int drivingStatus() const { return m_drivingStatus; }
     bool restricted() const { return m_drivingStatus != 0; }
@@ -52,6 +59,8 @@ private:
     QDBusServiceWatcher *m_watcher;
     bool m_connected = false;
     QString m_carName;
+    QStringList m_carKeys;
+    int m_density = 0;
     bool m_nightMode = false;
     int m_drivingStatus = 0;
     bool m_doNotDisturb = false;

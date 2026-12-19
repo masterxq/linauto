@@ -108,6 +108,65 @@ void Settings::setMessenger(const QString &id)
     Q_EMIT changed();
 }
 
+static const QLatin1String CarGroup("Car ");
+
+/// The group of the car that knows the most specific of `keys`, or "".
+QString Settings::carGroup(const QStringList &keys) const
+{
+    const QStringList groups = m_config->groupList();
+    for (const QString &key : keys)
+        for (const QString &group : groups)
+            if (group.startsWith(CarGroup) && m_config->group(group).readEntry("Keys", QStringList()).contains(key))
+                return group;
+    return {};
+}
+
+int Settings::displaySize(const QStringList &keys) const
+{
+    const QString group = carGroup(keys);
+    return group.isEmpty() ? 100 : qBound(MinDisplaySize, m_config->group(group).readEntry("DisplaySize", 100), MaxDisplaySize);
+}
+
+void Settings::setDisplaySize(const QStringList &keys, const QString &carName, int percent)
+{
+    if (keys.isEmpty())
+        return;
+    percent = qBound(MinDisplaySize, percent, MaxDisplaySize);
+    // The group of this very car; one that only shares the model stays
+    // as it is.
+    QString group = carGroup({keys.first()});
+    if (group.isEmpty()) {
+        if (percent == displaySize(keys))
+            return;
+        group = CarGroup + keys.first();
+    }
+    KConfigGroup g = m_config->group(group);
+    if (g.readEntry("DisplaySize", 0) == percent)
+        return;
+    g.writeEntry("DisplaySize", percent);
+    g.writeEntry("Keys", keys);
+    if (!carName.isEmpty())
+        g.writeEntry("Name", carName);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
+QVariantList Settings::cars() const
+{
+    QVariantList list;
+    QStringList groups = m_config->groupList();
+    groups.sort();
+    for (const QString &group : std::as_const(groups)) {
+        if (!group.startsWith(CarGroup))
+            continue;
+        const KConfigGroup g = m_config->group(group);
+        list << QVariantMap{{QStringLiteral("keys"), g.readEntry("Keys", QStringList())},
+                            {QStringLiteral("name"), g.readEntry("Name", QString())},
+                            {QStringLiteral("size"), qBound(MinDisplaySize, g.readEntry("DisplaySize", 100), MaxDisplaySize)}};
+    }
+    return list;
+}
+
 int Settings::readAloud() const
 {
     const QString v = m_config->group(QStringLiteral("Messages")).readEntry("ReadAloud", QString());

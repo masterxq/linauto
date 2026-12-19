@@ -720,3 +720,23 @@ msgstr "Ausblenden"
 msgctxt "@action swipe a notification away"
 msgid "Hide"
 msgstr "Ausblenden"
+
+#: qml/SettingsPage.qml
+msgctxt "@title size of the user interface on this car"
+msgid "Size on this display"
+msgstr "Größe auf diesem Display"
+
+#: qml/SettingsPage.qml
+msgctxt "@info size in percent"
+msgid "%1 %"
+msgstr "%1 %"
+
+#: kcm/ui/main.qml
+msgctxt "@label size of the user interface on a car, %1 is its name"
+msgid "Size on %1:"
+msgstr "Größe auf %1:"
+
+#: kcm/ui/main.qml
+msgctxt "@info a car without a name"
+msgid "a car"
+msgstr "einem Auto"

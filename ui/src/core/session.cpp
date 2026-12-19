@@ -62,6 +62,10 @@ void SessionState::apply(const QVariantMap &p)
         m_connected = p.value(QStringLiteral("Connected")).toBool();
     if (p.contains(QStringLiteral("CarName")))
         m_carName = p.value(QStringLiteral("CarName")).toString();
+    if (p.contains(QStringLiteral("CarKeys")))
+        m_carKeys = p.value(QStringLiteral("CarKeys")).toStringList();
+    if (p.contains(QStringLiteral("Density")))
+        m_density = p.value(QStringLiteral("Density")).toInt();
     if (p.contains(QStringLiteral("NightMode")))
         m_nightMode = p.value(QStringLiteral("NightMode")).toBool();
     if (p.contains(QStringLiteral("DrivingStatus")))

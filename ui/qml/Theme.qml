@@ -2,10 +2,12 @@
 pragma Singleton
 import QtQuick
 
-// Colours and sizes of the car user interface. Sizes are given in pixels
-// of a 1920x720 display and scaled by `u` to the visible area.
+// Colours and sizes of the car user interface. Sizes are given in design
+// pixels: 1.5 of them make one density-independent pixel of the car (1/160
+// inch at the density the car states), so a 1920x720 display at 240 dpi
+// shows 1920x720 of them. `u` scales them to the display.
 QtObject {
-    // Logical pixels per design pixel (height of the visible area / 720).
+    // Logical pixels per design pixel (Main.qml).
     property real u: 1
     property bool night: false
 

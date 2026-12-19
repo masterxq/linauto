@@ -20,10 +20,11 @@ The tool takes the name `org.linauto.Host` if it is free. While linauto-ui runs,
 `linauto-ui` runs as a normal window with its data sources active and no car:
 
 ```sh
-linauto-ui --window 1280x480 --simulate [--night] [--section apps]
+linauto-ui --window 1280x480 --simulate [--night] [--density 240] [--section apps]
 ```
 
-`QT_SCALE_FACTOR=1.5` gives the picture of a 1920x720 car display. The Apps section lists every template
+`QT_SCALE_FACTOR=1.5` gives the picture of a 1920x720 car display; `--density` is the density a car would
+state (the size of the user interface follows it, without it the display counts as 720 design pixels high). The Apps section lists every template
 application found in the desktop entries; D-Bus activation starts it. `busctl` drives the host:
 
 ```sh

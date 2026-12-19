@@ -13,12 +13,33 @@ pub const OBJECT_PATH: &str = "/org/linauto/Session";
 pub struct State {
     pub connected: bool,
     pub car_name: String,
+    /// Keys the car is recognised by, the most specific first (`car_keys`).
+    pub car_keys: Vec<String>,
+    /// Pixels per inch of the picture, as the car states them; 0 without a car.
+    pub density: u32,
     pub night_mode: bool,
     pub driving_status: i32,
     pub audio_focus: i32,
     /// "Do not disturb" of the phone is on: no messages, calls, contacts
     /// or notification sounds in the car.
     pub do_not_disturb: bool,
+}
+
+/// Keys a car is recognised by, the most specific first: the identifier
+/// the car gives itself (as a hash: it may be a serial number), then make,
+/// model, year and head unit, which survive a reset of the head unit.
+pub fn car_keys(vehicle_id: &str, model: &[&str]) -> Vec<String> {
+    // FNV-1a: the keys end up in configuration files and must not change.
+    let hash = |s: &str| s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let mut keys = Vec::new();
+    if !vehicle_id.trim().is_empty() {
+        keys.push(format!("id-{:016x}", hash(vehicle_id.trim())));
+    }
+    let model: Vec<&str> = model.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    if !model.is_empty() {
+        keys.push(format!("model-{:016x}", hash(&model.join("\n").to_lowercase())));
+    }
+    keys
 }
 
 pub enum Request {
@@ -40,6 +61,22 @@ impl SessionIface {
     #[zbus(property)]
     fn car_name(&self) -> String {
         self.state.car_name.clone()
+    }
+
+    /// Keys to store settings of this car under, the most specific first:
+    /// one of the car itself if it names itself, one of its model. Stable
+    /// over sessions and pairings.
+    #[zbus(property)]
+    fn car_keys(&self) -> Vec<String> {
+        self.state.car_keys.clone()
+    }
+
+    /// Pixels per inch of the car display, as the car states them for the
+    /// picture it gets (0 without a car). 160 is the size the car wants
+    /// drawn 1:1; the car user interface sizes itself by it.
+    #[zbus(property)]
+    fn density(&self) -> u32 {
+        self.state.density
     }
 
     #[zbus(property)]
@@ -85,6 +122,12 @@ pub async fn serve(
             }
             if old.car_name != new.car_name {
                 let _ = i.car_name_changed(e).await;
+            }
+            if old.car_keys != new.car_keys {
+                let _ = i.car_keys_changed(e).await;
+            }
+            if old.density != new.density {
+                let _ = i.density_changed(e).await;
             }
             if old.night_mode != new.night_mode {
                 let _ = i.night_mode_changed(e).await;
@@ -189,4 +232,17 @@ pub async fn lock_state() -> Option<watch::Receiver<bool>> {
         }
     });
     Some(rx)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn car_keys() {
+        let k = super::car_keys(" abc ", &["Make", "Model", "", "Unit"]);
+        assert_eq!(k.len(), 2);
+        assert_eq!(k[0], super::car_keys("abc", &[])[0]);
+        assert_eq!(k[1], super::car_keys("", &["make ", "model", "unit"])[0]);
+        assert_eq!(super::car_keys("a", &[])[0], "id-af63dc4c8601ec8c");
+        assert!(super::car_keys("", &["", " "]).is_empty());
+    }
 }

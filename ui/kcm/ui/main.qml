@@ -47,6 +47,21 @@ KCM.SimpleKCM {
             currentIndex: count > 0 ? indexOfValue(kcm.settings.messenger) : -1
             onActivated: kcm.settings.messenger = currentValue
         }
+        Repeater {
+            // Cars a size was chosen for, in the car or here.
+            model: kcm.settings.cars
+            delegate: QQC2.SpinBox {
+                required property var modelData
+                Kirigami.FormData.label: i18ndc("linauto", "@label size of the user interface on a car, %1 is its name", "Size on %1:", modelData.name !== "" ? modelData.name : i18ndc("linauto", "@info a car without a name", "a car"))
+                from: 60
+                to: 160
+                stepSize: 10
+                value: modelData.size
+                textFromValue: value => i18ndc("linauto", "@info size in percent", "%1 %", value)
+                valueFromText: text => parseInt(text)
+                onValueModified: kcm.settings.setDisplaySize(modelData.keys, modelData.name, value)
+            }
+        }
         QQC2.Label {
             Layout.fillWidth: true
             Layout.maximumWidth: Kirigami.Units.gridUnit * 20

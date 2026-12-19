@@ -85,6 +85,14 @@ size, so that its single surface covers the whole picture and is encoded without
 content into the visible area. A projected application window is shown in the output with a bar of its own
 (a second layer surface); the compositor then composes.
 
+Its size follows the density the car states for the picture (`org.linauto.Session1.Density`), not the
+resolution: sizes are given in design pixels of two thirds of a density-independent pixel, so a 1920x720
+display at 240 dpi shows 1920x720 of them, and a display that is larger by its density shows more instead of
+larger elements. The visible height stays within 600 to 1200 design pixels. The user can change the size per
+car, in the settings of the car user interface and in the settings module of the phone; it is stored under
+the keys of the car (`Session1.CarKeys`: a hash of the identifier the car gives itself, and one of make,
+model, year and head unit), so a car that was paired anew or reset is recognised by its model.
+
 ## How applications appear in the car
 
 ```mermaid
@@ -270,7 +278,7 @@ history. The levels are those of the lock screen:
 
 | Interface | Owner | Purpose |
 |---|---|---|
-| `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, night mode, driving status, `DoNotDisturb`, `Disconnect` |
+| `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `Disconnect` |
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
 | `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |
 | `org.linauto.CarApp1` (bus name of the desktop entry) | applications | templates of screens for the car ([car-apps/interface.md](car-apps/interface.md)) |

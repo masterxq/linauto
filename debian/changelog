@@ -18,16 +18,17 @@ linauto (0.7.0) unstable; urgency=medium
     start screen); a conversation or notification the user opens is
     shown with its content.
 
- -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 10:30:00 +0100
-
-linauto (0.6.1) unstable; urgency=medium
-
   * Applications of the category "messaging" (X-Linauto-Categories,
     templates and projection) are not offered while "do not disturb" is
     on; unknown categories are ignored.
   * X-Linauto-Icon: an optional icon of an application for the car.
+  * The size of the car user interface follows the density the car
+    states instead of the resolution: the same physical size on every
+    display, a larger display shows more. The size can be changed per
+    car, in the car and in the settings module; a car is recognised
+    again after it was paired anew (Session1.CarKeys, Session1.Density).
 
- -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 10:07:29 +0100
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 12:20:00 +0100
 
 linauto (0.6.0) unstable; urgency=medium
 

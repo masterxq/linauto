@@ -782,9 +782,11 @@ async fn session_inner(
                         log::info!("  channel {c}: {n} (not used)");
                     }
                     let name = if car.make.is_empty() { car.unit_make.clone() } else { format!("{} {}", car.make, car.model) };
+                    let keys = bus::car_keys(&car.vehicle_id, &[&car.make, &car.model, &car.year, &car.unit_make, &car.unit_model]);
                     state_tx.send_modify(|s| {
                         s.connected = true;
                         s.car_name = name.trim().to_string();
+                        s.car_keys = keys;
                     });
 
                     if let (Some(vs), Some(c)) = (&services.video, cap) {
@@ -803,6 +805,7 @@ async fn session_inner(
                             mode.width - mode.width_margin,
                             mode.height - mode.height_margin
                         );
+                        state_tx.send_modify(|s| s.density = mode.density);
                         let park = cfg.video.resident.then(|| sh.park.clone());
                         let source = match start_source(cfg, &mode, park.as_ref()) {
                             Ok(s) => Some(s),

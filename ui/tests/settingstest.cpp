@@ -109,6 +109,33 @@ private Q_SLOTS:
         QCOMPARE(b.visibility(QString(), QStringLiteral("examplemail")), int(CarPrivacy::Hidden));
     }
 
+    void displaySizePerCar()
+    {
+        Settings s(true);
+        const QStringList car{QStringLiteral("id-1"), QStringLiteral("model-m")};
+        QCOMPARE(s.displaySize(car), 100);
+        QCOMPARE(s.displaySize({}), 100);
+        s.setDisplaySize(car, QStringLiteral("Example Car"), 120);
+        QCOMPARE(s.displaySize(car), 120);
+        // Paired anew with another identifier, or a second car of the
+        // model: starts with that size, and keeps its own from then on
+        const QStringList second{QStringLiteral("id-2"), QStringLiteral("model-m")};
+        QCOMPARE(s.displaySize(second), 120);
+        QCOMPARE(s.displaySize({QStringLiteral("model-m")}), 120);
+        s.setDisplaySize(second, QStringLiteral("Example Car"), 80);
+        QCOMPARE(s.displaySize(second), 80);
+        QCOMPARE(s.displaySize(car), 120);
+        QCOMPARE(s.cars().size(), 2);
+        QCOMPARE(s.cars().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Example Car"));
+        // Limits
+        s.setDisplaySize(car, QString(), 500);
+        QCOMPARE(s.displaySize(car), int(Settings::MaxDisplaySize));
+        // Another reader of the file sees it
+        Settings other(false);
+        QCOMPARE(other.displaySize(car), int(Settings::MaxDisplaySize));
+        QCOMPARE(s.displaySize({QStringLiteral("model-other")}), 100);
+    }
+
     void keysOfApplications()
     {
         // Without a notifyrc file: the desktop entry

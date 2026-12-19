@@ -77,6 +77,31 @@ Item {
                         ]
                         onChosen: value => settings.theme = value
                     }
+                    Text {
+                        Layout.topMargin: Theme.px(16)
+                        visible: sizeChoice.visible
+                        text: i18nc("@title size of the user interface on this car", "Size on this display")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(26)
+                        font.weight: Font.DemiBold
+                    }
+                    RowLayout {
+                        id: sizeChoice
+                        // Stored for the car: needs one that is recognised.
+                        visible: session.carKeys.length > 0
+                        spacing: Theme.px(14)
+                        function step(by) { settings.setDisplaySize(session.carKeys, session.carName, win.displaySize + by) }
+                        CarButton { text: "−"; size: 72; enabled: win.canShrink; onClicked: sizeChoice.step(-10) }
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.preferredWidth: Theme.px(110)
+                            horizontalAlignment: Text.AlignHCenter
+                            text: i18nc("@info size in percent", "%1 %", win.displaySize)
+                            color: Theme.text
+                            font.pixelSize: Theme.px(26)
+                        }
+                        CarButton { text: "+"; size: 72; enabled: win.canGrow; onClicked: sizeChoice.step(10) }
+                    }
                     Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Language"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
                     Segmented {
                         current: settings.language

@@ -4,6 +4,7 @@
 #include <KSharedConfig>
 #include <QObject>
 #include <QStringList>
+#include <QVariantList>
 
 class QFileSystemWatcher;
 
@@ -45,6 +46,19 @@ public:
     QStringList quickReplies() const;
     QString messenger() const;
     void setMessenger(const QString &id);
+    /// Size of the car user interface on a car, in percent of the size
+    /// the car asks for; `keys` as SessionState::carKeys, the car that
+    /// knows the most specific of them counts. 100 unless set.
+    Q_INVOKABLE int displaySize(const QStringList &keys) const;
+    /// Stores the size for the car with these keys and its name. A car
+    /// paired anew, or a second one of the same model, starts with the
+    /// size of the car it shares a key with.
+    Q_INVOKABLE void setDisplaySize(const QStringList &keys, const QString &carName, int percent);
+    /// Cars a size is stored for: maps of "keys", "name", "size".
+    Q_PROPERTY(QVariantList cars READ cars NOTIFY changed)
+    QVariantList cars() const;
+    static constexpr int MinDisplaySize = 60;
+    static constexpr int MaxDisplaySize = 160;
     QString localeName() const;
     int readAloud() const;
     /// Whether `value` may be set for reading aloud.
@@ -57,6 +71,7 @@ Q_SIGNALS:
     void changed();
 
 private:
+    QString carGroup(const QStringList &keys) const;
     void watch();
     void reload();
 

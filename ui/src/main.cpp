@@ -230,7 +230,8 @@ int main(int argc, char **argv)
     QCommandLineOption screenshotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a screenshot after --delay ms and quit"), QStringLiteral("file"));
     QCommandLineOption delayOpt(QStringLiteral("delay"), QStringLiteral("Delay for --screenshot"), QStringLiteral("ms"), QStringLiteral("1500"));
     QCommandLineOption nightOpt(QStringLiteral("night"), QStringLiteral("Night mode of the car (simulator)"));
-    parser.addOptions({windowOpt, simulateOpt, sectionOpt, screenshotOpt, delayOpt, nightOpt});
+    QCommandLineOption densityOpt(QStringLiteral("density"), QStringLiteral("Density the car states (simulator)"), QStringLiteral("dpi"));
+    parser.addOptions({windowOpt, simulateOpt, sectionOpt, screenshotOpt, delayOpt, nightOpt, densityOpt});
     parser.process(app);
     const bool layerShell = !parser.isSet(windowOpt);
     ShellCheck::answer(&app);
@@ -256,7 +257,11 @@ int main(int argc, char **argv)
     Notifications notifications;
     Host host(&privacy, &session, contacts, &sms, &history, &telephony, &media, &notifications, &appList);
     if (parser.isSet(simulateOpt)) {
-        session.simulate({{QStringLiteral("Connected"), true}, {QStringLiteral("NightMode"), parser.isSet(nightOpt)}});
+        session.simulate({{QStringLiteral("Connected"), true},
+                          {QStringLiteral("CarName"), QStringLiteral("Simulator")},
+                          {QStringLiteral("CarKeys"), QStringList{QStringLiteral("simulator")}},
+                          {QStringLiteral("Density"), parser.value(densityOpt).toInt()},
+                          {QStringLiteral("NightMode"), parser.isSet(nightOpt)}});
         host.setForcedActive(true);
     }
 

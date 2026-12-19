@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use openh264::encoder::{
-    BitRate, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Profile, RateControlMode, SpsPpsStrategy,
+    BitRate, Complexity, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Profile, RateControlMode, SpsPpsStrategy,
     UsageType, VuiConfig,
 };
 use openh264::formats::YUVSlices;
@@ -23,12 +23,17 @@ pub struct SoftwareEncoder {
 impl SoftwareEncoder {
     pub fn new(s: &EncoderSettings) -> Result<Self> {
         anyhow::ensure!(s.width % 2 == 0 && s.height % 2 == 0, "frame size must be even");
+        // Pictures above 800x480 take the fast mode: the usual one does not
+        // reach the picture rate on the small cores of a phone, and the
+        // picture is late after every touch.
+        let complexity = if s.width * s.height > 800 * 480 { Complexity::Low } else { Complexity::Medium };
         let cfg = EncoderConfig::new()
             .profile(Profile::Baseline)
             .usage_type(UsageType::ScreenContentRealTime)
             .rate_control_mode(RateControlMode::Bitrate)
             .bitrate(BitRate::from_bps(s.bitrate))
             .max_frame_rate(FrameRate::from_hz(s.fps as f32))
+            .complexity(complexity)
             .skip_frames(false)
             .sps_pps_strategy(SpsPpsStrategy::ConstantId)
             .intra_frame_period(IntraFramePeriod::from_num_frames(s.fps * 10))

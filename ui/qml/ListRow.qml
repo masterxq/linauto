@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 // Row of a list: avatar or icon, title with the time beside it, a second
 // line of text with a count, up to two trailing actions. A swipeable row
-// is put aside by dragging it to the right.
+// is put aside by dragging it to either side.
 Item {
     id: row
     property string title
@@ -22,7 +22,7 @@ Item {
     property bool swipeable: false
     signal clicked()
     signal action(string name)
-    /// The row was dragged far enough to the right and let go.
+    /// The row was dragged far enough to a side and let go.
     signal dismissed()
 
     implicitHeight: Math.max(Theme.px(104), content.implicitHeight + Theme.px(20))
@@ -54,9 +54,10 @@ Item {
         xAxis.enabled: true
         yAxis.enabled: false
         dragThreshold: Theme.px(12)
-        // The distance the content follows the finger (to the right only).
-        readonly property real offset: active ? Math.max(0, activeTranslation.x) : 0
-        // Speed of the finger to the right when last seen (pixels a second).
+        // The distance the content follows the finger.
+        readonly property real offset: active ? activeTranslation.x : 0
+        // Speed of the finger when last seen (pixels a second, to the right
+        // positive).
         property real speed: 0
         onCentroidChanged: if (active) speed = centroid.velocity.x
         onActiveChanged: {
@@ -64,8 +65,9 @@ Item {
                 speed = 0;
                 return;
             }
-            // Far enough, or a short quick flick.
-            if (content.shift > Math.min(row.width * 0.25, Theme.px(180)) || (content.shift > Theme.px(30) && speed > Theme.px(500)))
+            // Far enough, or a short quick flick in the same direction.
+            const far = Math.abs(content.shift);
+            if (far > Math.min(row.width * 0.25, Theme.px(180)) || (far > Theme.px(30) && speed * content.shift > 0 && Math.abs(speed) > Theme.px(500)))
                 row.dismissed();
             content.shift = 0;
         }
@@ -73,12 +75,12 @@ Item {
     }
     // What a swipe does, shown behind the moving content.
     Row {
-        visible: content.shift > 0
+        visible: content.shift !== 0
         anchors.verticalCenter: parent.verticalCenter
-        anchors.left: parent.left
-        anchors.leftMargin: Theme.px(24)
+        // On the side the content leaves.
+        x: content.shift > 0 ? Theme.px(24) : parent.width - width - Theme.px(24)
         spacing: Theme.px(12)
-        opacity: Math.min(1, content.shift / Theme.px(90))
+        opacity: Math.min(1, Math.abs(content.shift) / Theme.px(90))
         CarIcon { source: "dialog-ok"; size: 36; color: Theme.good }
         Text {
             textFormat: Text.PlainText
@@ -96,7 +98,7 @@ Item {
         x: Theme.px(14) + shift
         width: parent.width - Theme.px(28)
         height: parent.height
-        opacity: 1 - Math.min(0.7, shift / Math.max(1, row.width))
+        opacity: 1 - Math.min(0.7, Math.abs(shift) / Math.max(1, row.width))
         spacing: Theme.px(22)
         Avatar { id: avatarItem }
         ColumnLayout {

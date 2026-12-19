@@ -65,7 +65,7 @@ Card {
                 Rectangle {
                     id: box
                     anchors.right: bubble.modelData.mine ? parent.right : undefined
-                    width: Math.min(bubble.width * 0.78, Math.max(bubbleText.implicitWidth, senderText.implicitWidth, attachmentText.implicitWidth) + Theme.px(48))
+                    width: Math.min(bubble.width * 0.78, Math.max(bubbleText.implicitWidth, senderText.implicitWidth, attachmentText.implicitWidth, timeText.implicitWidth) + Theme.px(48))
                     height: bubbleColumn.implicitHeight + Theme.px(32)
                     radius: Theme.px(24)
                     color: bubble.modelData.mine ? (bubble.modelData.failed ? Theme.bad : Theme.accent) : Theme.surface2
@@ -105,6 +105,7 @@ Card {
                             wrapMode: Text.Wrap
                         }
                         Text {
+                            id: timeText
                             text: bubble.modelData.time
                             textFormat: Text.PlainText
                             color: bubble.modelData.mine ? Theme.accentText : Theme.muted

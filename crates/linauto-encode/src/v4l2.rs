@@ -355,7 +355,17 @@ pub(crate) fn find_m2m(accept: impl Fn(&[u32], &[u32]) -> bool) -> Vec<PathBuf> 
         .collect();
     nodes.sort_by_key(|p| p.file_name().and_then(|n| n.to_str()?.strip_prefix("video")?.parse::<u32>().ok()));
     for p in nodes {
-        let Ok(f) = File::options().read(true).write(true).open(&p) else { continue };
+        let f = match File::options().read(true).write(true).open(&p) {
+            Ok(f) => f,
+            Err(e) => {
+                // A device that is there but not for this user explains a
+                // missing encoder or converter.
+                if matches!(e.raw_os_error(), Some(libc::EACCES | libc::EPERM | libc::EBUSY)) {
+                    log::info!("{} not looked at: {e}", p.display());
+                }
+                continue;
+            }
+        };
         let fd = f.as_raw_fd();
         let Some((_, caps)) = device_caps(fd) else { continue };
         if !is_m2m_mplane(caps) {

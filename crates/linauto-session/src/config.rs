@@ -234,7 +234,7 @@ pub struct History {
 
 impl Default for History {
     fn default() -> Self {
-        Self { enabled: true, file: state_dir().join("history.log"), max_kb: 1024 }
+        Self { enabled: true, file: state_dir().join("history.log"), max_kb: 4096 }
     }
 }
 

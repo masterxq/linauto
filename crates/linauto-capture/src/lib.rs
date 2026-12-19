@@ -16,6 +16,20 @@
 pub mod car;
 pub mod format;
 pub mod logtee;
+
+/// Version of the build: the package version if the build names one
+/// (`LINAUTO_VERSION`, with the commit), else the version of the crates.
+pub fn version() -> &'static str {
+    option_env!("LINAUTO_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+/// Kernel release and device model, for reports.
+pub fn system() -> String {
+    let read = |p: &str| std::fs::read_to_string(p).ok().map(|s| s.trim_matches(['\0', '\n', ' ']).to_string()).filter(|s| !s.is_empty());
+    let kernel = read("/proc/sys/kernel/osrelease").unwrap_or_else(|| "unknown".into());
+    let device = read("/proc/device-tree/model").or_else(|| read("/sys/class/dmi/id/product_name")).unwrap_or_else(|| "unknown".into());
+    format!("kernel {kernel}, device {device}")
+}
 pub mod store;
 
 pub use car::{CarCapture, CarSettings};

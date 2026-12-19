@@ -103,7 +103,7 @@ project_while_locked = true
 enabled = true
 # file = "~/.local/state/linauto/history.log"
 # The file starts anew above this size; one predecessor is kept.
-max_kb = 1024
+max_kb = 4096
 
 [capture]
 # Recording of car connections for analysis (read with linauto-capture):

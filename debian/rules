@@ -10,6 +10,9 @@ include /usr/share/rustc/architecture.mk
 export CARGO_HOME = $(CURDIR)/debian/cargo-home
 export CARGO_NET_OFFLINE = true
 export CARGO_TERM_COLOR = never
+# The binaries name the package version (with the commit) in their logs.
+include /usr/share/dpkg/pkg-info.mk
+export LINAUTO_VERSION = $(DEB_VERSION)
 # Cargo builds for the host architecture of the package (cross builds with
 # dpkg-buildpackage -a included), with the cross tools of the GNU triplet.
 export PKG_CONFIG = $(DEB_HOST_GNU_TYPE)-pkg-config

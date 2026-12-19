@@ -141,7 +141,8 @@ The phone identity is created on first start. `linauto-usbd` reads
 
 Reporting a problem: `~/.local/state/linauto/history.log` (and
 `history.log.1`) keeps what the session and the compositor log from info
-level up, also long after the journal has dropped it: each car, the video
+level up, also long after the journal has dropped it (about 4 MiB, which
+is some 60 hours with a car, and one predecessor): each car, the video
 mode, how the pictures are made, every error and fallback, and a summary
 per car. It names the cars the phone was connected to; nothing leaves the
 phone. `[history]` in the configuration switches it off or moves it.

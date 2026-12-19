@@ -71,7 +71,17 @@ fn main() -> ExitCode {
                 log::warn!("history {}: {e}", cfg.history.file.display());
             }
         }
-        log::info!("linauto-session {} started", env!("CARGO_PKG_VERSION"));
+        log::info!("linauto-session {} started; {}", linauto_capture::version(), linauto_capture::system());
+        log::info!(
+            "video settings: source {:?}, encoder {}, converter {}, up to {}x{} at {} pictures per second; transport {:?}",
+            cfg.video.source,
+            cfg.video.encoder,
+            cfg.video.converter,
+            cfg.video.max_width,
+            cfg.video.max_height,
+            cfg.video.max_fps,
+            cfg.transport
+        );
         capture::start(&cfg.capture);
         ensure_identity(&cfg)?;
         run(cfg, opts).await

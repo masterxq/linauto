@@ -145,6 +145,7 @@ fn write_all_waiting(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Resul
 fn main() -> Result<()> {
     linauto_capture::logtee::init("info");
     linauto_capture::logtee::history_from_env("compositor");
+    log::info!("linauto-compositor {} started", linauto_capture::version());
     let opts = parse_args()?;
     let fd: i32 = std::env::var(linauto_ipc::FD_ENV)
         .context("LINAUTO_IPC_FD not set; the compositor is started by linauto-session")?

@@ -276,7 +276,7 @@ impl Renderer {
             self.best = Some((encoder.into(), converter.into(), route));
         }
         log::info!(
-            "output {}x{} (content {}x{}) at {} fps, {}: {}",
+            "output {}x{} (content {}x{}) at {} fps, encoder setting {encoder}, converter setting {converter}, {}: {}",
             g.width,
             g.height,
             target.geometry.content().0,

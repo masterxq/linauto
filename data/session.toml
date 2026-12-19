@@ -121,3 +121,7 @@ max_connection_mb = 128
 video_seconds = 10
 # Transport bytes kept per direction from the start of a connection
 raw_kb = 64
+# Sensor types (numbers) to request although the car does not list them; the
+# answers and the data go to the log of the session. For finding out what a
+# car gives away, not for daily use: a car may end the connection over it.
+probe_sensors = []

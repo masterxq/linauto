@@ -252,11 +252,14 @@ pub struct Capture {
     pub video_seconds: u32,
     /// Transport bytes kept per direction from the start of a connection.
     pub raw_kb: usize,
+    /// Sensor types requested although the car does not list them; what the
+    /// car answers goes to the log. For finding out what a car gives away.
+    pub probe_sensors: Vec<i32>,
 }
 
 impl Default for Capture {
     fn default() -> Self {
-        Self { enabled: false, dir: state_dir().join("capture"), max_total_mb: 300, max_connection_mb: 128, video_seconds: 10, raw_kb: 64 }
+        Self { enabled: false, dir: state_dir().join("capture"), max_total_mb: 300, max_connection_mb: 128, video_seconds: 10, raw_kb: 64, probe_sensors: Vec::new() }
     }
 }
 

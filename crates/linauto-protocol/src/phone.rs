@@ -23,6 +23,9 @@ pub struct PhoneConfig {
     pub version: (u16, u16),
     /// Sensors requested when the sensor channel is open.
     pub sensors: Vec<i32>,
+    /// Sensor types requested although the car does not list them, to find
+    /// out what it answers. The answers and the data are logged.
+    pub probe_sensors: Vec<i32>,
 }
 
 impl PhoneConfig {
@@ -40,6 +43,7 @@ impl PhoneConfig {
                 sensor_type::GEAR,
                 sensor_type::PARKING_BRAKE,
             ],
+            probe_sensors: Vec::new(),
         }
     }
 }
@@ -230,6 +234,10 @@ pub struct PhoneSession {
     services: CarServices,
     next_session: i32,
     mic_session: i32,
+    /// Sensor types of the requests the car has not answered yet, in order.
+    sensor_requests: std::collections::VecDeque<i32>,
+    /// Logged batches of sensors the car does not list.
+    probe_batches: u32,
 }
 
 impl PhoneSession {
@@ -243,6 +251,8 @@ impl PhoneSession {
             services: CarServices::default(),
             next_session: 1,
             mic_session: 0,
+            sensor_requests: Default::default(),
+            probe_batches: 0,
         })
     }
 
@@ -554,8 +564,10 @@ impl PhoneSession {
             }
             Kind::Sensors => {
                 let offered = self.services.sensors.as_ref().map(|s| s.types.clone()).unwrap_or_default();
-                let wanted: Vec<i32> = self.cfg.sensors.iter().copied().filter(|t| offered.contains(t)).collect();
+                let mut wanted: Vec<i32> = self.cfg.sensors.iter().copied().filter(|t| offered.contains(t)).collect();
+                wanted.extend(self.cfg.probe_sensors.iter().copied().filter(|t| !offered.contains(t)));
                 for t in wanted {
+                    self.sensor_requests.push_back(t);
                     self.send(channel, sensor::REQUEST, &SensorRequest { sensor_type: t, min_period: 0 })?;
                 }
             }
@@ -801,15 +813,40 @@ impl PhoneSession {
         Ok(())
     }
 
+    /// Logs the fields of a sensor batch that belong to sensors the car does
+    /// not list (the field number of a batch is the sensor type).
+    fn log_unlisted(&mut self, batch: &[u8]) {
+        const LIMIT: u32 = 200;
+        let offered = self.services.sensors.as_ref().map(|s| s.types.clone()).unwrap_or_default();
+        for (field, data) in top_level_fields(batch) {
+            if offered.contains(&(field as i32)) || self.probe_batches >= LIMIT {
+                continue;
+            }
+            self.probe_batches += 1;
+            let hex: String = data.iter().take(256).map(|b| format!("{b:02x}")).collect();
+            log::info!("sensor {field} (not listed): data, {} bytes: {hex}", data.len());
+            if self.probe_batches == LIMIT {
+                log::info!("sensors not listed: no further data is logged");
+            }
+        }
+    }
+
     fn handle_sensor(&mut self, m: Message, ev: &mut Vec<Event>) -> Result<(), Error> {
         match m.id {
             sensor::RESPONSE => {
                 let r: StatusReply = decode(&m.payload)?;
-                if r.status != ids::status::SUCCESS {
-                    log::info!("sensor request refused with status {}", r.status);
+                let asked = self.sensor_requests.pop_front();
+                let listed = |t: &i32| self.services.sensors.as_ref().is_some_and(|s| s.types.contains(t));
+                let probed = asked.is_some_and(|t| self.cfg.probe_sensors.contains(&t) && !listed(&t));
+                if probed || r.status != ids::status::SUCCESS {
+                    let t = asked.map_or("?".to_string(), |t| t.to_string());
+                    log::info!("sensor {t}{}: request answered with status {}", if probed { " (not listed)" } else { "" }, r.status);
                 }
             }
             sensor::BATCH => {
+                if !self.cfg.probe_sensors.is_empty() {
+                    self.log_unlisted(&m.payload);
+                }
                 let b: SensorBatch = decode(&m.payload)?;
                 for n in b.night_mode {
                     ev.push(Event::Sensor(SensorEvent::NightMode(n.night.unwrap_or(false))));
@@ -855,5 +892,67 @@ impl PhoneSession {
         }
         self.state = State::Closing;
         self.send(0, control::BYEBYE_REQUEST, &ByeByeRequest { reason })
+    }
+}
+
+/// The top-level fields of a protobuf message as (number, content); stops
+/// at the first thing it cannot read.
+fn top_level_fields(mut b: &[u8]) -> Vec<(u32, &[u8])> {
+    fn varint(b: &mut &[u8]) -> Option<u64> {
+        let mut v = 0u64;
+        for i in 0..10 {
+            let x = *b.get(i)?;
+            v |= u64::from(x & 0x7f) << (7 * i);
+            if x & 0x80 == 0 {
+                *b = &b[i + 1..];
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut out = Vec::new();
+    while !b.is_empty() {
+        let Some(key) = varint(&mut b) else { break };
+        let start = b;
+        let len = match key & 7 {
+            0 => {
+                if varint(&mut b).is_none() {
+                    break;
+                }
+                start.len() - b.len()
+            }
+            1 => 8,
+            5 => 4,
+            2 => {
+                let Some(n) = varint(&mut b) else { break };
+                let Ok(n) = usize::try_from(n) else { break };
+                if b.len() < n {
+                    break;
+                }
+                out.push(((key >> 3) as u32, &b[..n]));
+                b = &b[n..];
+                continue;
+            }
+            _ => break,
+        };
+        if start.len() < len {
+            break;
+        }
+        out.push(((key >> 3) as u32, &start[..len]));
+        b = &start[len..];
+    }
+    out
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::top_level_fields;
+
+    #[test]
+    fn fields_of_a_batch() {
+        // field 6 (bytes 08 2a), field 13 (bytes 08 00), field 3 varint 300, then a broken key
+        let b = [0x32, 0x02, 0x08, 0x2a, 0x6a, 0x02, 0x08, 0x00, 0x18, 0xac, 0x02, 0xff];
+        let f = top_level_fields(&b);
+        assert_eq!(f, vec![(6, &b[2..4]), (13, &b[6..8]), (3, &b[9..11])]);
     }
 }

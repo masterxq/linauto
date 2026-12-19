@@ -576,6 +576,7 @@ async fn session_inner(
     let mut pc = PhoneConfig::new(tls_config(cfg)?);
     pc.device_name = cfg.device_name.clone();
     pc.label = cfg.device_name.clone();
+    pc.probe_sensors = cfg.capture.probe_sensors.clone();
     let mut phone = PhoneSession::new(pc)?;
     if let Some(c) = cap {
         phone.set_tap(Box::new(capture::Tap(c.clone())));

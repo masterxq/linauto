@@ -43,7 +43,11 @@ struct Pair {
 
 impl Pair {
     fn new(phone_tls: TlsConfig, car_tls: TlsConfig) -> Self {
-        let phone = PhoneSession::new(PhoneConfig::new(phone_tls)).unwrap();
+        Self::with(PhoneConfig::new(phone_tls), car_tls)
+    }
+
+    fn with(phone: PhoneConfig, car_tls: TlsConfig) -> Self {
+        let phone = PhoneSession::new(phone).unwrap();
         let mut car = HeadUnit::new(HeadUnitConfig::new(car_tls)).unwrap();
         car.start().unwrap();
         Self { phone, car, phone_events: Vec::new(), car_events: Vec::new() }
@@ -80,6 +84,22 @@ impl Pair {
         }
         self.pump().unwrap();
     }
+}
+
+#[test]
+fn sensors_not_listed_are_requested_on_demand() {
+    let p = pki();
+    let mut pair = Pair::new(tls(&p.phone, Some(&p.ca)), tls(&p.car, Some(&p.ca)));
+    pair.connect();
+    assert!(!pair.car_events.contains(&SimEvent::SensorRequested(ids::sensor_type::FUEL)));
+
+    let mut cfg = PhoneConfig::new(tls(&p.phone, Some(&p.ca)));
+    cfg.probe_sensors = vec![ids::sensor_type::FUEL, ids::sensor_type::NIGHT_MODE];
+    let mut pair = Pair::with(cfg, tls(&p.car, Some(&p.ca)));
+    pair.connect();
+    assert!(pair.car_events.contains(&SimEvent::SensorRequested(ids::sensor_type::FUEL)));
+    // a listed sensor is not asked twice
+    assert_eq!(pair.car_events.iter().filter(|e| **e == SimEvent::SensorRequested(ids::sensor_type::NIGHT_MODE)).count(), 1);
 }
 
 #[test]

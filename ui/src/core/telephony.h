@@ -30,7 +30,7 @@ public:
     explicit Telephony(QObject *parent = nullptr);
 
     void setActive(bool active);
-    bool available() const { return !m_modem.isEmpty(); }
+    bool available() const { return !m_modems.isEmpty(); }
     int callState() const;
     QString callNumber() const;
     bool callIncoming() const;
@@ -60,12 +60,14 @@ private:
         QDateTime activeSince;
     };
     void findModem();
-    void setModem(const QString &path);
+    void setModems(const QStringList &modems, const QString &dial);
     void readCall(const QString &path);
     void applyCall(const QString &path, const QVariantMap &props);
     QString current() const;
 
     bool m_active = false;
+    QStringList m_modems;
+    // the modem a new call goes out through
     QString m_modem;
     QHash<QString, Call> m_calls;
 };

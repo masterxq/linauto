@@ -10,6 +10,7 @@
 
 static const QString MM = QStringLiteral("org.freedesktop.ModemManager1");
 static const QString MMPath = QStringLiteral("/org/freedesktop/ModemManager1");
+static const QString ModemIface = QStringLiteral("org.freedesktop.ModemManager1.Modem");
 static const QString Voice = QStringLiteral("org.freedesktop.ModemManager1.Modem.Voice");
 static const QString CallIface = QStringLiteral("org.freedesktop.ModemManager1.Call");
 static const QString Props = QStringLiteral("org.freedesktop.DBus.Properties");
@@ -34,7 +35,7 @@ void Telephony::setActive(bool active)
     } else {
         bus.disconnect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesChanged()));
         bus.disconnect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesChanged()));
-        setModem(QString());
+        setModems({}, QString());
     }
 }
 
@@ -52,37 +53,50 @@ void Telephony::findModem()
         QDBusPendingReply<ManagedObjects> reply = *call;
         if (!m_active)
             return;
-        QString modem;
+        // A dual SIM modem has one object per SIM: calls of all of them are
+        // followed; a new call goes out through the first one registered in
+        // a network.
+        QStringList modems;
+        QString dial;
         if (reply.isValid()) {
             const ManagedObjects objects = reply.value();
             for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
-                if (it.value().contains(Voice)) {
-                    modem = it.key().path();
+                if (it.value().contains(Voice))
+                    modems << it.key().path();
+            }
+            modems.sort();
+            for (const QString &m : std::as_const(modems)) {
+                // MM_MODEM_STATE_REGISTERED and above
+                if (objects.value(QDBusObjectPath(m)).value(ModemIface).value(QStringLiteral("State")).toInt() >= 8) {
+                    dial = m;
                     break;
                 }
             }
+            if (dial.isEmpty() && !modems.isEmpty())
+                dial = modems.first();
         }
-        setModem(modem);
+        setModems(modems, dial);
     });
 }
 
-void Telephony::setModem(const QString &path)
+void Telephony::setModems(const QStringList &modems, const QString &dial)
 {
-    if (path == m_modem)
+    m_modem = dial;
+    if (modems == m_modems)
         return;
     auto bus = QDBusConnection::systemBus();
-    if (!m_modem.isEmpty()) {
-        bus.disconnect(MM, m_modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
-        bus.disconnect(MM, m_modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
+    for (const QString &modem : std::as_const(m_modems)) {
+        bus.disconnect(MM, modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
+        bus.disconnect(MM, modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
     }
     for (auto it = m_calls.cbegin(); it != m_calls.cend(); ++it)
         bus.disconnect(MM, it.key(), Props, QStringLiteral("PropertiesChanged"), this, SLOT(onCallProperties(QString, QVariantMap, QStringList)));
     m_calls.clear();
-    m_modem = path;
-    if (!m_modem.isEmpty()) {
-        bus.connect(MM, m_modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
-        bus.connect(MM, m_modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
-        auto msg = QDBusMessage::createMethodCall(MM, m_modem, Voice, QStringLiteral("ListCalls"));
+    m_modems = modems;
+    for (const QString &modem : std::as_const(m_modems)) {
+        bus.connect(MM, modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
+        bus.connect(MM, modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
+        auto msg = QDBusMessage::createMethodCall(MM, modem, Voice, QStringLiteral("ListCalls"));
         auto *w = new QDBusPendingCallWatcher(bus.asyncCall(msg, 5000), this);
         connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
             call->deleteLater();

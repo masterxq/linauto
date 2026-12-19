@@ -526,12 +526,23 @@ async fn connect(conn: &Connection, device: &OwnedObjectPath) {
     if dev.connected().await.unwrap_or(false) {
         return log::info!("bluetooth: car connected already");
     }
-    match tokio::time::timeout(CONNECT_TIMEOUT, dev.connect()).await {
-        Ok(Ok(())) => log::info!("bluetooth: car connected"),
-        Ok(Err(e)) if e.to_string().contains("AlreadyConnected") => log::info!("bluetooth: car connected already"),
-        // BlueZ and the car connect by themselves as well; ours may collide.
-        Ok(Err(e)) => log::info!("bluetooth: connecting the car: {e}"),
-        Err(_) => log::info!("bluetooth: connecting the car: no answer"),
+    // An adapter that was switched on a moment ago refuses the first
+    // try; a call that stays unanswered is not repeated (see above).
+    for last in [false, false, true] {
+        match tokio::time::timeout(CONNECT_TIMEOUT, dev.connect()).await {
+            Ok(Ok(())) => return log::info!("bluetooth: car connected"),
+            Ok(Err(e)) if e.to_string().contains("AlreadyConnected") => return log::info!("bluetooth: car connected already"),
+            // BlueZ and the car connect by themselves as well; ours may collide.
+            Ok(Err(e)) => log::info!("bluetooth: connecting the car: {e}"),
+            Err(_) => return log::info!("bluetooth: connecting the car: no answer"),
+        }
+        if last {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if dev.connected().await.unwrap_or(false) {
+            return log::info!("bluetooth: car connected by itself");
+        }
     }
 }
 

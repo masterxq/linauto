@@ -292,7 +292,41 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
             let (rd, wr) = transport::tcp(address).await?;
             session(&cfg, &opts, &mut sh, rd, wr, None, false, format!("transport tcp {address}")).await
         }
+        Transport::TcpListen { address } => listen_service(&cfg, &opts, &mut sh, *address).await,
         Transport::Usb { socket } => usb_service(&cfg, &opts, &mut sh, socket).await,
+    }
+}
+
+/// Serves cars that a relay connects to a loopback address, one after the
+/// other. Other addresses are refused: the relay is a program on this
+/// device, and the port would accept anybody on the network.
+async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: std::net::SocketAddr) -> Result<()> {
+    anyhow::ensure!(address.ip().is_loopback(), "tcp-listen: {address} is not a loopback address");
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let listener = tokio::net::TcpListener::bind(address).await.with_context(|| format!("listening on {address}"))?;
+    log::info!("waiting for a car on {address}");
+    loop {
+        let (s, peer) = tokio::select! {
+            r = listener.accept() => r?,
+            _ = sigterm.recv() => return Ok(()),
+            _ = sigint.recv() => return Ok(()),
+        };
+        sh.note_lock_state();
+        if !sh.gate_open(cfg) {
+            log::info!("car refused: the phone was not unlocked yet");
+            continue;
+        }
+        s.set_nodelay(true)?;
+        log::info!("car connected through {peer}");
+        let (rd, wr) = s.into_split();
+        if let Err(e) = session(cfg, opts, sh, Box::new(rd), Box::new(wr), None, false, format!("transport tcp-listen {address}")).await {
+            log::warn!("session ended: {e:#}");
+        }
+        if opts.duration.is_some() {
+            return Ok(());
+        }
+        log::info!("waiting for a car on {address}");
     }
 }
 

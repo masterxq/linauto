@@ -26,6 +26,10 @@ kind = "usb"
 # socket = "/run/linauto/usbd.sock"
 # kind = "tcp"
 # address = "127.0.0.1:5000"
+# tcp-listen: a relay on this device (for example one that joined the Wi-Fi
+# of a wireless car) connects the car to this loopback address
+# kind = "tcp-listen"
+# address = "127.0.0.1:5288"
 
 [video]
 # compositor: car user interface; test-pattern: built-in moving picture

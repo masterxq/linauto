@@ -31,7 +31,7 @@ sections 15 and 16 of the GPL (`LICENSE`).
 | Crate / directory | Purpose |
 |---|---|
 | `crates/linauto-protocol` | Protocol core without I/O: framing, TLS over memory buffers, control channel, media, input and sensor channels; a simulated head unit for tests |
-| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, TCP for development), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
+| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, TCP for development, a local TCP port for a relay to a wireless car), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
 | `crates/linauto-usbd` | System service: answers the accessory mode requests of the car in the USB gadget of the system, binds the accessory gadget and hands its endpoints to the session |
 | `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it; D-Bus interface `org.linauto.Car1` |
 | `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264; RGB to NV12 conversion on a V4L2 memory-to-memory converter or the CPU |

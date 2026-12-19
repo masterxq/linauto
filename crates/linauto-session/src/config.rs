@@ -76,6 +76,9 @@ pub struct Peer {
 pub enum Transport {
     /// Development transport: connect to a head unit listening on TCP.
     Tcp { address: String },
+    /// Wait on a loopback address for a relay that holds the connection of
+    /// the car, such as a program that joined the Wi-Fi of a wireless car.
+    TcpListen { address: std::net::SocketAddr },
     /// USB accessory mode: the gadget service hands over the endpoints.
     Usb {
         #[serde(default = "default_usbd_socket")]

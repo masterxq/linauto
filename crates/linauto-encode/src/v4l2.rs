@@ -7,7 +7,7 @@
 
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,6 +28,15 @@ pub(crate) const BUF_TYPE_OUTPUT_MPLANE: u32 = 10;
 pub(crate) const MEMORY_MMAP: u32 = 1;
 pub(crate) const MEMORY_DMABUF: u32 = 4;
 pub(crate) const CAP_VIDEO_M2M_MPLANE: u32 = 0x4000;
+const CAP_VIDEO_CAPTURE_MPLANE: u32 = 0x1000;
+const CAP_VIDEO_OUTPUT_MPLANE: u32 = 0x2000;
+
+/// A multi-planar memory-to-memory device. Samsung's MFC driver (Exynos,
+/// Google Tensor) reports both multi-planar queues instead of the M2M flag.
+pub(crate) fn is_m2m_mplane(caps: u32) -> bool {
+    caps & CAP_VIDEO_M2M_MPLANE != 0
+        || caps & (CAP_VIDEO_CAPTURE_MPLANE | CAP_VIDEO_OUTPUT_MPLANE) == CAP_VIDEO_CAPTURE_MPLANE | CAP_VIDEO_OUTPUT_MPLANE
+}
 const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 const BUF_FLAG_KEYFRAME: u32 = 0x8;
 pub(crate) const BUF_FLAG_ERROR: u32 = 0x40;
@@ -284,7 +293,7 @@ pub(crate) fn find_m2m(accept: impl Fn(&[u32], &[u32]) -> bool) -> Vec<PathBuf> 
         let Ok(f) = File::options().read(true).write(true).open(&p) else { continue };
         let fd = f.as_raw_fd();
         let Some((_, caps)) = device_caps(fd) else { continue };
-        if caps & CAP_VIDEO_M2M_MPLANE == 0 {
+        if !is_m2m_mplane(caps) {
             continue;
         }
         if accept(&formats(fd, BUF_TYPE_OUTPUT_MPLANE), &formats(fd, BUF_TYPE_CAPTURE_MPLANE)) {
@@ -415,9 +424,74 @@ struct Queue {
     type_: u32,
     memory: u32,
     planes: usize,
-    /// Mappings per buffer and plane (MMAP only).
+    /// Mappings per buffer and plane (own buffers only).
     buffers: Vec<Vec<Mapping>>,
+    /// DMA-BUFs per buffer and plane, when the own buffers come from a
+    /// dma-heap (encoders that take no MMAP buffers, such as Samsung's MFC).
+    fds: Vec<Vec<OwnedFd>>,
     queued: Vec<bool>,
+}
+
+const DMA_HEAP_IOCTL_ALLOC: libc::c_ulong = 0xC018_4800;
+const DMA_BUF_IOCTL_SYNC: libc::c_ulong = 0x4008_6200;
+const SYNC_READ: u64 = 1;
+const SYNC_WRITE: u64 = 2;
+const SYNC_END: u64 = 4;
+/// Heaps tried in order; "video_system" is the one of the video chips on
+/// Google Tensor.
+const HEAPS: [&str; 2] = ["video_system", "system"];
+
+#[repr(C)]
+struct HeapAlloc {
+    len: u64,
+    fd: u32,
+    fd_flags: u32,
+    heap_flags: u64,
+}
+
+fn heap_alloc(len: usize) -> io::Result<OwnedFd> {
+    let mut last = io::Error::from(io::ErrorKind::NotFound);
+    for h in HEAPS {
+        let heap = match File::open(format!("/dev/dma_heap/{h}")) {
+            Ok(f) => f,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        let mut a = HeapAlloc { len: len as u64, fd: 0, fd_flags: (libc::O_RDWR | libc::O_CLOEXEC) as u32, heap_flags: 0 };
+        if unsafe { libc::ioctl(heap.as_raw_fd(), DMA_HEAP_IOCTL_ALLOC as _, &mut a) } < 0 {
+            last = io::Error::last_os_error();
+            continue;
+        }
+        return Ok(unsafe { OwnedFd::from_raw_fd(a.fd as RawFd) });
+    }
+    Err(last)
+}
+
+/// Brackets CPU access to a DMA-BUF of a cached heap.
+fn dmabuf_sync(fd: RawFd, flags: u64) {
+    let f = flags;
+    unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC as _, &f) };
+}
+
+/// Buffers of our own for a queue that takes only DMA-BUFs: from a dma-heap,
+/// mapped for the CPU. `sizes` per plane.
+fn heap_queue(fd: RawFd, type_: u32, sizes: &[usize], count: u32) -> Result<Queue> {
+    let n = request(fd, type_, MEMORY_DMABUF, count).context("VIDIOC_REQBUFS (DMA-BUF)")?;
+    anyhow::ensure!(n > 0, "no buffers");
+    let (mut buffers, mut fds) = (Vec::new(), Vec::new());
+    for _ in 0..n {
+        let (mut maps, mut owned) = (Vec::new(), Vec::new());
+        for &len in sizes {
+            let b = heap_alloc(len).context("allocating from a dma-heap")?;
+            maps.push(Mapping::new(b.as_raw_fd(), 0, len).context("mapping a dma-heap buffer")?);
+            owned.push(b);
+        }
+        buffers.push(maps);
+        fds.push(owned);
+    }
+    Ok(Queue { type_, memory: MEMORY_DMABUF, planes: sizes.len(), queued: vec![false; buffers.len()], buffers, fds })
 }
 
 impl Queue {
@@ -449,7 +523,7 @@ fn map_queue(fd: RawFd, type_: u32, planes: usize, count: u32) -> Result<Queue> 
         }
         buffers.push(maps);
     }
-    Ok(Queue { type_, memory: MEMORY_MMAP, planes, queued: vec![false; buffers.len()], buffers })
+    Ok(Queue { type_, memory: MEMORY_MMAP, planes, queued: vec![false; buffers.len()], buffers, fds: Vec::new() })
 }
 
 /// Where the encoder reads its source frames from.
@@ -488,6 +562,8 @@ pub struct V4l2Encoder {
     output: Queue,
     capture: Queue,
     frame: u64,
+    /// Picture period in microseconds.
+    period_us: u64,
     last_config: Vec<u8>,
     pending_config: Vec<u8>,
     /// Pictures in a row with the error flag, and when they were last
@@ -519,20 +595,28 @@ impl V4l2Encoder {
         let file = open_device(&path)?;
         let fd = file.as_raw_fd();
         let (card, caps) = device_caps(fd).context("VIDIOC_QUERYCAP")?;
-        anyhow::ensure!(caps & CAP_VIDEO_M2M_MPLANE != 0, "{} is no multi-planar memory-to-memory device", path.display());
+        anyhow::ensure!(is_m2m_mplane(caps), "{} is no multi-planar memory-to-memory device", path.display());
 
-        // Coded format first: it limits the source size.
-        let mut f: Format = zeroed();
-        f.type_ = BUF_TYPE_CAPTURE_MPLANE;
-        {
-            f.fmt.pix_mp.width = settings.width;
-            f.fmt.pix_mp.height = settings.height;
-            f.fmt.pix_mp.pixelformat = coded;
-            f.fmt.pix_mp.field = FIELD_NONE;
-            f.fmt.pix_mp.num_planes = 1;
-        }
-        xioctl(fd, VIDIOC_S_FMT, &mut f).context("setting the coded format")?;
-        anyhow::ensure!(unsafe { f.fmt.pix_mp.pixelformat } == coded, "coded format refused");
+        // Coded format first: it limits the source size. Samsung's MFC
+        // refuses it until the source format is set, and takes the size of
+        // the bitstream buffers from the request; so then the other way,
+        // with a size. Returns the buffer size the driver names.
+        let set_coded = |size: u32| -> Result<u32> {
+            let mut f: Format = zeroed();
+            f.type_ = BUF_TYPE_CAPTURE_MPLANE;
+            {
+                f.fmt.pix_mp.width = settings.width;
+                f.fmt.pix_mp.height = settings.height;
+                f.fmt.pix_mp.pixelformat = coded;
+                f.fmt.pix_mp.field = FIELD_NONE;
+                f.fmt.pix_mp.num_planes = 1;
+                unsafe { f.fmt.pix_mp.plane_fmt[0].sizeimage = size };
+            }
+            xioctl(fd, VIDIOC_S_FMT, &mut f).context("setting the coded format")?;
+            anyhow::ensure!(unsafe { f.fmt.pix_mp.pixelformat } == coded, "coded format refused");
+            Ok(unsafe { f.fmt.pix_mp.plane_fmt[0].sizeimage })
+        };
+        let coded_first = set_coded(0);
 
         // Imported frames come from a converter that writes NV12M without
         // a copy; the encoder's own buffers are filled best in one plane.
@@ -554,6 +638,15 @@ impl V4l2Encoder {
             set_colorimetry(&mut f.fmt.pix_mp, REQUESTED_COLORIMETRY);
         }
         xioctl(fd, VIDIOC_S_FMT, &mut f).context("setting the source format")?;
+        let bitstream_size = (settings.width * settings.height).max(1 << 20);
+        let bitstream_size = match coded_first {
+            Ok(size) => size,
+            Err(e) => {
+                log::info!("{card}: {e:#}; set again after the source format");
+                set_coded(bitstream_size)?
+            }
+        }
+        .max(bitstream_size) as usize;
         let pm = unsafe { f.fmt.pix_mp };
         let (fw, fh, ffmt, np) = (pm.width, pm.height, pm.pixelformat, pm.num_planes as usize);
         anyhow::ensure!(ffmt == src, "source format refused");
@@ -564,7 +657,21 @@ impl V4l2Encoder {
             settings.height
         );
         let colorimetry = colorimetry_of(&pm)?;
-        let pf = pm.plane_fmt;
+        let mut pf = pm.plane_fmt;
+        // Samsung's MFC leaves pitch and size at 0: tightly packed planes.
+        if pf[0].bytesperline == 0 {
+            let (w, h) = (fw, fh);
+            log::info!("{card}: no plane layout given, using {w} bytes per line");
+            pf[0].bytesperline = w;
+            pf[1].bytesperline = w;
+            // It reads up to 256 bytes past the picture in each plane.
+            if np == 1 {
+                pf[0].sizeimage = w * h * 3 / 2 + 4096;
+            } else {
+                pf[0].sizeimage = w * h + 4096;
+                pf[1].sizeimage = w * h / 2 + 4096;
+            }
+        }
         let (bpl0, size0) = (pf[0].bytesperline as usize, pf[0].sizeimage as usize);
         let (pitch, chroma_offset, sizes) = if np == 1 {
             ([bpl0, bpl0], bpl0 * fh as usize, [size0, 0])
@@ -606,14 +713,26 @@ impl V4l2Encoder {
         ctrl(CID_PREPEND_SPSPPS_TO_IDR, 1, "parameter sets before IDR");
 
         let output = match memory {
-            SourceMemory::Mmap => map_queue(fd, BUF_TYPE_OUTPUT_MPLANE, np, 2)?,
+            SourceMemory::Mmap => match map_queue(fd, BUF_TYPE_OUTPUT_MPLANE, np, 2) {
+                Ok(q) => q,
+                Err(e) => {
+                    log::info!("{card}: {e:#}; source buffers from a dma-heap");
+                    heap_queue(fd, BUF_TYPE_OUTPUT_MPLANE, &sizes[..np], 2)?
+                }
+            },
             SourceMemory::Dmabuf { buffers } => {
                 let n = request(fd, BUF_TYPE_OUTPUT_MPLANE, MEMORY_DMABUF, buffers).context("VIDIOC_REQBUFS (DMA-BUF)")?;
                 anyhow::ensure!(n >= buffers, "encoder takes {n} source buffers, not {buffers}");
-                Queue { type_: BUF_TYPE_OUTPUT_MPLANE, memory: MEMORY_DMABUF, planes: np, buffers: Vec::new(), queued: vec![false; n as usize] }
+                Queue { type_: BUF_TYPE_OUTPUT_MPLANE, memory: MEMORY_DMABUF, planes: np, buffers: Vec::new(), fds: Vec::new(), queued: vec![false; n as usize] }
             }
         };
-        let capture = map_queue(fd, BUF_TYPE_CAPTURE_MPLANE, 1, 4)?;
+        let capture = match map_queue(fd, BUF_TYPE_CAPTURE_MPLANE, 1, 4) {
+            Ok(q) => q,
+            Err(e) => {
+                log::info!("{card}: {e:#}; bitstream buffers from a dma-heap");
+                heap_queue(fd, BUF_TYPE_CAPTURE_MPLANE, &[bitstream_size], 4)?
+            }
+        };
         let mut e = V4l2Encoder {
             file,
             card,
@@ -626,6 +745,7 @@ impl V4l2Encoder {
             output,
             capture,
             frame: 0,
+            period_us: 1_000_000 / settings.fps.max(1) as u64,
             last_config: Vec::new(),
             pending_config: Vec::new(),
             failed: 0,
@@ -667,10 +787,13 @@ impl V4l2Encoder {
     fn queue_capture(&mut self, index: usize) -> Result<()> {
         let mut p = [zeroed::<Plane>(); 1];
         p[0].length = self.capture.buffers[index][0].len as u32;
+        if let Some(f) = self.capture.fds.get(index) {
+            p[0].m = f[0].as_raw_fd() as u32 as u64;
+        }
         let mut b: Buffer = zeroed();
         b.index = index as u32;
         b.type_ = BUF_TYPE_CAPTURE_MPLANE;
-        b.memory = MEMORY_MMAP;
+        b.memory = self.capture.memory;
         b.m = p.as_mut_ptr() as u64;
         b.length = 1;
         xioctl(self.fd(), VIDIOC_QBUF, &mut b).context("queueing a bitstream buffer")?;
@@ -698,6 +821,10 @@ impl V4l2Encoder {
         let (w, h) = (self.width as usize, self.height as usize);
         let [p0, p1] = self.layout.pitch;
         let off = self.chroma_offset;
+        let fds: Vec<RawFd> = self.output.fds.get(index).map(|v| v.iter().map(|f| f.as_raw_fd()).collect()).unwrap_or_default();
+        for &d in &fds {
+            dmabuf_sync(d, SYNC_WRITE);
+        }
         let maps = &mut self.output.buffers[index];
         {
             let y = maps[0].slice();
@@ -708,6 +835,9 @@ impl V4l2Encoder {
         let uv = if maps.len() == 1 { &mut maps[0].slice()[off..] } else { maps[1].slice() };
         for row in 0..h / 2 {
             uv[row * p1..row * p1 + w].copy_from_slice(&f.uv[row * f.uv_stride..row * f.uv_stride + w]);
+        }
+        for &d in &fds {
+            dmabuf_sync(d, SYNC_WRITE | SYNC_END);
         }
     }
 
@@ -727,6 +857,8 @@ impl V4l2Encoder {
             pl.length = planes[k].1;
             if let Some(fd) = planes[k].0 {
                 pl.m = fd as u32 as u64;
+            } else if let Some(f) = self.output.fds.get(index) {
+                pl.m = f[k].as_raw_fd() as u32 as u64;
             }
         }
         let mut b: Buffer = zeroed();
@@ -737,7 +869,11 @@ impl V4l2Encoder {
         b.length = self.output.planes as u32;
         b.flags = BUF_FLAG_TIMESTAMP_COPY;
         b.field = FIELD_NONE;
-        b.timestamp = libc::timeval { tv_sec: (self.frame / 1_000_000) as _, tv_usec: (self.frame % 1_000_000) as _ };
+        // One picture period apart: some encoders (Samsung's MFC) derive
+        // the picture rate of their rate control from the timestamps, and
+        // pictures come only when something changed.
+        let t = self.frame * self.period_us;
+        b.timestamp = libc::timeval { tv_sec: (t / 1_000_000) as _, tv_usec: (t % 1_000_000) as _ };
         self.frame += 1;
         xioctl(self.fd(), VIDIOC_QBUF, &mut b).context("queueing a source buffer")?;
         self.output.queued[index] = true;
@@ -748,7 +884,7 @@ impl V4l2Encoder {
     /// per plane, laid out as [`Self::source_layout`]). `index` names the
     /// buffer: the same buffers must come with the same index.
     pub fn encode_dmabuf(&mut self, index: usize, planes: &[(RawFd, u32)], force_keyframe: bool) -> Result<Option<EncodedUnit>> {
-        anyhow::ensure!(self.output.memory == MEMORY_DMABUF, "encoder reads its own buffers");
+        anyhow::ensure!(self.output.buffers.is_empty(), "encoder reads its own buffers");
         anyhow::ensure!(planes.len() == self.output.planes, "{} planes, encoder takes {}", planes.len(), self.output.planes);
         self.reclaim()?;
         if self.source_busy(index) {
@@ -780,7 +916,14 @@ impl V4l2Encoder {
             let Some((ci, used, flags)) = got else {
                 bail!("{}: no bitstream within 1 s", self.card);
             };
+            let cfd = self.capture.fds.get(ci).map(|f| f[0].as_raw_fd());
+            if let Some(d) = cfd {
+                dmabuf_sync(d, SYNC_READ);
+            }
             let data = self.capture.buffers[ci][0].slice()[..used as usize].to_vec();
+            if let Some(d) = cfd {
+                dmabuf_sync(d, SYNC_READ | SYNC_END);
+            }
             self.queue_capture(ci)?;
             if flags & BUF_FLAG_ERROR != 0 {
                 self.failed += 1;
@@ -834,7 +977,7 @@ impl VideoEncoder for V4l2Encoder {
 
     fn encode(&mut self, f: &Nv12Frame<'_>, force_keyframe: bool) -> Result<Option<EncodedUnit>> {
         anyhow::ensure!(f.width == self.width && f.height == self.height, "frame size changed");
-        anyhow::ensure!(self.output.memory == MEMORY_MMAP, "encoder imports its source frames");
+        anyhow::ensure!(!self.output.buffers.is_empty(), "encoder imports its source frames");
         self.reclaim()?;
         let Some(index) = self.output.queued.iter().position(|q| !q) else {
             log::warn!("encoder busy, frame dropped");
@@ -858,7 +1001,9 @@ impl Drop for V4l2Encoder {
         self.output.buffers.clear();
         self.capture.buffers.clear();
         let _ = request(self.fd(), BUF_TYPE_OUTPUT_MPLANE, self.output.memory, 0);
-        let _ = request(self.fd(), BUF_TYPE_CAPTURE_MPLANE, MEMORY_MMAP, 0);
+        let _ = request(self.fd(), BUF_TYPE_CAPTURE_MPLANE, self.capture.memory, 0);
+        self.output.fds.clear();
+        self.capture.fds.clear();
     }
 }
 use std::os::unix::fs::OpenOptionsExt;

@@ -353,6 +353,7 @@ impl State {
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .env_remove(linauto_ipc::FD_ENV)
+            .env_remove(linauto_capture::logtee::HISTORY_ENV)
             .env_remove(crate::shell::FD_ENV)
             .env_remove(crate::shell::SAFE_MODE_ENV);
         // Without the GPU the compositor offers shared memory buffers only:

@@ -17,6 +17,7 @@ pub struct Config {
     pub bluetooth: Bluetooth,
     pub policy: Policy,
     pub capture: Capture,
+    pub history: History,
     pub device_name: String,
 }
 
@@ -32,6 +33,7 @@ impl Default for Config {
             bluetooth: Bluetooth::default(),
             policy: Policy::default(),
             capture: Capture::default(),
+            history: History::default(),
             device_name: "Linux phone".into(),
         }
     }
@@ -220,6 +222,22 @@ impl Default for Policy {
     }
 }
 
+/// Text file with the log lines from info level up, kept across restarts.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct History {
+    pub enabled: bool,
+    pub file: PathBuf,
+    /// The file starts anew above this size; one predecessor is kept.
+    pub max_kb: u64,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { enabled: true, file: state_dir().join("history.log"), max_kb: 1024 }
+    }
+}
+
 /// Recording of car connections for analysis (see `linauto-capture`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -301,6 +319,7 @@ impl Config {
             *ca = expand_home(ca);
         }
         c.capture.dir = expand_home(&c.capture.dir);
+        c.history.file = expand_home(&c.history.file);
         Ok(c)
     }
 }

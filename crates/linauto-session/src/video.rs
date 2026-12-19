@@ -59,12 +59,16 @@ impl Drop for VideoSource {
 }
 
 /// Starts the compositor with one end of a socket pair as fd 3.
-pub fn spawn_compositor(argv: &[String]) -> Result<VideoSource> {
+pub fn spawn_compositor(argv: &[String], history: Option<(&std::path::Path, u64)>) -> Result<VideoSource> {
     let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
     let theirs: OwnedFd = theirs.into();
     let fd = theirs.as_raw_fd();
     let mut cmd = Command::new(argv.first().context("empty compositor command")?);
     cmd.args(&argv[1..]).env(linauto_ipc::FD_ENV, "3");
+    match history {
+        Some((path, max)) => cmd.env(linauto_capture::logtee::HISTORY_ENV, linauto_capture::logtee::history_env(path, max)),
+        None => cmd.env_remove(linauto_capture::logtee::HISTORY_ENV),
+    };
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         cmd.pre_exec(move || {

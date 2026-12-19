@@ -11,6 +11,7 @@ rust-version.workspace = true
 tuxling = ["dep:wayland-scanner"]
 
 [dependencies]
+linauto-capture.workspace = true
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true

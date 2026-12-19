@@ -95,6 +95,16 @@ require_unlock = false
 # Keep projecting while the phone is locked.
 project_while_locked = true
 
+[history]
+# Text file with what the journal shows from info level up: cars, video
+# modes, the way the pictures are made, every fallback and error, and a
+# summary per car. For reports about something that happened days ago. It
+# names the cars the phone was connected to.
+enabled = true
+# file = "~/.local/state/linauto/history.log"
+# The file starts anew above this size; one predecessor is kept.
+max_kb = 1024
+
 [capture]
 # Recording of car connections for analysis (read with linauto-capture):
 # a text log per start of the service and per connection a directory with

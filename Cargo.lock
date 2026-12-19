@@ -723,6 +723,7 @@ dependencies = [
  "anyhow",
  "env_logger",
  "libc",
+ "linauto-capture",
  "linauto-encode",
  "linauto-ipc",
  "log",

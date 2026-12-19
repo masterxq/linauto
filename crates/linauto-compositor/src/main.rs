@@ -143,7 +143,8 @@ fn write_all_waiting(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Resul
 }
 
 fn main() -> Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    linauto_capture::logtee::init("info");
+    linauto_capture::logtee::history_from_env("compositor");
     let opts = parse_args()?;
     let fd: i32 = std::env::var(linauto_ipc::FD_ENV)
         .context("LINAUTO_IPC_FD not set; the compositor is started by linauto-session")?
@@ -304,6 +305,7 @@ fn main() -> Result<()> {
     })?;
 
     shell::stop(&mut st);
+    st.render.summary();
     log::info!("{} pictures encoded, {} of them from client buffers", st.render.pictures, st.render.direct_pictures);
     Ok(())
 }

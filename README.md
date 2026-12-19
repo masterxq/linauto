@@ -139,6 +139,13 @@ The phone identity is created on first start. `linauto-usbd` reads
 `/etc/linauto/usbd.toml` and `/etc/linauto/usbd.d/*.toml`; see
 `data/usbd.toml`.
 
+Reporting a problem: `~/.local/state/linauto/history.log` (and
+`history.log.1`) keeps what the session and the compositor log from info
+level up, also long after the journal has dropped it: each car, the video
+mode, how the pictures are made, every error and fallback, and a summary
+per car. It names the cars the phone was connected to; nothing leaves the
+phone. `[history]` in the configuration switches it off or moves it.
+
 With `[capture] enabled = true` the session records every car connection
 in a directory of its own (messages in plain text after decryption with
 monotonic time stamps, the start and the end of the video stream, the

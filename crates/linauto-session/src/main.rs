@@ -66,6 +66,12 @@ fn main() -> ExitCode {
     match rt.block_on(async {
         let opts = parse_args()?;
         let cfg = Config::load(opts.config.as_deref())?;
+        if cfg.history.enabled {
+            if let Err(e) = linauto_capture::logtee::history(&cfg.history.file, cfg.history.max_kb << 10, "session") {
+                log::warn!("history {}: {e}", cfg.history.file.display());
+            }
+        }
+        log::info!("linauto-session {} started", env!("CARGO_PKG_VERSION"));
         capture::start(&cfg.capture);
         ensure_identity(&cfg)?;
         run(cfg, opts).await
@@ -274,7 +280,7 @@ fn start_source(cfg: &Config, mode: &VideoModeInfo, park: Option<&Parking>) -> R
             s.drain();
             s
         }
-        (VideoSourceKind::Compositor, None) => video::spawn_compositor(&cfg.video.compositor)?,
+        (VideoSourceKind::Compositor, None) => video::spawn_compositor(&cfg.video.compositor, cfg.history.enabled.then_some((cfg.history.file.as_path(), cfg.history.max_kb << 10)))?,
         (VideoSourceKind::TestPattern, _) => video::test_pattern(),
     };
     source.send(ToCompositor::Configure {

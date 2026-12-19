@@ -73,10 +73,9 @@ flowchart LR
   name and key of its Wi-Fi. The session joins that network through
   NetworkManager for the time of the connection only (not saved, never the default route, on a Wi-Fi
   device that is not in use if there is one), connects the address, and from there on the connection is
-  the same as over USB. The network is left when the connection ends (`wireless.enabled`). The
-  session first looks for the network on the channel the car named with its version, which spares the
-  search over all channels. Wi-Fi that is switched off is switched on for that time and off again
-  afterwards (`wireless.switch_wifi_on`). The car connects the phone over Bluetooth, so the adapter
+  the same as over USB. The network is left when the connection ends (`wireless.enabled`). Wi-Fi that
+  is switched off is switched on for that time and off again afterwards
+  (`wireless.switch_wifi_on`). The car connects the phone over Bluetooth, so the adapter
   is made to accept connections while a car that offers the service is paired.
 - **Cable and Wi-Fi.** A car is never served on both ways at once: a phone that answered the car on the
   cable while it is served over Wi-Fi would be a second device to it. Accessory requests are therefore

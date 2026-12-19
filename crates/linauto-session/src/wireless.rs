@@ -49,8 +49,6 @@ const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// Longest wait for each step of opening the serial service.
 const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
-/// Longest wait for the network where the car said it is.
-const HINT_TIMEOUT: Duration = Duration::from_secs(8);
 const TCP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Wait before the serial service of a connected car is tried again: a
 /// car refuses it for some seconds after the Bluetooth link came up.
@@ -210,6 +208,15 @@ fn channel_of(answer: &[u8]) -> Option<u8> {
 /// Asks the car for the channel of the serial service and connects it.
 fn open(address: [u8; 6]) -> std::io::Result<OwnedFd> {
     use std::io::{Error, ErrorKind};
+    // A blocking call that ran into its timeout reports "in progress" or
+    // "try again", which says nothing to a reader of the log.
+    fn failed(step: &str) -> Error {
+        let e = Error::last_os_error();
+        match e.raw_os_error() {
+            Some(libc::EINPROGRESS) | Some(libc::EAGAIN) => Error::new(ErrorKind::TimedOut, format!("no answer in time ({step})")),
+            _ => Error::new(e.kind(), format!("{step}: {e}")),
+        }
+    }
     const BTPROTO_RFCOMM: libc::c_int = 3;
     #[repr(C)]
     struct SockaddrRc {
@@ -226,11 +233,11 @@ fn open(address: [u8; 6]) -> std::io::Result<OwnedFd> {
     unsafe {
         libc::setsockopt(sdp.as_raw_fd(), libc::SOL_SOCKET, libc::SO_RCVTIMEO, &tv as *const _ as *const libc::c_void, std::mem::size_of_val(&tv) as libc::socklen_t);
         if libc::send(sdp.as_raw_fd(), request.as_ptr() as *const libc::c_void, request.len(), 0) < 0 {
-            return Err(Error::last_os_error());
+            return Err(failed("asking for the service"));
         }
         let n = libc::recv(sdp.as_raw_fd(), answer.as_mut_ptr() as *mut libc::c_void, answer.len(), 0);
         if n < 0 {
-            return Err(Error::last_os_error());
+            return Err(failed("asking for the service"));
         }
         let channel = channel_of(&answer[..n as usize]).ok_or_else(|| Error::new(ErrorKind::NotFound, "the car names no channel for the service"))?;
         drop(sdp);
@@ -244,7 +251,7 @@ fn open(address: [u8; 6]) -> std::io::Result<OwnedFd> {
         bdaddr.reverse();
         let sa = SockaddrRc { family: libc::AF_BLUETOOTH as libc::sa_family_t, bdaddr, channel };
         if libc::connect(fd.as_raw_fd(), &sa as *const _ as *const libc::sockaddr, std::mem::size_of::<SockaddrRc>() as libc::socklen_t) < 0 {
-            return Err(Error::last_os_error());
+            return Err(failed("connecting the service"));
         }
         Ok(fd)
     }
@@ -285,7 +292,18 @@ async fn run(cfg: Config, offers: mpsc::Sender<Offer>, mut cable: watch::Receive
         .interface("org.freedesktop.DBus.Properties")
         .member("PropertiesChanged")
         .build()?;
-    let mut changes = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZero::new(32)).await?;
+    let mut stream = zbus::MessageStream::for_match_rule(rule, &conn, std::num::NonZero::new(32)).await?;
+    // The signals are taken off the connection all the time: a stream
+    // nobody reads holds up every answer on the connection once its
+    // queue is full, and the service of a car is served for hours.
+    let (changed_tx, mut changes) = watch::channel(0u64);
+    tokio::spawn(async move {
+        while let Some(Ok(m)) = stream.next().await {
+            if device_change(&m) {
+                changed_tx.send_modify(|n| *n += 1);
+            }
+        }
+    });
     let phone = Phone { name: cfg.device_name.clone(), instance: instance_id() };
     let mut joined: Option<Joined> = None;
     let mut retries = 0u32;
@@ -297,6 +315,7 @@ async fn run(cfg: Config, offers: mpsc::Sender<Offer>, mut cable: watch::Receive
             allowed = Some(now);
         }
         settings.borrow_and_update();
+        changes.borrow_and_update();
         let cars = if *cable.borrow_and_update() || !now { Vec::new() } else { cars(&conn).await };
         for address in &cars {
             let address = *address;
@@ -325,12 +344,12 @@ async fn run(cfg: Config, offers: mpsc::Sender<Offer>, mut cable: watch::Receive
                 }
             };
             tokio::select! {
-                m = changes.next() => {
-                    let Some(Ok(m)) = m else { bail!("the system bus is gone") };
-                    if device_change(&m) {
-                        retries = 0;
-                        break;
+                r = changes.changed() => {
+                    if r.is_err() {
+                        bail!("the system bus is gone");
                     }
+                    retries = 0;
+                    break;
                 }
                 _ = tokio::time::sleep_until(again), if !cars.is_empty() && retries < RETRIES => {
                     retries += 1;
@@ -389,8 +408,6 @@ fn instance_id() -> String {
 #[derive(Default)]
 struct Target {
     address: Option<(String, u16)>,
-    /// Frequency in MHz the car named with its version, 0 if none.
-    frequency: u64,
 }
 
 struct Network {
@@ -398,20 +415,8 @@ struct Network {
     key: String,
     bssid: Option<[u8; 6]>,
     security: u64,
-    /// Frequency in MHz the network is expected on, 0 if not known.
-    frequency: u64,
     /// Wi-Fi may be switched on for it.
     switch_on: bool,
-}
-
-/// Band and channel of a frequency in MHz, as NetworkManager names them.
-fn channel(frequency: u64) -> Option<(&'static str, u32)> {
-    match frequency {
-        2412..=2472 => Some(("bg", ((frequency - 2407) / 5) as u32)),
-        2484 => Some(("bg", 14)),
-        5160..=5885 => Some(("a", ((frequency - 5000) / 5) as u32)),
-        _ => None,
-    }
 }
 
 /// Talks to the serial service of one car until it closes.
@@ -474,7 +479,6 @@ async fn serve(
                 match kind {
                     id::VERSION_REQUEST => {
                         log::info!("wireless: the car speaks version {}.{}", int(&f, 1).unwrap_or(0), int(&f, 2).unwrap_or(0));
-                        target.frequency = int(&f, 4).unwrap_or(0);
                         let mut info = Vec::new();
                         put_bytes(&mut info, 1, phone.instance.as_bytes());
                         put_bytes(&mut info, 2, phone.name.as_bytes());
@@ -515,7 +519,6 @@ async fn serve(
                             key: text(&f, 2).unwrap_or_default(),
                             bssid: text(&f, 3).and_then(|t| parse_bssid(&t)),
                             security: int(&f, 4).unwrap_or(0),
-                            frequency: target.frequency,
                             switch_on: Choice::load(cfg).wifi_on,
                         };
                         joining = true;
@@ -617,8 +620,10 @@ async fn reach(conn: &Connection, net: &Network, ip: &str, port: u16, out: &mpsc
     }
 }
 
-/// Joins the network through NetworkManager: first where the car said it
-/// is, which spares the search over all channels, then anywhere.
+/// Joins the network through NetworkManager. The frequency the car names
+/// with its version is not used to narrow the search: a profile bound to
+/// a channel was not found on a phone that found the network at once
+/// without it.
 async fn join(conn: &Connection, net: &Network) -> Result<Net> {
     let nm = NetworkManagerProxy::new(conn).await?;
     let mut switched_on = false;
@@ -628,32 +633,25 @@ async fn join(conn: &Connection, net: &Network) -> Result<Net> {
         log::info!("wireless: Wi-Fi switched on for the car");
         switched_on = true;
     }
-    let hint = channel(net.frequency);
-    let mut last = anyhow!("the network of the car was not joined");
-    let tries = match hint {
-        Some(_) => vec![(hint, HINT_TIMEOUT), (None, JOIN_TIMEOUT)],
-        None => vec![(None, JOIN_TIMEOUT)],
+    let joined = match tokio::time::timeout(JOIN_TIMEOUT, join_at(conn, &nm, net)).await {
+        Ok(r) => r,
+        Err(_) => Err(anyhow!("the network of the car was not joined in time")),
     };
-    for (place, wait) in tries {
-        if place.is_none() && hint.is_some() {
-            log::info!("wireless: the network is not where the car said ({last:#}), searching");
-        }
-        match tokio::time::timeout(wait, join_at(conn, &nm, net, place)).await {
-            Ok(Ok((active, iface))) => return Ok(Net { active, iface, switched_on }),
-            Ok(Err(e)) => last = e,
-            Err(_) => last = anyhow!("the network of the car was not joined in time"),
+    match joined {
+        Ok((active, iface)) => Ok(Net { active, iface, switched_on }),
+        Err(e) => {
+            if switched_on {
+                let _ = nm.set_wireless_enabled(false).await;
+            }
+            Err(e)
         }
     }
-    if switched_on {
-        let _ = nm.set_wireless_enabled(false).await;
-    }
-    Err(last)
 }
 
 /// One try to join; returns the active connection and the interface. A
 /// try that is given up leaves nothing behind: the connection goes with
 /// its activation.
-async fn join_at(conn: &Connection, nm: &NetworkManagerProxy<'_>, net: &Network, place: Option<(&str, u32)>) -> Result<(OwnedObjectPath, String)> {
+async fn join_at(conn: &Connection, nm: &NetworkManagerProxy<'_>, net: &Network) -> Result<(OwnedObjectPath, String)> {
     // Wi-Fi devices NetworkManager can use (type 2, state "disconnected"
     // or beyond); one that is not connected first. After switching Wi-Fi
     // on they take a moment.
@@ -684,10 +682,6 @@ async fn join_at(conn: &Connection, nm: &NetworkManagerProxy<'_>, net: &Network,
     wifi.insert("ssid", Variant::from(net.ssid.clone()));
     if let Some(b) = net.bssid {
         wifi.insert("bssid", Variant::from(b.to_vec()));
-    }
-    if let Some((band, channel)) = place {
-        wifi.insert("band", Variant::from(band));
-        wifi.insert("channel", Variant::from(channel));
     }
     let mut ipv4 = HashMap::new();
     ipv4.insert("method", Variant::from("auto"));
@@ -875,15 +869,6 @@ mod tests {
         let answer = [0x07, 0, 1, 0, 20, 0, 17, 0x35, 15, 0x35, 13, 0x09, 0, 4, 0x35, 8, 0x35, 3, 0x19, 1, 0, 0x35, 5, 0x19, 0, 3, 0x08, 6, 0];
         assert_eq!(channel_of(&answer), Some(6));
         assert_eq!(channel_of(&[0x01, 0, 1, 0, 2, 0, 2]), None);
-    }
-
-    #[test]
-    fn channels_of_frequencies() {
-        assert_eq!(channel(2412), Some(("bg", 1)));
-        assert_eq!(channel(2484), Some(("bg", 14)));
-        assert_eq!(channel(5745), Some(("a", 149)));
-        assert_eq!(channel(5180), Some(("a", 36)));
-        assert_eq!(channel(0), None);
     }
 
     #[test]

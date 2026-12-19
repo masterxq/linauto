@@ -686,6 +686,9 @@ async fn session_inner(
 ) -> Result<()> {
     let state_tx = sh.state_tx.clone();
     let bus_conn = sh.bus_conn.clone();
+    // A request to end that came while no car was connected is not meant
+    // for this connection.
+    while sh.req_rx.try_recv().is_ok() {}
     let mut pc = PhoneConfig::new(tls_config(cfg)?);
     pc.device_name = cfg.device_name.clone();
     pc.label = cfg.device_name.clone();

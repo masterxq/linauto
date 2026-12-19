@@ -17,6 +17,9 @@ class Settings : public QObject
     Q_PROPERTY(int theme READ theme WRITE setTheme NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     Q_PROPERTY(QStringList quickReplies READ quickReplies NOTIFY changed)
+    /// The messenger the messages place of the car opens (Messengers): the
+    /// id of an application, "sms", or empty while none was chosen.
+    Q_PROPERTY(QString messenger READ messenger WRITE setMessenger NOTIFY changed)
     /// Locale for dates and times in the chosen language.
     Q_PROPERTY(QString localeName READ localeName NOTIFY changed)
     /// Whether messages are read aloud (Speak); only what the car display
@@ -40,6 +43,8 @@ public:
     QString language() const;
     void setLanguage(const QString &language);
     QStringList quickReplies() const;
+    QString messenger() const;
+    void setMessenger(const QString &id);
     QString localeName() const;
     int readAloud() const;
     /// Whether `value` may be set for reading aloud.

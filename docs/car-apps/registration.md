@@ -41,6 +41,9 @@ ignored (`linauto-app-check` reports them).
 The key also applies to `X-Linauto-Car=projection`: a projected messenger is not offered under "do not
 disturb" either. An application with several purposes that names `messaging` is hidden as a whole.
 
+A `messaging` application is also a messenger of the car: the user can make it the one the messages place
+of the car opens, and it is offered beside the other messengers with the number of its notifications.
+
 ## D-Bus activation
 
 Install a service file so that the first call starts the application:

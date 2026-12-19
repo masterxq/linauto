@@ -10,6 +10,7 @@
 #include "host.h"
 #include "hostinterface.h"
 #include "media.h"
+#include "messengers.h"
 #include "privacy.h"
 #include "session.h"
 #include "settings.h"
@@ -314,6 +315,40 @@ private Q_SLOTS:
         m_session->simulate({{QStringLiteral("DoNotDisturb"), false}});
         QCOMPARE(m_apps->count(), 3);
         QVERIFY(m_apps->has(chat));
+    }
+
+    void standardMessenger()
+    {
+        const QString chat = QStringLiteral("org.linauto.Chat");
+        m_settings->setMessenger(QString());
+        Messengers messengers(m_host, m_session, m_apps, nullptr, m_settings);
+        // SMS and the messaging application, by name; nothing is guessed.
+        QCOMPARE(messengers.list().size(), 2);
+        QCOMPARE(messengers.list().at(0).toMap().value(QStringLiteral("id")).toString(), Messengers::Sms);
+        QCOMPARE(messengers.list().at(1).toMap().value(QStringLiteral("id")).toString(), chat);
+        QCOMPARE(messengers.list().at(1).toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("chat-car"));
+        QVERIFY(!messengers.has(AppId));
+        QCOMPARE(messengers.standard(), QString());
+        // The choice is kept and nothing else changes it.
+        messengers.choose(QStringLiteral("org.linauto.Unknown"));
+        QCOMPARE(messengers.standard(), QString());
+        QSignalSpy changed(&messengers, &Messengers::changed);
+        messengers.choose(chat);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(messengers.standard(), chat);
+        QCOMPARE(m_settings->messenger(), chat);
+        // "Do not disturb": no messenger at all; afterwards the choice holds.
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), true}});
+        QVERIFY(messengers.list().isEmpty());
+        QCOMPARE(messengers.standard(), QString());
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), false}});
+        QCOMPARE(messengers.standard(), chat);
+        // A chosen messenger that is gone: ask again.
+        m_settings->setMessenger(QStringLiteral("org.linauto.Gone"));
+        QCOMPARE(messengers.standard(), QString());
+        // The settings list them without a car.
+        QCOMPARE(Messengers::installed().size(), 2);
+        m_settings->setMessenger(QString());
     }
 
     void helloAndRoot()

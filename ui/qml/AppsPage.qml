@@ -75,10 +75,10 @@ Item {
                 Repeater {
                     model: [
                         { key: "phone", title: i18nc("@title section", "Phone"), icon: "call-start", colour: "#27ae60" },
-                        { key: "messages", title: i18nc("@title section", "Messages"), icon: "mail-message", colour: "#3498db" },
+                        { key: "messenger", title: i18nc("@title section", "Messages"), icon: "mail-message", colour: "#3498db" },
                         { key: "media", title: i18nc("@title section", "Media"), icon: "view-media-track", colour: "#e67e22" },
                         { key: "settings", title: i18nc("@title section", "Settings"), icon: "configure", colour: "#34495e" }
-                    ]
+                    ].filter(s => s.key !== "messenger" || messengers.list.length > 0)
                     delegate: Tile {
                         required property var modelData
                         Layout.fillWidth: true

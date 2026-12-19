@@ -536,6 +536,7 @@ void Host::recount()
     if (!doNotDisturb() && smsVisibility() != CarPrivacy::Hidden)
         for (const SmsChat &c : std::as_const(m_chats))
             n += c.unread;
+    m_smsUnread = n;
     if (!m_notificationList.isEmpty())
         n += qMin(m_unseenNotifications, int(m_notificationList.size()));
     m_unread = n;

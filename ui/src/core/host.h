@@ -41,6 +41,10 @@ class Host : public QObject
     Q_PROPERTY(QVariantList frequent READ frequent NOTIFY listsChanged)
     Q_PROPERTY(QVariantList contacts READ contacts NOTIFY contactsChanged)
     Q_PROPERTY(int unread READ unread NOTIFY listsChanged)
+    /// Unread SMS messages the car may show.
+    Q_PROPERTY(int smsUnread READ smsUnread NOTIFY listsChanged)
+    /// What waits for the user: unread SMS messages and the notifications.
+    Q_PROPERTY(int pending READ pending NOTIFY listsChanged)
     /// The open SMS conversation: key, title, photo, initials, colour,
     /// numbers, hidden, messages (text, time, mine, failed).
     Q_PROPERTY(QVariantMap conversation READ conversation NOTIFY conversationChanged)
@@ -62,6 +66,8 @@ public:
     QVariantList frequent() const { return m_frequent; }
     QVariantList contacts() const { return m_contactList; }
     int unread() const { return m_unread; }
+    int smsUnread() const { return m_smsUnread; }
+    int pending() const { return m_smsUnread + int(m_notificationList.size()); }
     QVariantMap conversation() const { return m_conversation; }
     QVariantMap call() const { return m_call; }
     bool canReplyToNotifications() const { return m_notifications->canReply(); }
@@ -170,4 +176,5 @@ private:
     QVariantMap m_conversation;
     QVariantMap m_call;
     int m_unread = 0;
+    int m_smsUnread = 0;
 };

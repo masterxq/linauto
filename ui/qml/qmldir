@@ -7,6 +7,8 @@ TopBar 1.0 TopBar.qml
 HomePage 1.0 HomePage.qml
 PhonePage 1.0 PhonePage.qml
 MessagesPage 1.0 MessagesPage.qml
+MessengerChooser 1.0 MessengerChooser.qml
+NotificationsPage 1.0 NotificationsPage.qml
 MediaPage 1.0 MediaPage.qml
 AppsPage 1.0 AppsPage.qml
 SettingsPage 1.0 SettingsPage.qml

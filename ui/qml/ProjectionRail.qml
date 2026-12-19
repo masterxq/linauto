@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import org.kde.layershell as LayerShell
 
 // Bar beside a projected application window: back to the user interface,
-// back in the application, clock.
+// back in the application, the other messengers beside a messenger, clock.
 Window {
     id: rail
     width: Theme.px(120)
@@ -16,9 +16,14 @@ Window {
     LayerShell.Window.exclusionZone: width
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
 
+    // Shows a messenger: the user interface for SMS and applications with
+    // templates, another window for a projected one.
+    signal openMessenger(string id)
+
     component RailButton: Rectangle {
         id: button
         property string icon
+        property bool mask: true
         signal activated()
         Layout.alignment: Qt.AlignHCenter
         implicitWidth: Theme.px(96)
@@ -29,7 +34,8 @@ Window {
         CarIcon {
             anchors.centerIn: parent
             source: button.icon
-            size: 44
+            size: button.mask ? 44 : 60
+            isMask: button.mask
             color: Theme.railText
         }
         TapHandler {
@@ -53,6 +59,15 @@ Window {
             icon: "go-previous"
             enabled: car.backAvailable
             onActivated: car.back()
+        }
+        Repeater {
+            model: messengers.has(car.activeApp) ? messengers.list.filter(m => m.id !== car.activeApp) : []
+            delegate: RailButton {
+                required property var modelData
+                icon: modelData.icon
+                mask: modelData.kind === "sms"
+                onActivated: rail.openMessenger(modelData.id)
+            }
         }
         Item { Layout.fillHeight: true }
         Text {

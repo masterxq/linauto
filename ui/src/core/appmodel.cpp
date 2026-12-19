@@ -15,7 +15,7 @@ AppModel::AppModel(Car *car, SessionState *session, QObject *parent)
     , m_car(car)
     , m_session(session)
 {
-    load();
+    m_all = scan();
     updateShown();
     connect(session, &SessionState::changed, this, &AppModel::updateShown);
 }
@@ -76,8 +76,9 @@ bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey
     return !app.exec.isEmpty();
 }
 
-void AppModel::load()
+QList<AppModel::App> AppModel::scan()
 {
+    QList<App> all;
     const QString list = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, QStringLiteral("linauto/apps"));
     QStringList ids;
     const bool explicitList = !list.isEmpty();
@@ -103,8 +104,39 @@ void AppModel::load()
         App app;
         app.appId = QString(id).remove(QStringLiteral(".desktop"));
         if (!path.isEmpty() && readDesktopFile(path, app, !explicitList))
-            m_all << app;
+            all << app;
     }
+    return all;
+}
+
+QVariantList AppModel::messagingOf(const QList<App> &apps)
+{
+    QVariantList out;
+    for (const App &a : apps)
+        if (a.messaging)
+            out << QVariantMap{{QStringLiteral("id"), a.appId}, {QStringLiteral("name"), a.name}, {QStringLiteral("icon"), a.icon}};
+    return out;
+}
+
+QVariantList AppModel::messaging() const
+{
+    return messagingOf(m_apps);
+}
+
+QVariantList AppModel::installedMessaging()
+{
+    return messagingOf(scan());
+}
+
+bool AppModel::launchApp(const QString &appId)
+{
+    for (int i = 0; i < m_apps.size(); ++i) {
+        if (m_apps.at(i).appId == appId) {
+            launch(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 void AppModel::updateShown()

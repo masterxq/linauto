@@ -44,6 +44,7 @@ add_library(linauto-host STATIC
     src/core/cartemplate.cpp
     src/core/carapps.cpp
     src/core/hostinterface.cpp
+    src/core/messengers.cpp
 )
 set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(linauto-host PUBLIC src/core)
@@ -66,6 +67,8 @@ qt_add_resources(linauto-ui "qml"
         qml/HomePage.qml
         qml/PhonePage.qml
         qml/MessagesPage.qml
+        qml/MessengerChooser.qml
+        qml/NotificationsPage.qml
         qml/MediaPage.qml
         qml/AppsPage.qml
         qml/SettingsPage.qml

@@ -297,6 +297,9 @@ public:
     /// Whether appId is a template application that is offered now.
     Q_INVOKABLE bool has(const QString &appId) const;
     Q_INVOKABLE QString name(const QString &appId) const;
+    /// The offered applications of the category "messaging" that can be
+    /// used.
+    QList<CarAppInfo> messaging() const;
     /// Asks the application for the screen of a conversation; answers with
     /// conversationResolved or conversationFailed.
     Q_INVOKABLE void resolveConversation(const QString &appId, const QString &conversationId);

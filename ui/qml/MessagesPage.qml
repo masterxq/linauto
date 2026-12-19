@@ -2,22 +2,17 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Messages: SMS conversations and notifications of applications in one
-// list, the chosen entry beside it.
+// SMS: the conversations, the chosen one beside the list.
 Item {
     id: page
-    // A reply is wanted: {kind: "sms", key, title} or {kind: "notification", id, title}
+    // A reply is wanted: {kind: "sms", key, title}
     signal reply(var target)
-    // A notification of a template application with a conversation: its
-    // screen in the application.
-    signal openInApp(string app, string conversation, var id)
 
     property string selectedKey: ""
-    property var selectedNotification: null
     readonly property bool canGoBack: false
 
     function back() {
-        if (selectedKey !== "" || selectedNotification !== null) {
+        if (selectedKey !== "") {
             closeAll();
             return true;
         }
@@ -25,7 +20,6 @@ Item {
     }
     function closeAll() {
         selectedKey = "";
-        selectedNotification = null;
         host.closeConversation();
     }
     function openConversation(key) {
@@ -34,39 +28,13 @@ Item {
             closeAll();
             return;
         }
-        selectedNotification = null;
         selectedKey = key;
         host.openConversation(key);
-    }
-    function openNotification(id) {
-        selectedKey = "";
-        host.closeConversation();
-        selectedNotification = null;
-        for (const n of host.notifications)
-            if (n.id === id)
-                selectedNotification = n;
     }
 
     Connections {
         target: host
         function onActiveChanged() { page.closeAll() }
-        function onListsChanged() {
-            // The chosen notification may be gone or changed.
-            if (page.selectedNotification !== null)
-                page.openNotification(page.selectedNotification.id);
-        }
-    }
-
-    readonly property var entries: {
-        const list = [];
-        for (const c of host.conversations)
-            list.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
-                        photo: c.photo, initials: c.initials, colour: c.colour, section: i18nc("@title list section", "SMS") });
-        for (const n of host.notifications)
-            list.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
-                        icon: n.appIcon, badge: n.appName, app: n.app, conversation: n.conversation,
-                        section: i18nc("@title list section", "Notifications") });
-        return list;
     }
 
     RowLayout {
@@ -81,50 +49,22 @@ Item {
                 id: list
                 anchors.fill: parent
                 clip: true
-                model: page.entries
-                delegate: Column {
-                    id: entry
+                model: host.conversations
+                delegate: ListRow {
                     required property var modelData
                     required property int index
-                    readonly property bool first: index === 0 || page.entries[index - 1].kind !== modelData.kind
                     width: ListView.view.width
-                    Text {
-                        textFormat: Text.PlainText
-                        visible: entry.first
-                        width: parent.width
-                        topPadding: Theme.px(12)
-                        bottomPadding: Theme.px(8)
-                        leftPadding: Theme.px(14)
-                        text: entry.modelData.section
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(22)
-                        font.weight: Font.DemiBold
-                    }
-                    ListRow {
-                        width: parent.width
-                        separator: !entry.first
-                        selected: entry.modelData.kind === "sms" ? entry.modelData.key !== "" && entry.modelData.key === page.selectedKey
-                                                                 : page.selectedNotification !== null && page.selectedNotification.id === entry.modelData.id
-                        title: entry.modelData.title
-                        subtitle: entry.modelData.text
-                        italic: entry.modelData.hidden
-                        meta: entry.modelData.time
-                        count: entry.modelData.unread
-                        badge: entry.modelData.badge || ""
-                        avatar.photo: entry.modelData.photo || ""
-                        avatar.initials: entry.modelData.initials || ""
-                        avatar.colour: entry.modelData.colour || Theme.muted
-                        avatar.icon: entry.modelData.kind === "notification" ? (entry.modelData.icon || "notifications") : ""
-                        onClicked: {
-                            const e = entry.modelData;
-                            if (e.kind === "sms")
-                                page.openConversation(e.key);
-                            else if (e.conversation && carApps.has(e.app))
-                                page.openInApp(e.app, e.conversation, e.id);
-                            else
-                                page.openNotification(e.id);
-                        }
-                    }
+                    separator: index > 0
+                    selected: modelData.key !== "" && modelData.key === page.selectedKey
+                    title: modelData.title
+                    subtitle: modelData.preview
+                    italic: modelData.hidden
+                    meta: modelData.time
+                    count: modelData.unread
+                    avatar.photo: modelData.photo || ""
+                    avatar.initials: modelData.initials || ""
+                    avatar.colour: modelData.colour || Theme.muted
+                    onClicked: page.openConversation(modelData.key)
                 }
                 header: Item {
                     width: ListView.view.width
@@ -269,77 +209,9 @@ Item {
                 }
             }
 
-            // Notification
-            ColumnLayout {
-                anchors.fill: parent
-                visible: page.selectedNotification !== null
-                spacing: Theme.px(18)
-                RowLayout {
-                    spacing: Theme.px(16)
-                    Avatar {
-                        size: 56
-                        icon: page.selectedNotification ? (page.selectedNotification.appIcon || "notifications") : ""
-                        colour: Theme.muted
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        Layout.fillWidth: true
-                        text: page.selectedNotification ? page.selectedNotification.appName : ""
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(26)
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: page.selectedNotification ? page.selectedNotification.time : ""
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(22)
-                    }
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: page.selectedNotification ? page.selectedNotification.title : ""
-                    color: Theme.text
-                    font.pixelSize: Theme.px(34)
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    text: page.selectedNotification ? page.selectedNotification.text : ""
-                    color: Theme.text
-                    font.pixelSize: Theme.px(28)
-                    font.italic: page.selectedNotification ? page.selectedNotification.hidden : false
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignTop
-                }
-                RowLayout {
-                    spacing: Theme.px(16)
-                    CarButton {
-                        visible: page.selectedNotification !== null && page.selectedNotification.replyable && host.canReplyToNotifications
-                        style: "primary"
-                        icon: "mail-reply-sender"
-                        text: i18nc("@action:button", "Reply")
-                        onClicked: page.reply({ kind: "notification", id: page.selectedNotification.id, title: page.selectedNotification.title })
-                    }
-                    CarButton {
-                        icon: "edit-delete"
-                        text: i18nc("@action:button", "Dismiss")
-                        onClicked: {
-                            host.dismissNotification(page.selectedNotification.id);
-                            page.selectedNotification = null;
-                        }
-                    }
-                }
-            }
-
             EmptyNote {
                 anchors.centerIn: parent
-                visible: page.selectedKey === "" && page.selectedNotification === null
+                visible: page.selectedKey === ""
                 icon: "mail-message"
                 text: i18nc("@info", "No conversation chosen")
             }

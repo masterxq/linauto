@@ -1044,6 +1044,15 @@ QString CarApps::name(const QString &appId) const
     return c ? c->info().name : QString();
 }
 
+QList<CarAppInfo> CarApps::messaging() const
+{
+    QList<CarAppInfo> out;
+    for (const CarAppClient *c : m_shown)
+        if (c->info().messaging() && c->info().compatible)
+            out << c->info();
+    return out;
+}
+
 void CarApps::setFrontApp(const QString &appId)
 {
     if (appId == m_frontApp)

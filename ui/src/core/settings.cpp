@@ -94,6 +94,20 @@ QStringList Settings::quickReplies() const
             i18nc("@info quick reply", "No")};
 }
 
+QString Settings::messenger() const
+{
+    return m_config->group(QStringLiteral("Messages")).readEntry("Messenger", QString());
+}
+
+void Settings::setMessenger(const QString &id)
+{
+    if (id == messenger())
+        return;
+    m_config->group(QStringLiteral("Messages")).writeEntry("Messenger", id);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
 int Settings::readAloud() const
 {
     const QString v = m_config->group(QStringLiteral("Messages")).readEntry("ReadAloud", QString());

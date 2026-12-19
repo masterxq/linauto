@@ -2,9 +2,9 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Start: what is playing, recent conversations and calls, frequent
-// contacts or shortcuts. With "do not disturb" the lists are empty and
-// look like a quiet day.
+// Start: what is playing, what waits for the user (unread SMS,
+// notifications, a missed call), frequent contacts or shortcuts. With "do
+// not disturb" the notifications are not shown at all.
 Item {
     id: page
     signal showSection(string name)
@@ -12,19 +12,21 @@ Item {
     signal openNotification(var id)
 
     readonly property bool wide: width > Theme.px(1500)
-    // Recent items of the communication card: conversations, then
-    // notifications, then the last call.
+    // The notifications card: unread SMS conversations, the notifications
+    // of applications, and the last call if it was missed.
     readonly property var recent: {
         const items = [];
-        for (const c of host.conversations.slice(0, 3))
-            items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
-                         photo: c.photo, initials: c.initials, colour: c.colour });
-        for (const n of host.notifications.slice(0, Math.max(0, 3 - items.length)))
+        for (const c of host.conversations)
+            if (c.unread > 0)
+                items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
+                             photo: c.photo, initials: c.initials, colour: c.colour, badge: i18nc("@title messenger", "SMS") });
+        for (const n of host.notifications)
             items.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
                          icon: n.appIcon, badge: n.appName });
         for (const r of host.recentCalls.slice(0, 1))
-            items.push({ kind: "call", number: r.number, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
-                         photo: r.photo, initials: r.initials, colour: r.colour });
+            if (r.missed)
+                items.push({ kind: "call", number: r.number, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
+                             photo: r.photo, initials: r.initials, colour: r.colour });
         return items;
     }
 
@@ -35,6 +37,7 @@ Item {
         Card {
             id: mediaCard
             Layout.preferredWidth: Theme.px(page.wide ? 700 : 480)
+            Layout.fillWidth: host.doNotDisturb
             Layout.fillHeight: true
             RowLayout {
                 anchors.fill: parent
@@ -102,8 +105,9 @@ Item {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            title: i18nc("@title", "Communication")
-            icon: "mail-message"
+            visible: !host.doNotDisturb
+            title: i18nc("@title", "Notifications")
+            icon: "notifications"
             ListView {
                 anchors.fill: parent
                 clip: true
@@ -137,8 +141,8 @@ Item {
                 EmptyNote {
                     anchors.centerIn: parent
                     visible: parent.count === 0
-                    icon: "mail-message"
-                    text: i18nc("@info", "No new messages")
+                    icon: "notifications"
+                    text: i18nc("@info", "No new notifications")
                 }
             }
         }
@@ -158,10 +162,10 @@ Item {
                 model: host.frequent.length > 0 ? host.frequent.slice(0, 4) : shortcuts
                 readonly property var shortcuts: [
                     { key: "phone", title: i18nc("@action", "Keypad"), icon: "input-dialpad" },
-                    { key: "messages", title: i18nc("@title section", "Messages"), icon: "mail-message" },
+                    { key: "messenger", title: i18nc("@title section", "Messages"), icon: "mail-message" },
                     { key: "apps", title: i18nc("@title section", "Apps"), icon: "view-list-icons" },
                     { key: "settings", title: i18nc("@title section", "Settings"), icon: "configure" }
-                ]
+                ].filter(s => s.key !== "messenger" || messengers.list.length > 0)
                 delegate: Item {
                     id: tile
                     required property var modelData

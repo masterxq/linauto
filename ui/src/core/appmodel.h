@@ -29,6 +29,12 @@ public:
 
     /// Shows the application, starting it if it has no window yet.
     Q_INVOKABLE void launch(int row);
+    /// The same for the application with this id; false if it is not listed.
+    Q_INVOKABLE bool launchApp(const QString &appId);
+    /// The listed applications of the category "messaging": id, name, icon.
+    QVariantList messaging() const;
+    /// All of them, whatever "do not disturb" says (for the settings).
+    static QVariantList installedMessaging();
 
 Q_SIGNALS:
     void countChanged();
@@ -42,7 +48,8 @@ private:
         bool messaging = false;
     };
     static bool readDesktopFile(const QString &path, App &app, bool requireCarKey);
-    void load();
+    static QList<App> scan();
+    static QVariantList messagingOf(const QList<App> &apps);
     void updateShown();
 
     Car *m_car;

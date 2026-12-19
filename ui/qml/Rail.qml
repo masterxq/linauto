@@ -6,6 +6,9 @@ import QtQuick.Layouts
 Rectangle {
     id: rail
     property string current
+    // A messenger is shown (the SMS section, the chooser, or an application
+    // of the category "messaging").
+    property bool messengerShown: false
     signal chosen(string name)
     width: Theme.px(120)
     color: Theme.rail
@@ -15,16 +18,19 @@ Rectangle {
         property string name
         property string icon
         property int badge: 0
+        // Icons of applications keep their colours.
+        property bool mask: true
         Layout.alignment: Qt.AlignHCenter
         implicitWidth: Theme.px(96)
         implicitHeight: Theme.px(96)
         radius: Theme.px(22)
-        readonly property bool on: rail.current === name || (name === "apps" && (rail.current === "settings" || rail.current === "app"))
+        property bool on: rail.current === name || (name === "apps" && !rail.messengerShown && (rail.current === "settings" || rail.current === "app"))
         color: on ? Theme.accent : tap.pressed ? Qt.lighter(Theme.rail, 1.8) : "transparent"
         CarIcon {
             anchors.centerIn: parent
             source: button.icon
-            size: 44
+            size: button.mask ? 44 : 60
+            isMask: button.mask
             color: button.on ? Theme.accentText : Theme.railText
         }
         Rectangle {
@@ -59,9 +65,20 @@ Rectangle {
         anchors.topMargin: Theme.px(14)
         anchors.bottomMargin: Theme.px(14)
         spacing: Theme.px(6)
-        RailButton { name: "home"; icon: "go-home" }
+        RailButton { name: "home"; icon: "go-home"; badge: host.pending }
         RailButton { name: "phone"; icon: "call-start" }
-        RailButton { name: "messages"; icon: "mail-message"; badge: host.unread }
+        // The messages place: always the standard messenger, which only
+        // the user changes. Gone while there is no messenger ("do not
+        // disturb").
+        RailButton {
+            readonly property var standard: messengers.entry(messengers.standard)
+            name: "messenger"
+            visible: messengers.list.length > 0
+            icon: standard.icon || "mail-message"
+            mask: !standard.kind || standard.kind === "sms"
+            badge: messengers.unread
+            on: rail.messengerShown
+        }
         RailButton { name: "media"; icon: "view-media-track" }
         RailButton { name: "apps"; icon: "view-list-icons" }
         Item { Layout.fillHeight: true }

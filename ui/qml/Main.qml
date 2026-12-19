@@ -14,17 +14,48 @@ Window {
     readonly property var margins: layerShell ? car.pictureMargins : ({ left: 0, top: 0, right: 0, bottom: 0 })
     property string section: "home"
     property string returnSection: "home"
-    readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, media: mediaPage, apps: appsPage, settings: settingsPage, app: appPage })
+    readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, messengers: chooserPage, notifications: notificationsPage,
+                                    media: mediaPage, apps: appsPage, settings: settingsPage, app: appPage })
+    // The messenger shown: "sms", the id of an application of the category
+    // "messaging", or "".
+    readonly property string shownMessenger: section === "messages" ? "sms"
+                                             : section === "app" && appPage.item && messengers.has(appPage.item.appId) ? appPage.item.appId : ""
 
     Binding { target: Theme; property: "u"; value: Math.max(0.3, screen.height / 720) }
     Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
 
     function show(name, from) {
+        // The messages place: not a section of its own.
+        if (name === "messenger")
+            return openMessages();
         if (name === "settings")
             returnSection = from || section;
         section = name;
-        if (name === "messages")
+        if (name === "notifications")
             host.notificationsSeen();
+    }
+
+    // The messages place: the standard messenger, or the question which
+    // one it is.
+    function openMessages() {
+        if (messengers.standard !== "")
+            openMessenger(messengers.standard);
+        else if (messengers.list.length > 0)
+            show("messengers");
+    }
+    function openMessenger(id) {
+        const m = messengers.entry(id);
+        if (m.kind === "sms") {
+            if (car.activeApp !== "")
+                car.showHome();
+            show("messages");
+        } else if (m.kind === "template") {
+            if (car.activeApp !== "")
+                car.showHome();
+            openApp(id, []);
+        } else if (m.kind === "projection") {
+            apps.launchApp(id);
+        }
     }
 
     // A template application: its root and the given paths above it.
@@ -82,9 +113,9 @@ Window {
         showNotification(id);
     }
     function showNotification(id) {
-        show("messages");
-        messagesPage.active = true;
-        messagesPage.item.openNotification(id);
+        show("notifications");
+        notificationsPage.active = true;
+        notificationsPage.item.openNotification(id);
     }
     // Notification waiting for its conversation screen in the application.
     property var pendingNotification: null
@@ -147,6 +178,16 @@ Window {
         property: "frontApp"
         value: win.section === "app" && appPage.item ? appPage.item.appId : ""
     }
+    // No messenger is offered any more ("do not disturb").
+    Connections {
+        target: messengers
+        function onChanged() {
+            if (messengers.list.length === 0 && (win.section === "messages" || win.section === "messengers" || win.section === "notifications")) {
+                replySheet.close();
+                win.section = "home";
+            }
+        }
+    }
     // Leaving the car: start afresh next time.
     Connections {
         target: host
@@ -186,6 +227,7 @@ Window {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             current: win.section
+            messengerShown: win.shownMessenger !== "" || win.section === "messengers"
             onChosen: name => win.show(name)
         }
 
@@ -203,6 +245,8 @@ Window {
                 anchors.top: parent.top
                 section: win.section
                 page: win.pages[win.section].item
+                messenger: win.shownMessenger
+                onOpenMessenger: id => win.openMessenger(id)
                 onBack: win.back()
                 onOpenMedia: win.show("media")
             }
@@ -244,6 +288,24 @@ Window {
                     visible: win.section === "messages"
                     active: visible || item !== null
                     sourceComponent: MessagesPage {
+                        onReply: target => win.reply(target)
+                    }
+                }
+                Loader {
+                    id: chooserPage
+                    anchors.fill: parent
+                    visible: win.section === "messengers"
+                    active: visible
+                    sourceComponent: MessengerChooser {
+                        onChosen: id => win.openMessenger(id)
+                    }
+                }
+                Loader {
+                    id: notificationsPage
+                    anchors.fill: parent
+                    visible: win.section === "notifications"
+                    active: visible || item !== null
+                    sourceComponent: NotificationsPage {
                         onReply: target => win.reply(target)
                         onOpenInApp: (app, conversation, id) => {
                             win.pendingNotification = id;
@@ -315,6 +377,8 @@ Window {
     // While an application window is projected: a rail of its own beside it.
     Loader {
         active: layerShell && car.activeApp !== ""
-        sourceComponent: ProjectionRail {}
+        sourceComponent: ProjectionRail {
+            onOpenMessenger: id => win.openMessenger(id)
+        }
     }
 }

@@ -69,11 +69,12 @@ that report where it has an effect.
 
 ![Start screen](docs/images/ui-home.png)
 
-`linauto-ui` shows a start screen (what is playing, recent messages and
-calls, frequent contacts), phone (recent calls, frequent contacts, contacts,
-keypad; calls through ModemManager, the call audio stays on the phone),
-messages (SMS of the Spacebar service, notifications of applications,
-replies with prepared texts), media (MPRIS players) and settings (colours
+`linauto-ui` shows a start screen (what is playing, notifications, frequent
+contacts), phone (recent calls, frequent contacts, contacts, keypad; calls
+through ModemManager, the call audio stays on the phone), messages (one
+place for the messenger the user chose: SMS of the Spacebar service or a
+messaging application, the others one tap away; replies with prepared
+texts), notifications of applications, media (MPRIS players) and settings (colours
 following the car's night mode or fixed, language, "do not disturb",
 reading aloud, what the car display shows). What the car display shows of
 notifications, messages and calls is part of Plasma's notification settings
@@ -84,7 +85,7 @@ draws them (developer documentation: [docs/car-apps/](docs/car-apps/README.md)).
 Other applications enabled for the car can be shown by projecting their
 window. How it works: [docs/architecture.md](docs/architecture.md).
 
-![Messages at night](docs/images/ui-messages-night.png)
+![SMS at night](docs/images/ui-messages-night.png)
 
 ## System requirements
 

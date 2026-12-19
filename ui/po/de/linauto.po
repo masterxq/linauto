@@ -302,16 +302,6 @@ msgctxt "@action:button"
 msgid "Media"
 msgstr "Medien"
 
-#: qml/HomePage.qml:102
-msgctxt "@title"
-msgid "Communication"
-msgstr "Kommunikation"
-
-#: qml/HomePage.qml:138
-msgctxt "@info"
-msgid "No new messages"
-msgstr "Keine neuen Nachrichten"
-
 #: qml/HomePage.qml:147
 msgctxt "@title"
 msgid "Frequent"
@@ -353,25 +343,10 @@ msgid "Start music, a podcast or the radio on the phone; it appears here."
 msgstr ""
 "Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
 
-#: qml/MessagesPage.qml:64
-msgctxt "@title list section"
-msgid "SMS"
-msgstr "SMS"
-
-#: qml/MessagesPage.qml:68
-msgctxt "@title list section"
-msgid "Notifications"
-msgstr "Mitteilungen"
-
 #: qml/MessagesPage.qml:136
 msgctxt "@info"
 msgid "The SMS service of the phone is not running."
 msgstr "Der SMS-Dienst des Telefons läuft nicht."
-
-#: qml/MessagesPage.qml:146
-msgctxt "@info"
-msgid "No messages"
-msgstr "Keine Nachrichten"
 
 #: qml/MessagesPage.qml:236 qml/TemplateConversation.qml:107
 msgctxt "@info"
@@ -672,3 +647,70 @@ msgstr ""
 msgctxt "@action:button safe mode of the car user interface"
 msgid "Try again"
 msgstr "Erneut versuchen"
+
+#: qml/TopBar.qml
+msgctxt "@title section"
+msgid "SMS"
+msgstr "SMS"
+
+#: qml/TopBar.qml
+msgctxt "@title section"
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: qml/HomePage.qml
+msgctxt "@title"
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: qml/HomePage.qml
+msgctxt "@info"
+msgid "No new notifications"
+msgstr "Keine neuen Benachrichtigungen"
+
+#: qml/NotificationsPage.qml
+msgctxt "@info"
+msgid "No notifications"
+msgstr "Keine Benachrichtigungen"
+
+#: qml/NotificationsPage.qml
+msgctxt "@info"
+msgid "No notification chosen"
+msgstr "Keine Benachrichtigung gewählt"
+
+#: qml/MessagesPage.qml
+msgctxt "@info"
+msgid "No messages"
+msgstr "Keine Nachrichten"
+
+#: src/core/messengers.cpp
+msgctxt "@title messenger"
+msgid "SMS"
+msgstr "SMS"
+
+#: qml/MessengerChooser.qml
+msgctxt "@info"
+msgid "What should this place open from now on? You can change it in the settings."
+msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
+
+#: qml/SettingsPage.qml
+msgctxt "@title"
+msgid "Messages place opens"
+msgstr "Nachrichten-Platz öffnet"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Messages place in the car opens:"
+msgstr "Nachrichten-Platz im Auto öffnet:"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox messenger"
+msgid "Ask in the car"
+msgstr "Im Auto fragen"
+
+#: qml/MessengerChooser.qml
+msgctxt "@info"
+msgid "%1 new"
+msgid_plural "%1 new"
+msgstr[0] "%1 neu"
+msgstr[1] "%1 neu"

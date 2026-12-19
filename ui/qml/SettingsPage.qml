@@ -57,47 +57,69 @@ Item {
         Card {
             Layout.preferredWidth: Theme.px(470)
             Layout.fillHeight: true
-            ColumnLayout {
+            // Scrolls on low displays.
+            Flickable {
                 anchors.fill: parent
-                spacing: Theme.px(14)
-                Text { text: i18nc("@title", "Appearance"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
-                Segmented {
-                    current: settings.theme
-                    options: [
-                        { value: 0, text: i18nc("@option theme", "Car") },
-                        { value: 1, text: i18nc("@option theme", "Day") },
-                        { value: 2, text: i18nc("@option theme", "Night") }
-                    ]
-                    onChosen: value => settings.theme = value
+                clip: true
+                contentHeight: general.implicitHeight
+                interactive: contentHeight > height
+                ColumnLayout {
+                    id: general
+                    width: parent.width
+                    spacing: Theme.px(14)
+                    Text { text: i18nc("@title", "Appearance"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
+                    Segmented {
+                        current: settings.theme
+                        options: [
+                            { value: 0, text: i18nc("@option theme", "Car") },
+                            { value: 1, text: i18nc("@option theme", "Day") },
+                            { value: 2, text: i18nc("@option theme", "Night") }
+                        ]
+                        onChosen: value => settings.theme = value
+                    }
+                    Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Language"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
+                    Segmented {
+                        current: settings.language
+                        options: [
+                            { value: "", text: i18nc("@option language", "Phone") },
+                            { value: "de", text: "Deutsch" },
+                            { value: "en", text: "English" }
+                        ]
+                        onChosen: value => settings.language = value
+                    }
+                    Text {
+                        Layout.topMargin: Theme.px(16)
+                        visible: messengerChoice.visible
+                        text: i18nc("@title", "Messages place opens")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(26)
+                        font.weight: Font.DemiBold
+                    }
+                    Segmented {
+                        id: messengerChoice
+                        visible: messengers.list.length > 1
+                        current: messengers.standard
+                        options: messengers.list.map(m => ({ value: m.id, text: m.name }))
+                        onChosen: value => messengers.choose(value)
+                    }
+                    Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Do not disturb"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
+                    Segmented {
+                        current: session.doNotDisturb
+                        options: [
+                            { value: false, text: i18nc("@option do not disturb", "Off") },
+                            { value: true, text: i18nc("@option do not disturb", "On") }
+                        ]
+                        onChosen: value => session.setDoNotDisturb(value)
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        text: i18nc("@info", "The same switch as on the phone: no messages, no calls, no contacts on the start screen, no notification sounds.")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(21)
+                        wrapMode: Text.Wrap
+                    }
                 }
-                Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Language"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
-                Segmented {
-                    current: settings.language
-                    options: [
-                        { value: "", text: i18nc("@option language", "Phone") },
-                        { value: "de", text: "Deutsch" },
-                        { value: "en", text: "English" }
-                    ]
-                    onChosen: value => settings.language = value
-                }
-                Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Do not disturb"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
-                Segmented {
-                    current: session.doNotDisturb
-                    options: [
-                        { value: false, text: i18nc("@option do not disturb", "Off") },
-                        { value: true, text: i18nc("@option do not disturb", "On") }
-                    ]
-                    onChosen: value => session.setDoNotDisturb(value)
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: i18nc("@info", "The same switch as on the phone: no messages, no calls, no contacts on the start screen, no notification sounds.")
-                    color: Theme.muted
-                    font.pixelSize: Theme.px(21)
-                    wrapMode: Text.Wrap
-                }
-                Item { Layout.fillHeight: true }
             }
         }
 

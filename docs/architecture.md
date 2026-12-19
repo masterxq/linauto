@@ -250,8 +250,13 @@ history. The levels are those of the lock screen:
   (settings module "Car" and the car settings); only what the car display shows of a message is read.
 - "Do not disturb" is the switch of the phone (Plasma's notification inhibition, the Plasma Mobile quick
   setting). While it is on, the car shows no messages, no notifications, no incoming calls and no contacts
-  on the start screen, and no notification sounds reach the car. It can be switched in the car settings
-  (not on the start screen).
+  on the start screen, and no notification sounds reach the car; the messages place and the notifications
+  card are not shown at all. It can be switched in the car settings (not on the start screen).
+- The messages place of the rail opens the standard messenger: the SMS section or an application of the
+  category `messaging` ([car-apps/registration.md](car-apps/registration.md)). With one messenger that is
+  the standard; with several the car asks once and keeps the answer (`Messenger` in
+  `~/.config/linauto/uirc`, also in the settings module "Car" and the car settings). It never changes by
+  itself. Beside a messenger the top bar offers the others with the number of what waits there.
 
 ## Interfaces
 

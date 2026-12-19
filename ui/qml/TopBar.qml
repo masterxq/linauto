@@ -7,8 +7,12 @@ Item {
     id: bar
     property string section
     property var page
+    // Id of the messenger shown, or "": the others are offered beside the
+    // title.
+    property string messenger: ""
     signal back()
     signal openMedia()
+    signal openMessenger(string id)
     implicitHeight: Theme.px(96)
 
     readonly property bool canGoBack: section === "settings" || (page && page.canGoBack === true)
@@ -18,7 +22,8 @@ Item {
         switch (section) {
         case "home": return now.toLocaleDateString(Qt.locale(settings.localeName), Locale.LongFormat);
         case "phone": return i18nc("@title section", "Phone");
-        case "messages": return i18nc("@title section", "Messages");
+        case "messages": return i18nc("@title section", "SMS");
+        case "notifications": return i18nc("@title section", "Notifications");
         case "media": return i18nc("@title section", "Media");
         case "apps": return i18nc("@title section", "Apps");
         case "settings": return i18nc("@title section", "Settings");
@@ -67,6 +72,45 @@ Item {
                 style: modelData.style === "primary" ? "primary" : modelData.style === "destructive" ? "bad" : "normal"
                 enabled: modelData.enabled
                 onClicked: bar.page.runHeaderAction(modelData)
+            }
+        }
+        // The other messengers, with what waits there.
+        Repeater {
+            model: bar.messenger !== "" ? messengers.list.filter(m => m.id !== bar.messenger) : []
+            delegate: Rectangle {
+                id: other
+                required property var modelData
+                implicitWidth: Theme.px(80)
+                implicitHeight: Theme.px(80)
+                radius: Theme.px(20)
+                color: otherTap.pressed ? Theme.chip : Theme.surface
+                CarIcon {
+                    anchors.centerIn: parent
+                    source: other.modelData.icon
+                    size: other.modelData.kind === "sms" ? 40 : 56
+                    isMask: other.modelData.kind === "sms"
+                }
+                Rectangle {
+                    visible: other.modelData.unread > 0
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: -Theme.px(4)
+                    anchors.rightMargin: -Theme.px(4)
+                    height: Theme.px(30)
+                    width: Math.max(height, otherCount.implicitWidth + Theme.px(16))
+                    radius: height / 2
+                    color: Theme.bad
+                    Text {
+                        id: otherCount
+                        textFormat: Text.PlainText
+                        anchors.centerIn: parent
+                        text: other.modelData.unread > 99 ? "99+" : other.modelData.unread
+                        color: "white"
+                        font.pixelSize: Theme.px(20)
+                        font.weight: Font.Bold
+                    }
+                }
+                TapHandler { id: otherTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.openMessenger(other.modelData.id) }
             }
         }
         // What is playing, outside home and media.

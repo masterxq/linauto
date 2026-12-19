@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "applist.h"
+#include "carapps.h"
 #include "privacy.h"
 
 #include <KConfig>
@@ -40,7 +41,7 @@ static QString desktopPath(const QString &appId)
 QString AppList::appIcon(const QString &appId)
 {
     const QString path = desktopPath(appId);
-    return path.isEmpty() ? QStringLiteral("application-x-executable") : KDesktopFile(path).readIcon();
+    return path.isEmpty() ? QStringLiteral("application-x-executable") : CarAppInfo::carIcon(KDesktopFile(path));
 }
 
 AppList::Entry AppList::readEntry(const QString &key)

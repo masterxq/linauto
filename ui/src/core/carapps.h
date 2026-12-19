@@ -18,6 +18,7 @@ class Host;
 class SessionState;
 class Settings;
 class QDBusServiceWatcher;
+class KDesktopFile;
 
 /// An application that registered for the car in its desktop entry
 /// (X-Linauto-Car=template).
@@ -26,13 +27,23 @@ struct CarAppInfo {
     QString id;
     QString busName;
     QString name;
+    /// X-Linauto-Icon, else Icon.
     QString icon;
+    /// X-Linauto-Categories, known names only.
     QStringList categories;
     /// notifyrc name of the application (its entry in the notification
     /// settings), if it has one.
     QString notifyRc;
     /// X-Linauto-Api names the major version the host implements.
     bool compatible = true;
+
+    /// The application shows conversations (category "messaging"): it is
+    /// not offered while "do not disturb" is on.
+    bool messaging() const { return categories.contains(QLatin1String("messaging")); }
+    /// The category names of X-Linauto-Categories.
+    static const QStringList &knownCategories();
+    /// The icon of a desktop entry for the car: X-Linauto-Icon, else Icon.
+    static QString carIcon(const KDesktopFile &file);
 
     /// Reads a desktop file; false if it is not a template application.
     static bool read(const QString &path, CarAppInfo &info);
@@ -271,7 +282,8 @@ public:
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
-    int count() const { return m_clients.size(); }
+    /// Applications offered now (without those hidden by "do not disturb").
+    int count() const { return m_shown.size(); }
 
     QVariantMap context() const;
     QVariantMap helloArgs() const;
@@ -282,7 +294,7 @@ public:
     /// screen belongs to CarApps until close().
     Q_INVOKABLE CarScreen *open(const QString &appId, const QString &path);
     Q_INVOKABLE void close(CarScreen *screen);
-    /// Whether appId is a template application.
+    /// Whether appId is a template application that is offered now.
     Q_INVOKABLE bool has(const QString &appId) const;
     Q_INVOKABLE QString name(const QString &appId) const;
     /// Asks the application for the screen of a conversation; answers with
@@ -332,6 +344,12 @@ Q_SIGNALS:
 private:
     void load();
     void emitStateChanged(CarAppClient *client);
+    /// Whether the application is offered: messaging applications are not
+    /// while "do not disturb" is on.
+    bool offered(const CarAppClient *client) const;
+    /// Applies offered() to the list and closes screens of applications
+    /// that are no longer offered.
+    void updateShown();
 
     Host *m_host;
     SessionState *m_session;
@@ -339,6 +357,8 @@ private:
     CarImages *m_images;
     CarTemplate::Limits m_limits;
     QList<CarAppClient *> m_clients;
+    /// The rows of the model: the offered applications of m_clients.
+    QList<CarAppClient *> m_shown;
     QList<QPointer<CarScreen>> m_screens;
     QString m_frontApp;
     bool m_active = false;

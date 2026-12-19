@@ -30,7 +30,8 @@ per application, only stricter) is applied by the host to everything an applicat
 | Only the application | left out; the list says how many are hidden | "Content hidden" | "Content hidden" |
 | Nothing | left out | "Content hidden" | "Content hidden" |
 
-"Do not disturb" of the phone counts as "Nothing" for private elements.
+"Do not disturb" of the phone counts as "Nothing" for private elements, and applications of the category
+`messaging` ([registration.md](registration.md)) are not offered while it is on.
 
 A row is private when it has `privacy` (even an empty map). `privacy` is
 `{sender: s, public: s, sensitive: b}`:
@@ -45,6 +46,7 @@ private; its title counts as the sender. The application never learns the settin
 
 ## A messenger in short
 
+0. `X-Linauto-Categories=messaging;` in the desktop entry.
 1. Notifications with `desktop-entry`, `category: im.received`, `x-kde-conversation-id` and an inline reply.
 2. `Hello` answers `features: ["conversations"]`.
 3. `/` (or `/chats`): a `list` of chats, newest first, rows with `push` and `preview` to `/chat/<id>`,

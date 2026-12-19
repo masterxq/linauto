@@ -216,6 +216,11 @@ private Q_SLOTS:
         QVERIFY(other.open(QIODevice::WriteOnly));
         other.write("[Desktop Entry]\nType=Application\nName=Future\nExec=true\nX-Linauto-Car=template\nX-Linauto-BusName=org.linauto.Future\nX-Linauto-Api=2\n");
         other.close();
+        QFile chat(m_dir.path() + QStringLiteral("/data/applications/org.linauto.Chat.desktop"));
+        QVERIFY(chat.open(QIODevice::WriteOnly));
+        chat.write("[Desktop Entry]\nType=Application\nName=Zchat\nExec=true\nIcon=chat\nX-Linauto-Icon=chat-car\nX-Linauto-Car=template\n"
+                   "X-Linauto-BusName=org.linauto.Chat\nX-Linauto-Api=1\nX-Linauto-Categories=messaging;nonsense;media;\n");
+        chat.close();
     }
 
     void init()
@@ -237,8 +242,8 @@ private Q_SLOTS:
         m_hostInterface = new HostInterface(m_host, m_session, m_apps);
         QVERIFY(m_hostInterface->registerOn(QDBusConnection::sessionBus()));
         m_privacy->set(QString(), CarPrivacy::Full);
-        m_session->simulate({{QStringLiteral("Connected"), true}});
-        QCOMPARE(m_apps->count(), 2);
+        m_session->simulate({{QStringLiteral("Connected"), true}, {QStringLiteral("DoNotDisturb"), false}});
+        QCOMPARE(m_apps->count(), 3);
     }
 
     void cleanup()
@@ -270,6 +275,45 @@ private Q_SLOTS:
         // Another major version is not called.
         CarScreen *s = m_apps->open(QStringLiteral("org.linauto.Future"), QString());
         QVERIFY(!s->error().isEmpty());
+    }
+
+    void carIconAndCategories()
+    {
+        QCOMPARE(m_apps->data(m_apps->index(2), CarApps::AppIdRole).toString(), QStringLiteral("org.linauto.Chat"));
+        // X-Linauto-Icon wins over Icon; without it Icon is used.
+        QCOMPARE(m_apps->data(m_apps->index(2), CarApps::IconRole).toString(), QStringLiteral("chat-car"));
+        QCOMPARE(AppList::appIcon(QStringLiteral("org.linauto.Chat")), QStringLiteral("chat-car"));
+        CarAppInfo info;
+        QVERIFY(CarAppInfo::read(m_dir.path() + QStringLiteral("/data/applications/org.linauto.Chat.desktop"), info));
+        QCOMPARE(info.categories, QStringList({QStringLiteral("messaging"), QStringLiteral("media")}));
+        QVERIFY(info.messaging());
+    }
+
+    void messagingHiddenByDoNotDisturb()
+    {
+        const QString chat = QStringLiteral("org.linauto.Chat");
+        QVERIFY(m_apps->has(chat));
+        CarScreen *s = m_apps->open(chat, QString());
+        QVERIFY(s);
+        QSignalSpy reset(m_apps, &CarApps::reset);
+        QSignalSpy count(m_apps, &CarApps::countChanged);
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), true}});
+        // Not listed, not opened, its screens closed; others stay.
+        QCOMPARE(m_apps->count(), 2);
+        QCOMPARE(count.size(), 1);
+        QCOMPARE(reset.size(), 1);
+        QVERIFY(!m_apps->has(chat));
+        QVERIFY(m_apps->has(AppId));
+        QVERIFY(!m_apps->open(chat, QString()));
+        QSignalSpy failed(m_apps, &CarApps::conversationFailed);
+        m_apps->resolveConversation(chat, QStringLiteral("c1"));
+        QCOMPARE(failed.size(), 1);
+        QSignalSpy asked(m_apps, &CarApps::openAsked);
+        m_apps->requestOpen(chat, QStringLiteral("/"), QString());
+        QCOMPARE(asked.size(), 0);
+        m_session->simulate({{QStringLiteral("DoNotDisturb"), false}});
+        QCOMPARE(m_apps->count(), 3);
+        QVERIFY(m_apps->has(chat));
     }
 
     void helloAndRoot()

@@ -77,6 +77,19 @@ static QString notifyRcOf(const QString &desktopId)
     return {};
 }
 
+const QStringList &CarAppInfo::knownCategories()
+{
+    static const QStringList names{QStringLiteral("media"),   QStringLiteral("messaging"), QStringLiteral("calling"), QStringLiteral("navigation"),
+                                   QStringLiteral("poi"),     QStringLiteral("weather"),   QStringLiteral("iot"),     QStringLiteral("utility")};
+    return names;
+}
+
+QString CarAppInfo::carIcon(const KDesktopFile &file)
+{
+    const QString icon = file.desktopGroup().readEntry("X-Linauto-Icon", QString());
+    return icon.isEmpty() ? file.readIcon() : icon;
+}
+
 bool CarAppInfo::read(const QString &path, CarAppInfo &info)
 {
     KDesktopFile file(path);
@@ -92,8 +105,14 @@ bool CarAppInfo::read(const QString &path, CarAppInfo &info)
     info.name = file.readName();
     if (info.name.isEmpty())
         info.name = info.id;
-    info.icon = file.readIcon();
-    info.categories = g.readXdgListEntry("X-Linauto-Categories");
+    info.icon = carIcon(file);
+    info.categories.clear();
+    for (const QString &name : g.readXdgListEntry("X-Linauto-Categories")) {
+        if (knownCategories().contains(name))
+            info.categories << name;
+        else
+            qCWarning(lcCarApps) << path << "names the unknown category" << name;
+    }
     const QString api = g.readEntry("X-Linauto-Api", QString());
     info.compatible = api.section(QLatin1Char('.'), 0, 0).toUInt() == CarTemplate::ApiMajor;
     return true;
@@ -867,6 +886,7 @@ CarApps::CarApps(Host *host, SessionState *session, Settings *settings, QObject 
         setActive(m_host->active());
     });
     connect(session, &SessionState::changed, this, &CarApps::contextChanged);
+    connect(session, &SessionState::changed, this, &CarApps::updateShown);
     if (settings)
         connect(settings, &Settings::changed, this, &CarApps::contextChanged);
     setActive(host->active());
@@ -894,6 +914,7 @@ void CarApps::setActive(bool active)
         c->deleteLater();
     }
     m_clients.clear();
+    m_shown.clear();
     endResetModel();
     m_images->clear();
     setFrontApp({});
@@ -917,29 +938,66 @@ void CarApps::load()
                     s->invalidate();
         });
         m_clients << c;
+        if (offered(c))
+            m_shown << c;
     }
     endResetModel();
     Q_EMIT countChanged();
-    qCInfo(lcCarApps) << m_clients.size() << "template applications";
+    qCInfo(lcCarApps) << m_clients.size() << "template applications," << m_shown.size() << "offered";
+}
+
+bool CarApps::offered(const CarAppClient *client) const
+{
+    return !(client->info().messaging() && m_session->doNotDisturb());
+}
+
+void CarApps::updateShown()
+{
+    QList<CarAppClient *> shown;
+    for (CarAppClient *c : std::as_const(m_clients))
+        if (offered(c))
+            shown << c;
+    if (shown == m_shown)
+        return;
+    // Screens of an application that is no longer offered close; the car
+    // shows one application at a time, so the page starts afresh.
+    bool closed = false;
+    for (const auto &s : std::as_const(m_screens))
+        closed = closed || (s && !shown.contains(s->client()));
+    if (closed) {
+        Q_EMIT reset();
+        for (const auto &s : std::as_const(m_screens))
+            if (s)
+                s->deleteLater();
+        m_screens.clear();
+        setFrontApp({});
+    }
+    beginResetModel();
+    for (CarAppClient *c : std::as_const(m_shown))
+        if (!shown.contains(c))
+            c->goodbye();
+    m_shown = shown;
+    endResetModel();
+    Q_EMIT countChanged();
 }
 
 void CarApps::emitStateChanged(CarAppClient *client)
 {
-    const int row = int(m_clients.indexOf(client));
+    const int row = int(m_shown.indexOf(client));
     if (row >= 0)
         Q_EMIT dataChanged(index(row), index(row), {StateRole});
 }
 
 int CarApps::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : int(m_clients.size());
+    return parent.isValid() ? 0 : int(m_shown.size());
 }
 
 QVariant CarApps::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.row() >= m_clients.size())
+    if (!index.isValid() || index.row() >= m_shown.size())
         return {};
-    const CarAppClient *c = m_clients.at(index.row());
+    const CarAppClient *c = m_shown.at(index.row());
     switch (role) {
     case AppIdRole:
         return c->info().id;
@@ -969,7 +1027,7 @@ void CarApps::invalidateScreens(CarAppClient *client, const QStringList &paths)
 
 CarAppClient *CarApps::client(const QString &appId) const
 {
-    for (CarAppClient *c : m_clients)
+    for (CarAppClient *c : m_shown)
         if (c->info().id == appId)
             return c;
     return nullptr;

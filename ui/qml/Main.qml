@@ -29,6 +29,9 @@ Window {
 
     // A template application: its root and the given paths above it.
     function openApp(appId, paths) {
+        // Not offered (any more), e.g. a messenger under "do not disturb".
+        if (!carApps.has(appId))
+            return;
         replySheet.close();
         appPage.active = true;
         appPage.item.open(appId, paths || []);

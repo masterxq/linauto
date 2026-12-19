@@ -242,7 +242,7 @@ int main(int argc, char **argv)
 
     SessionState session;
     Car car;
-    AppModel apps(&car);
+    AppModel apps(&car, &session);
     AppList appList(&privacy);
     // Contacts: KPeople; a directory of vCard files for the simulator.
     const QString contactDir = qEnvironmentVariable("LINAUTO_UI_CONTACTS_DIR");

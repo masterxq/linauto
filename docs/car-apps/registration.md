@@ -10,6 +10,7 @@ X-Linauto-Car=template
 X-Linauto-BusName=org.example.Podcasts.Car
 X-Linauto-Api=1
 X-Linauto-Categories=media;
+X-Linauto-Icon=org.example.Podcasts-car
 ```
 
 | Key | Meaning |
@@ -17,14 +18,28 @@ X-Linauto-Categories=media;
 | `X-Linauto-Car` | `template`: the application implements org.linauto.CarApp1. `projection` shows the window of the application instead (fallback for applications without templates). |
 | `X-Linauto-BusName` | well-known name on the session bus that owns `/org/linauto/CarApp` |
 | `X-Linauto-Api` | major version of the interface (`1`). Entries naming another major version are listed as needing another version of linauto and never called. |
-| `X-Linauto-Categories` | `media`, `messaging`, `calling`, `navigation`, `poi`, `weather`, `iot`, `utility` (informational) |
+| `X-Linauto-Categories` | what the application is for, see below |
+| `X-Linauto-Icon` | optional: an icon for the car, used instead of `Icon` wherever the car shows the application (its tile, its notifications). Same form as `Icon`: a name of the icon theme or an absolute path. |
 
-`Name` (with its translations) and `Icon` come from the same entry. `NoDisplay=true` keeps the entry out of
+`Name` (with its translations) and, without `X-Linauto-Icon`, `Icon` come from the same entry. `NoDisplay=true` keeps the entry out of
 the launcher of the phone and does not hide it from the car.
 
 The host talks only to names listed in desktop entries. Which entry an application has in the
 notification settings (and so which visibility applies) is the notifyrc file whose `[Global]`
 `DesktopEntry` names this desktop entry, and the desktop entry itself; the stricter setting applies.
+
+## Categories
+
+`X-Linauto-Categories` is a list of names separated by `;`. The host acts on them; unknown names are
+ignored (`linauto-app-check` reports them).
+
+| Category | Meaning for the host |
+|---|---|
+| `messaging` | The application shows conversations or messages of people. It is required for such applications: while "do not disturb" of the phone is on, the car does not offer the application at all (no tile, no screens, `Host1.Open` is ignored), and screens of it that are open close. |
+| `media`, `calling`, `navigation`, `poi`, `weather`, `iot`, `utility` | no effect yet |
+
+The key also applies to `X-Linauto-Car=projection`: a projected messenger is not offered under "do not
+disturb" either. An application with several purposes that names `messaging` is hidden as a whole.
 
 ## D-Bus activation
 

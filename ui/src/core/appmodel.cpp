@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "appmodel.h"
 #include "car.h"
+#include "session.h"
 
 #include <QDir>
 #include <QFile>
@@ -9,14 +10,18 @@
 #include <QStandardPaths>
 #include <QTextStream>
 
-AppModel::AppModel(Car *car, QObject *parent)
+AppModel::AppModel(Car *car, SessionState *session, QObject *parent)
     : QAbstractListModel(parent)
     , m_car(car)
+    , m_session(session)
 {
     load();
+    updateShown();
+    connect(session, &SessionState::changed, this, &AppModel::updateShown);
 }
 
-// Minimal desktop entry reader: [Desktop Entry] keys Name, Icon, Exec,
+// Minimal desktop entry reader: [Desktop Entry] keys Name, Icon,
+// X-Linauto-Icon (preferred), Exec, X-Linauto-Categories ("messaging") and
 // X-Linauto-Car ("projection"; "true" means the same). Exec field codes are
 // dropped.
 bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey)
@@ -30,6 +35,7 @@ bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey
     QString name, localName;
     const QString localKey = QStringLiteral("Name[%1]").arg(QLocale().name().section(QLatin1Char('_'), 0, 0));
     QString exec;
+    QString icon, carIcon;
     while (!in.atEnd()) {
         const QString line = in.readLine().trimmed();
         if (line.startsWith(QLatin1Char('['))) {
@@ -48,7 +54,11 @@ bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey
         else if (key == localKey)
             localName = value;
         else if (key == QLatin1String("Icon"))
-            app.icon = value;
+            icon = value;
+        else if (key == QLatin1String("X-Linauto-Icon"))
+            carIcon = value;
+        else if (key == QLatin1String("X-Linauto-Categories"))
+            app.messaging = value.split(QLatin1Char(';'), Qt::SkipEmptyParts).contains(QLatin1String("messaging"));
         else if (key == QLatin1String("Exec"))
             exec = value;
         else if (key == QLatin1String("X-Linauto-Car"))
@@ -57,6 +67,7 @@ bool AppModel::readDesktopFile(const QString &path, App &app, bool requireCarKey
     if (exec.isEmpty() || (requireCarKey && !car))
         return false;
     app.name = localName.isEmpty() ? name : localName;
+    app.icon = carIcon.isEmpty() ? icon : carIcon;
     for (const QString &arg : QProcess::splitCommand(exec)) {
         if (arg.size() == 2 && arg.startsWith(QLatin1Char('%')))
             continue;
@@ -92,8 +103,25 @@ void AppModel::load()
         App app;
         app.appId = QString(id).remove(QStringLiteral(".desktop"));
         if (!path.isEmpty() && readDesktopFile(path, app, !explicitList))
-            m_apps << app;
+            m_all << app;
     }
+}
+
+void AppModel::updateShown()
+{
+    const bool quiet = m_session->doNotDisturb();
+    int shown = 0;
+    for (const App &a : std::as_const(m_all))
+        shown += !(quiet && a.messaging);
+    if (shown == m_apps.size())
+        return;
+    beginResetModel();
+    m_apps.clear();
+    for (const App &a : std::as_const(m_all))
+        if (!(quiet && a.messaging))
+            m_apps << a;
+    endResetModel();
+    Q_EMIT countChanged();
 }
 
 int AppModel::rowCount(const QModelIndex &parent) const

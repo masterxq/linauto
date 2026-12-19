@@ -9,6 +9,8 @@
 #include "dbustypes.h"
 #include "privacy.h"
 
+#include <KConfigGroup>
+#include <KDesktopFile>
 #include <QBuffer>
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -302,6 +304,14 @@ int main(int argc, char **argv)
             return 1;
         }
         out << info.name << " (" << desktop << "), bus name " << info.busName << Qt::endl;
+        const KDesktopFile file(desktop);
+        const KConfigGroup entry = file.desktopGroup();
+        for (const QString &name : entry.readXdgListEntry("X-Linauto-Categories"))
+            if (!CarAppInfo::knownCategories().contains(name))
+                out << "unknown category " << name << " in X-Linauto-Categories (ignored)" << Qt::endl;
+        out << "categories: " << (info.categories.isEmpty() ? QStringLiteral("none") : info.categories.join(QLatin1String(", ")))
+            << (info.messaging() ? QStringLiteral(" (not offered while \"do not disturb\" is on)") : QString()) << Qt::endl;
+        out << "icon in the car: " << info.icon << (entry.hasKey("X-Linauto-Icon") ? QStringLiteral(" (X-Linauto-Icon)") : QStringLiteral(" (Icon)")) << Qt::endl;
         c.busName = info.busName;
     } else {
         out << "no desktop entry " << arg << "; using it as the bus name" << Qt::endl;

@@ -155,6 +155,9 @@ Window {
     Connections {
         target: carApps
         function onConversationResolved(appId, path) {
+            // Shown in its application: the notification is done with.
+            if (win.pendingNotification !== null)
+                host.dismissNotification(win.pendingNotification);
             win.pendingNotification = null;
             win.openApp(appId, [path]);
         }

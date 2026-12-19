@@ -375,10 +375,6 @@ msgctxt "@action:button"
 msgid "Mark read"
 msgstr "Gelesen"
 
-#: qml/MessagesPage.qml:322
-msgctxt "@action:button"
-msgid "Dismiss"
-msgstr "Schließen"
 
 #: qml/MessagesPage.qml:335
 msgctxt "@info"
@@ -714,3 +710,13 @@ msgid "%1 new"
 msgid_plural "%1 new"
 msgstr[0] "%1 neu"
 msgstr[1] "%1 neu"
+
+#: qml/NotificationsPage.qml
+msgctxt "@action:button put a notification aside"
+msgid "Hide"
+msgstr "Ausblenden"
+
+#: qml/ListRow.qml
+msgctxt "@action swipe a notification away"
+msgid "Hide"
+msgstr "Ausblenden"

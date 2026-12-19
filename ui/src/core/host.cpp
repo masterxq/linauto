@@ -63,6 +63,13 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
         rebuildConversation();
     });
     connect(m_sms, &SmsSource::conversationChanged, this, [this](const QStringList &numbers, bool incoming) {
+        if (incoming) {
+            // News in a conversation the user had put aside shows again.
+            m_smsAside.remove(numbers.join(QLatin1Char('~')));
+            m_lastIncomingKey = numbers.join(QLatin1Char('~'));
+            m_lastIncomingTime = QDateTime::currentDateTime();
+            matchSmsNotes();
+        }
         m_sms->fetchChats();
         if (numbers == m_openNumbers)
             m_sms->fetchMessages(numbers, ConversationMessages);
@@ -109,6 +116,12 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
     });
     connect(m_notifications, &Notifications::added, this, [this](const Notification &n) {
         m_apps->note(n.app, n.notifyRc);
+        if (n.app == m_sms->ownerApp()) {
+            m_smsNotes.append({n.id, n.conversation, n.time});
+            while (m_smsNotes.size() > 50)
+                m_smsNotes.removeFirst();
+            matchSmsNotes();
+        }
         if (n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp || doNotDisturb())
             return;
         const Shown shown = this->shown(n);
@@ -364,7 +377,8 @@ void Host::rebuildConversations()
                                                                           : i18nc("@info", "Content hidden")},
                                        {QStringLiteral("hidden"), true},
                                        {QStringLiteral("time"), formatTime(last)},
-                                       {QStringLiteral("unread"), unread}};
+                                       {QStringLiteral("unread"), unread},
+                                       {QStringLiteral("pending"), unread > 0}};
         return;
     }
     const bool content = visibility == CarPrivacy::Full;
@@ -391,6 +405,7 @@ void Host::rebuildConversations()
         m.insert(QStringLiteral("hidden"), !content);
         m.insert(QStringLiteral("time"), formatTime(c.lastTime));
         m.insert(QStringLiteral("unread"), c.unread);
+        m.insert(QStringLiteral("pending"), c.unread > 0 && !m_smsAside.contains(c.numbers.join(QLatin1Char('~'))));
         m_conversations << m;
     }
 }
@@ -564,6 +579,9 @@ void Host::recount()
         for (const SmsChat &c : std::as_const(m_chats))
             n += c.unread;
     m_smsUnread = n;
+    m_smsPending = 0;
+    for (const QVariant &c : std::as_const(m_conversations))
+        m_smsPending += c.toMap().value(QStringLiteral("pending")).toBool();
     if (!m_notificationList.isEmpty())
         n += qMin(m_unseenNotifications, int(m_notificationList.size()));
     m_unread = n;
@@ -593,6 +611,8 @@ void Host::openConversation(const QString &key)
     rebuildConversation();
     if (!m_openNumbers.isEmpty())
         m_sms->fetchMessages(m_openNumbers, ConversationMessages);
+    // Opened is seen: its notification is done with.
+    dismissSms(m_openNumbers.join(QLatin1Char('~')));
 }
 
 void Host::closeConversation()
@@ -630,6 +650,38 @@ void Host::replyToNotification(uint id, const QString &text)
 void Host::dismissNotification(uint id)
 {
     m_notifications->dismiss(id);
+}
+
+void Host::matchSmsNotes()
+{
+    // The SMS service announces a message on the bus and sends its
+    // notification within moments; the notification does not name the
+    // conversation.
+    if (m_lastIncomingKey.isEmpty())
+        return;
+    for (SmsNote &note : m_smsNotes)
+        if (note.key.isEmpty() && qAbs(note.time.secsTo(m_lastIncomingTime)) <= 15)
+            note.key = m_lastIncomingKey;
+}
+
+void Host::dismissSms(const QString &key)
+{
+    if (key.isEmpty())
+        return;
+    for (auto it = m_smsNotes.begin(); it != m_smsNotes.end();) {
+        if (it->key == key) {
+            m_notifications->dismiss(it->id);
+            it = m_smsNotes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (m_smsAside.contains(key))
+        return;
+    m_smsAside.insert(key);
+    rebuildConversations();
+    recount();
+    Q_EMIT listsChanged();
 }
 
 void Host::notificationsSeen()

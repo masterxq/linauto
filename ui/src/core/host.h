@@ -8,7 +8,9 @@
 
 #include <QHash>
 #include <QImage>
+#include <QDateTime>
 #include <QObject>
+#include <QSet>
 #include <QVariantList>
 
 class AppList;
@@ -30,7 +32,8 @@ class Host : public QObject
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY listsChanged)
     Q_PROPERTY(bool smsAvailable READ smsAvailable NOTIFY listsChanged)
     /// SMS conversations: key, title, photo, initials, colour, preview,
-    /// time, unread, hidden (content not shown). With only the application
+    /// time, unread, hidden (content not shown), pending (unread and not
+    /// put aside by the user). With only the application
     /// visible one entry without key stands for all of them.
     Q_PROPERTY(QVariantList conversations READ conversations NOTIFY listsChanged)
     /// Notifications of applications: id, app, appName, appIcon, title,
@@ -43,7 +46,8 @@ class Host : public QObject
     Q_PROPERTY(int unread READ unread NOTIFY listsChanged)
     /// Unread SMS messages the car may show.
     Q_PROPERTY(int smsUnread READ smsUnread NOTIFY listsChanged)
-    /// What waits for the user: unread SMS messages and the notifications.
+    /// What waits for the user: SMS conversations with unread messages
+    /// that were not put aside, and the notifications.
     Q_PROPERTY(int pending READ pending NOTIFY listsChanged)
     /// The open SMS conversation: key, title, photo, initials, colour,
     /// numbers, messages (text, time, mine, failed). Opened by the user, so
@@ -68,7 +72,7 @@ public:
     QVariantList contacts() const { return m_contactList; }
     int unread() const { return m_unread; }
     int smsUnread() const { return m_smsUnread; }
-    int pending() const { return m_smsUnread + int(m_notificationList.size()); }
+    int pending() const { return m_smsPending + int(m_notificationList.size()); }
     QVariantMap conversation() const { return m_conversation; }
     QVariantMap call() const { return m_call; }
     bool canReplyToNotifications() const { return m_notifications->canReply(); }
@@ -85,7 +89,14 @@ public:
     /// shown.
     Q_INVOKABLE QVariantMap openedNotification(uint id) const;
     Q_INVOKABLE void replyToNotification(uint id, const QString &text);
+    /// Puts a notification aside: it leaves the car and the phone's list.
+    /// The message it announced stays as it is in its application.
     Q_INVOKABLE void dismissNotification(uint id);
+    /// The same for the unread messages of an SMS conversation: its entry
+    /// leaves the notifications until another message arrives, and the
+    /// notifications of the SMS service for it are closed. The messages
+    /// stay unread.
+    Q_INVOKABLE void dismissSms(const QString &key);
     Q_INVOKABLE void notificationsSeen();
     /// Conversation key of a phone number (for "send message").
     Q_INVOKABLE QString conversationKey(const QString &number) const;
@@ -183,4 +194,18 @@ private:
     QVariantMap m_call;
     int m_unread = 0;
     int m_smsUnread = 0;
+    int m_smsPending = 0;
+    /// Conversations the user put aside (until the next received message).
+    QSet<QString> m_smsAside;
+    /// Notifications of the SMS service and the conversation they belong
+    /// to (matched by the time of arrival; empty until known).
+    struct SmsNote {
+        uint id;
+        QString key;
+        QDateTime time;
+    };
+    QList<SmsNote> m_smsNotes;
+    QString m_lastIncomingKey;
+    QDateTime m_lastIncomingTime;
+    void matchSmsNotes();
 };

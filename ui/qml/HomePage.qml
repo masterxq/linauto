@@ -17,7 +17,7 @@ Item {
     readonly property var recent: {
         const items = [];
         for (const c of host.conversations)
-            if (c.unread > 0)
+            if (c.pending)
                 items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
                              photo: c.photo, initials: c.initials, colour: c.colour, badge: i18nc("@title messenger", "SMS") });
         for (const n of host.notifications)
@@ -124,11 +124,14 @@ Item {
                     meta: modelData.time
                     count: modelData.unread
                     alert: !!modelData.missed
-                    badge: modelData.badge || ""
+                    badge: modelData.badge && modelData.badge !== modelData.title ? modelData.badge : ""
                     avatar.photo: modelData.photo || ""
                     avatar.initials: modelData.initials || ""
                     avatar.colour: modelData.colour || Theme.muted
                     avatar.icon: modelData.kind === "notification" ? (modelData.icon || "notifications") : ""
+                    // Swiped to the right: put aside, here and on the phone.
+                    swipeable: modelData.kind === "notification" || (modelData.kind === "sms" && modelData.key !== "")
+                    onDismissed: modelData.kind === "sms" ? host.dismissSms(modelData.key) : host.dismissNotification(modelData.id)
                     onClicked: {
                         if (modelData.kind === "sms")
                             page.openConversation(modelData.key);

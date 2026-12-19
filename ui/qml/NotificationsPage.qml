@@ -14,18 +14,29 @@ Item {
     property var selectedNotification: null
     readonly property bool canGoBack: false
 
+    // What the user opened is seen: leaving it puts it aside, here and on
+    // the phone.
+    function leave() {
+        const seen = selectedNotification;
+        selectedNotification = null;
+        if (seen !== null)
+            host.dismissNotification(seen.id);
+    }
     function back() {
         if (selectedNotification !== null) {
-            selectedNotification = null;
+            leave();
             return true;
         }
         return false;
     }
     function openNotification(id) {
+        if (selectedNotification !== null && selectedNotification.id !== id)
+            leave();
         // Opened by the user: with its content from "only the sender" on.
         const n = host.openedNotification(id);
         selectedNotification = n.id !== undefined ? n : null;
     }
+    onVisibleChanged: if (!visible) leave()
 
     Connections {
         target: host
@@ -60,9 +71,15 @@ Item {
                     subtitle: modelData.text
                     italic: modelData.hidden
                     meta: modelData.time
-                    badge: modelData.appName || ""
+                    badge: modelData.appName && modelData.appName !== modelData.title ? modelData.appName : ""
                     avatar.colour: Theme.muted
                     avatar.icon: modelData.appIcon || "notifications"
+                    swipeable: true
+                    onDismissed: {
+                        if (page.selectedNotification !== null && page.selectedNotification.id === modelData.id)
+                            page.selectedNotification = null;
+                        host.dismissNotification(modelData.id);
+                    }
                     onClicked: {
                         if (modelData.conversation && carApps.has(modelData.app))
                             page.openInApp(modelData.app, modelData.conversation, modelData.id);
@@ -119,17 +136,23 @@ Item {
                     font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
                 }
-                Text {
-                    textFormat: Text.PlainText
+                // Long texts scroll.
+                Flickable {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    text: page.selectedNotification ? page.selectedNotification.text : ""
-                    color: Theme.text
-                    font.pixelSize: Theme.px(28)
-                    font.italic: page.selectedNotification ? page.selectedNotification.hidden : false
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignTop
+                    clip: true
+                    contentHeight: body.implicitHeight
+                    interactive: contentHeight > height
+                    Text {
+                        id: body
+                        textFormat: Text.PlainText
+                        width: parent.width
+                        text: page.selectedNotification ? page.selectedNotification.text : ""
+                        color: Theme.text
+                        font.pixelSize: Theme.px(28)
+                        font.italic: page.selectedNotification ? page.selectedNotification.hidden : false
+                        wrapMode: Text.Wrap
+                    }
                 }
                 RowLayout {
                     spacing: Theme.px(16)
@@ -141,12 +164,9 @@ Item {
                         onClicked: page.reply({ kind: "notification", id: page.selectedNotification.id, title: page.selectedNotification.title })
                     }
                     CarButton {
-                        icon: "edit-delete"
-                        text: i18nc("@action:button", "Dismiss")
-                        onClicked: {
-                            host.dismissNotification(page.selectedNotification.id);
-                            page.selectedNotification = null;
-                        }
+                        icon: "dialog-ok"
+                        text: i18nc("@action:button put a notification aside", "Hide")
+                        onClicked: page.leave()
                     }
                 }
             }

@@ -186,7 +186,18 @@ void Notifications::reply(uint id, const QString &text)
 
 void Notifications::dismiss(uint id)
 {
-    CloseNotification(id);
+    bool known = false;
+    for (const Notification &n : std::as_const(m_list))
+        known = known || n.id == id;
+    if (!known)
+        return;
+    // The server closes it for everybody (the phone's own list as well)
+    // and tells the watchers; do not wait for that.
+    auto msg = QDBusMessage::createMethodCall(Server, ServerPath, Server, QStringLiteral("CloseNotification"));
+    msg << id;
+    QDBusConnection::sessionBus().asyncCall(msg, 10000);
+    m_list.erase(std::remove_if(m_list.begin(), m_list.end(), [id](const Notification &n) { return n.id == id; }), m_list.end());
+    Q_EMIT changed();
 }
 
 void Notifications::clear()

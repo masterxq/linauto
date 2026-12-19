@@ -2,8 +2,9 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Row of a list: avatar or icon, two lines of text, time and count, up to
-// two trailing actions.
+// Row of a list: avatar or icon, title with the time beside it, a second
+// line of text with a count, up to two trailing actions. A swipeable row
+// is put aside by dragging it to the right.
 Item {
     id: row
     property string title
@@ -18,8 +19,11 @@ Item {
     property string badge
     // trailing actions: [{icon, action}]
     property var actions: []
+    property bool swipeable: false
     signal clicked()
     signal action(string name)
+    /// The row was dragged far enough to the right and let go.
+    signal dismissed()
 
     implicitHeight: Math.max(Theme.px(104), content.implicitHeight + Theme.px(20))
 
@@ -43,11 +47,49 @@ Item {
         id: tap
         onTapped: row.clicked()
     }
+    DragHandler {
+        id: swipe
+        enabled: row.swipeable
+        target: null
+        xAxis.enabled: true
+        yAxis.enabled: false
+        // The distance the content follows the finger (to the right only).
+        readonly property real offset: active ? Math.max(0, activeTranslation.x) : 0
+        onActiveChanged: {
+            if (active)
+                return;
+            if (content.shift > row.width * 0.3)
+                row.dismissed();
+            content.shift = 0;
+        }
+        onOffsetChanged: if (active) content.shift = offset
+    }
+    // What a swipe does, shown behind the moving content.
+    Row {
+        visible: content.shift > 0
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.px(24)
+        spacing: Theme.px(12)
+        opacity: Math.min(1, content.shift / (row.width * 0.3))
+        CarIcon { source: "dialog-ok"; size: 36; color: Theme.good }
+        Text {
+            textFormat: Text.PlainText
+            anchors.verticalCenter: parent.verticalCenter
+            text: i18nc("@action swipe a notification away", "Hide")
+            color: Theme.good
+            font.pixelSize: Theme.px(26)
+            font.weight: Font.DemiBold
+        }
+    }
     RowLayout {
         id: content
-        anchors.fill: parent
-        anchors.leftMargin: Theme.px(14)
-        anchors.rightMargin: Theme.px(14)
+        property real shift: 0
+        Behavior on shift { enabled: !swipe.active; NumberAnimation { duration: 120 } }
+        x: Theme.px(14) + shift
+        width: parent.width - Theme.px(28)
+        height: parent.height
+        opacity: 1 - Math.min(0.7, shift / Math.max(1, row.width))
         spacing: Theme.px(22)
         Avatar { id: avatarItem }
         ColumnLayout {
@@ -65,6 +107,7 @@ Item {
                     id: titleText
                     Layout.fillWidth: true
                     Layout.maximumWidth: Math.ceil(titleMetrics.advanceWidth) + 2
+                    Layout.minimumWidth: Math.min(Math.ceil(titleMetrics.advanceWidth) + 2, Theme.px(120))
                     text: row.title
                     textFormat: Text.PlainText
                     color: row.alert ? Theme.bad : Theme.text
@@ -76,56 +119,59 @@ Item {
                     visible: row.badge !== ""
                     radius: Theme.px(10)
                     color: Theme.chip
-                    implicitWidth: badgeText.implicitWidth + Theme.px(20)
+                    implicitWidth: Math.min(badgeText.implicitWidth, Theme.px(180)) + Theme.px(20)
                     implicitHeight: badgeText.implicitHeight + Theme.px(4)
                     Text {
                         textFormat: Text.PlainText
                         id: badgeText
                         anchors.centerIn: parent
+                        width: Math.min(implicitWidth, Theme.px(180))
+                        elide: Text.ElideRight
                         text: row.badge
                         color: Theme.muted
                         font.pixelSize: Theme.px(18)
                     }
                 }
-                Item { Layout.fillWidth: row.badge !== "" }
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: row.subtitle !== ""
-                text: row.subtitle
-                textFormat: Text.PlainText
-                color: Theme.muted
-                font.pixelSize: Theme.px(24)
-                font.italic: row.italic
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-        }
-        ColumnLayout {
-            visible: row.meta !== "" || row.count > 0
-            spacing: Theme.px(8)
-            Text {
-                textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignRight
-                text: row.meta
-                color: Theme.muted
-                font.pixelSize: Theme.px(22)
-            }
-            Rectangle {
-                Layout.alignment: Qt.AlignRight
-                visible: row.count > 0
-                radius: Theme.px(16)
-                color: Theme.accent
-                implicitHeight: Theme.px(32)
-                implicitWidth: Math.max(Theme.px(36), countText.implicitWidth + Theme.px(20))
+                Item { Layout.fillWidth: true }
                 Text {
                     textFormat: Text.PlainText
-                    id: countText
-                    anchors.centerIn: parent
-                    text: row.count
-                    color: Theme.accentText
+                    visible: row.meta !== ""
+                    text: row.meta
+                    color: Theme.muted
                     font.pixelSize: Theme.px(20)
-                    font.weight: Font.Bold
+                }
+            }
+            // The second line has the whole width: the time stands beside
+            // the title.
+            RowLayout {
+                Layout.fillWidth: true
+                visible: row.subtitle !== "" || row.count > 0
+                spacing: Theme.px(10)
+                Text {
+                    Layout.fillWidth: true
+                    text: row.subtitle
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.px(24)
+                    font.italic: row.italic
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+                Rectangle {
+                    visible: row.count > 0
+                    radius: Theme.px(16)
+                    color: Theme.accent
+                    implicitHeight: Theme.px(32)
+                    implicitWidth: Math.max(Theme.px(36), countText.implicitWidth + Theme.px(20))
+                    Text {
+                        textFormat: Text.PlainText
+                        id: countText
+                        anchors.centerIn: parent
+                        text: row.count
+                        color: Theme.accentText
+                        font.pixelSize: Theme.px(20)
+                        font.weight: Font.Bold
+                    }
                 }
             }
         }

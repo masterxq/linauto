@@ -45,6 +45,8 @@ public:
     /// The server sends inline replies to applications on request.
     bool canReply() const { return m_canReply; }
     void reply(uint id, const QString &text);
+    /// Closes the notification at the server, so it leaves the phone's
+    /// own list too, and drops it here.
     void dismiss(uint id);
     void clear();
 

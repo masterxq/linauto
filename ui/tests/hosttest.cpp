@@ -134,6 +134,35 @@ private Q_SLOTS:
         m_privacy->set(QString(), CarPrivacy::Sender);
     }
 
+    void puttingAside()
+    {
+        const QString key = m_host->conversations().first().toMap().value(QStringLiteral("key")).toString();
+        // The SMS service announces the message and notifies about it.
+        Q_EMIT m_sms->conversationChanged({QStringLiteral("015100000001")}, true);
+        m_notifications->Notify(7, QStringLiteral("Spacebar"), 0, QString(), QStringLiteral("Message from Anna"), QStringLiteral("Bring the key"), {},
+                                {{QStringLiteral("desktop-entry"), QStringLiteral("org.kde.spacebar")}}, -1);
+        m_notifications->Notify(8, QStringLiteral("Example"), 0, QString(), QStringLiteral("Anna"), QStringLiteral("Text"), {},
+                                {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}}, -1);
+        QVERIFY(m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
+        QCOMPARE(m_host->pending(), 2);
+        // Put aside: gone from what waits, its notification closed; the
+        // messages stay unread.
+        m_host->dismissSms(key);
+        QVERIFY(!m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
+        QCOMPARE(m_host->conversations().first().toMap().value(QStringLiteral("unread")).toInt(), 2);
+        QCOMPARE(m_host->pending(), 1);
+        QCOMPARE(m_notifications->list().size(), 1);
+        m_host->dismissNotification(8);
+        QCOMPARE(m_host->pending(), 0);
+        QVERIFY(m_notifications->list().isEmpty());
+        // Another message brings the conversation back.
+        Q_EMIT m_sms->conversationChanged({QStringLiteral("015100000001")}, true);
+        QVERIFY(m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
+        // Opening it is seeing it.
+        m_host->openConversation(key);
+        QVERIFY(!m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
+    }
+
     void contentShowsText()
     {
         m_privacy->set(QString(), CarPrivacy::Full);

@@ -75,7 +75,7 @@ Item {
             }
         }
         // All messengers in their fixed order, the one shown marked, with
-        // what waits in the others.
+        // what waits in each.
         Rectangle {
             visible: bar.messenger !== "" && messengers.list.length > 1
             implicitWidth: tabs.implicitWidth + Theme.px(12)
@@ -104,7 +104,7 @@ Item {
                             color: tab.shown ? Theme.accentText : Theme.text
                         }
                         Rectangle {
-                            visible: tab.modelData.unread > 0 && !tab.shown
+                            visible: tab.modelData.unread > 0
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.topMargin: -Theme.px(8)

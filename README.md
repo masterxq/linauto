@@ -55,6 +55,11 @@ Frameworks 6.8 (I18n, Config, People, KCMUtils, CoreAddons, Kirigami at run
 time), extra-cmake-modules and layer-shell-qt. `debian/build.sh` builds the
 Debian packages in a container.
 
+Systems whose sound server is PulseAudio: build `linauto-session` with
+`--no-default-features --features pulseaudio`. PipeWire is then not needed;
+`pactl` and `parec` are needed at run time. The car gets the audio channels,
+but no microphone.
+
 Build option `tuxling` (Cargo feature of `linauto-compositor`, CMake option
 `TUXLING` of the user interface): the compositor offers
 `kde_back_navigation_v1`, so that back from the car reaches applications

@@ -15,28 +15,12 @@ use pw::spa::pod::Pod;
 use pw::stream::{StreamBox, StreamFlags, StreamState};
 use tokio::sync::mpsc;
 
+pub use crate::audio_api::{AudioEvent, SinkSpec};
 use crate::defaultsink::DefaultSink;
-
-/// Events from the PipeWire thread.
-#[derive(Debug)]
-pub enum AudioEvent {
-    /// PCM written by applications to the sink of a car channel.
-    Pcm { channel: u8, data: Vec<u8> },
-    /// A sink stopped being used.
-    SinkIdle { channel: u8 },
-    /// An application started or stopped recording from the microphone.
-    MicWanted(bool),
-}
 
 enum Command {
     MicData(Vec<u8>),
     Quit,
-}
-
-pub struct SinkSpec {
-    pub channel: u8,
-    pub stream: i32,
-    pub format: PcmFormat,
 }
 
 pub struct Audio {

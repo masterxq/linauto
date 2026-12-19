@@ -61,7 +61,7 @@ enabled = true
 microphone = true
 # Pause MPRIS players while the car holds the audio focus.
 pause_players = true
-# The car media output is the configured default output of PipeWire while a
+# The car media output is the configured default output of the sound server while a
 # car is connected; the previous default returns when it leaves, unless
 # another one was chosen meanwhile.
 default_output = true

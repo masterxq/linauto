@@ -6,6 +6,15 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["pipewire"]
+# Audio backend. pipewire: a node per car audio channel and one for the
+# microphone. pulseaudio: for systems whose sound server is PulseAudio; null
+# sinks through pactl and parec, no microphone; used if pipewire is off.
+# Without both the session has no car audio.
+pipewire = ["dep:pipewire"]
+pulseaudio = []
+
 [dependencies]
 anyhow.workspace = true
 log.workspace = true
@@ -19,4 +28,4 @@ linauto-protocol.workspace = true
 linauto-ipc.workspace = true
 linauto-encode.workspace = true
 linauto-capture.workspace = true
-pipewire.workspace = true
+pipewire = { workspace = true, optional = true }

@@ -1,10 +1,19 @@
 //! linauto-session: connects the phone to a car head unit.
 
+#[cfg(feature = "pipewire")]
 mod audio;
+#[cfg(all(not(feature = "pipewire"), feature = "pulseaudio"))]
+#[path = "audio_pulse.rs"]
+mod audio;
+#[cfg(not(any(feature = "pipewire", feature = "pulseaudio")))]
+#[path = "audio_none.rs"]
+mod audio;
+mod audio_api;
 mod bluetooth;
 mod bus;
 mod capture;
 mod config;
+#[cfg(feature = "pipewire")]
 mod defaultsink;
 mod dnd;
 mod mpris;

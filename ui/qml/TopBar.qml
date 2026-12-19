@@ -7,8 +7,8 @@ Item {
     id: bar
     property string section
     property var page
-    // Id of the messenger shown, or "": the others are offered beside the
-    // title.
+    // Id of the messenger shown, or "": all messengers are offered beside
+    // the title, this one marked.
     property string messenger: ""
     signal back()
     signal openMedia()
@@ -74,43 +74,63 @@ Item {
                 onClicked: bar.page.runHeaderAction(modelData)
             }
         }
-        // The other messengers, with what waits there.
-        Repeater {
-            model: bar.messenger !== "" ? messengers.list.filter(m => m.id !== bar.messenger) : []
-            delegate: Rectangle {
-                id: other
-                required property var modelData
-                implicitWidth: Theme.px(80)
-                implicitHeight: Theme.px(80)
-                radius: Theme.px(20)
-                color: otherTap.pressed ? Theme.chip : Theme.surface
-                CarIcon {
-                    anchors.centerIn: parent
-                    source: other.modelData.icon
-                    size: other.modelData.kind === "sms" ? 40 : 56
-                    isMask: other.modelData.kind === "sms"
-                }
-                Rectangle {
-                    visible: other.modelData.unread > 0
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.topMargin: -Theme.px(4)
-                    anchors.rightMargin: -Theme.px(4)
-                    height: Theme.px(30)
-                    width: Math.max(height, otherCount.implicitWidth + Theme.px(16))
-                    radius: height / 2
-                    color: Theme.bad
-                    Text {
-                        id: otherCount
-                        textFormat: Text.PlainText
-                        anchors.centerIn: parent
-                        text: other.modelData.unread > 99 ? "99+" : other.modelData.unread
-                        color: "white"
-                        font.pixelSize: Theme.px(20)
-                        font.weight: Font.Bold
+        // All messengers in their fixed order, the one shown marked, with
+        // what waits in the others.
+        Rectangle {
+            visible: bar.messenger !== "" && messengers.list.length > 1
+            implicitWidth: tabs.implicitWidth + Theme.px(12)
+            implicitHeight: Theme.px(80)
+            radius: Theme.px(22)
+            color: Theme.surface
+            Row {
+                id: tabs
+                anchors.centerIn: parent
+                spacing: Theme.px(6)
+                Repeater {
+                    model: bar.messenger !== "" ? messengers.list : []
+                    delegate: Rectangle {
+                        id: tab
+                        required property var modelData
+                        readonly property bool shown: modelData.id === bar.messenger
+                        width: Theme.px(84)
+                        height: Theme.px(68)
+                        radius: Theme.px(16)
+                        color: shown ? Theme.accent : tabTap.pressed ? Theme.chip : "transparent"
+                        CarIcon {
+                            anchors.centerIn: parent
+                            source: tab.modelData.icon
+                            size: tab.modelData.kind === "sms" ? 38 : 50
+                            isMask: tab.modelData.kind === "sms"
+                            color: tab.shown ? Theme.accentText : Theme.text
+                        }
+                        Rectangle {
+                            visible: tab.modelData.unread > 0 && !tab.shown
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.topMargin: -Theme.px(8)
+                            anchors.rightMargin: -Theme.px(6)
+                            height: Theme.px(30)
+                            width: Math.max(height, tabCount.implicitWidth + Theme.px(16))
+                            radius: height / 2
+                            color: Theme.bad
+                            Text {
+                                id: tabCount
+                                textFormat: Text.PlainText
+                                anchors.centerIn: parent
+                                text: tab.modelData.unread > 99 ? "99+" : tab.modelData.unread
+                                color: "white"
+                                font.pixelSize: Theme.px(20)
+                                font.weight: Font.Bold
+                            }
+                        }
+                        TapHandler {
+                            id: tabTap
+                            enabled: !tab.shown
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: bar.openMessenger(tab.modelData.id)
+                        }
                     }
                 }
-                TapHandler { id: otherTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.openMessenger(other.modelData.id) }
             }
         }
         // What is playing, outside home and media.

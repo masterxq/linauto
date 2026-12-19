@@ -12,6 +12,8 @@ Item {
     signal openNotification(var id)
 
     readonly property bool wide: width > Theme.px(1500)
+    // The missed call the user put aside (number and time).
+    property string callAside: ""
     // The notifications card: unread SMS conversations, the notifications
     // of applications, and the last call if it was missed.
     readonly property var recent: {
@@ -24,7 +26,7 @@ Item {
             items.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
                          icon: n.appIcon, badge: n.appName });
         for (const r of host.recentCalls.slice(0, 1))
-            if (r.missed)
+            if (r.missed && r.number + r.time !== page.callAside)
                 items.push({ kind: "call", number: r.number, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
                              photo: r.photo, initials: r.initials, colour: r.colour });
         return items;
@@ -130,8 +132,15 @@ Item {
                     avatar.colour: modelData.colour || Theme.muted
                     avatar.icon: modelData.kind === "notification" ? (modelData.icon || "notifications") : ""
                     // Swiped to the right: put aside, here and on the phone.
-                    swipeable: modelData.kind === "notification" || (modelData.kind === "sms" && modelData.key !== "")
-                    onDismissed: modelData.kind === "sms" ? host.dismissSms(modelData.key) : host.dismissNotification(modelData.id)
+                    swipeable: modelData.kind !== "sms" || modelData.key !== ""
+                    onDismissed: {
+                        if (modelData.kind === "sms")
+                            host.dismissSms(modelData.key);
+                        else if (modelData.kind === "notification")
+                            host.dismissNotification(modelData.id);
+                        else
+                            page.callAside = modelData.number + modelData.time;
+                    }
                     onClicked: {
                         if (modelData.kind === "sms")
                             page.openConversation(modelData.key);

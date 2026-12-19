@@ -53,12 +53,19 @@ Item {
         target: null
         xAxis.enabled: true
         yAxis.enabled: false
+        dragThreshold: Theme.px(12)
         // The distance the content follows the finger (to the right only).
         readonly property real offset: active ? Math.max(0, activeTranslation.x) : 0
+        // Speed of the finger to the right when last seen (pixels a second).
+        property real speed: 0
+        onCentroidChanged: if (active) speed = centroid.velocity.x
         onActiveChanged: {
-            if (active)
+            if (active) {
+                speed = 0;
                 return;
-            if (content.shift > row.width * 0.3)
+            }
+            // Far enough, or a short quick flick.
+            if (content.shift > Math.min(row.width * 0.25, Theme.px(180)) || (content.shift > Theme.px(30) && speed > Theme.px(500)))
                 row.dismissed();
             content.shift = 0;
         }
@@ -71,7 +78,7 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: Theme.px(24)
         spacing: Theme.px(12)
-        opacity: Math.min(1, content.shift / (row.width * 0.3))
+        opacity: Math.min(1, content.shift / Theme.px(90))
         CarIcon { source: "dialog-ok"; size: 36; color: Theme.good }
         Text {
             textFormat: Text.PlainText

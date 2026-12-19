@@ -1,3 +1,12 @@
+linauto (0.6.1) unstable; urgency=medium
+
+  * Applications of the category "messaging" (X-Linauto-Categories,
+    templates and projection) are not offered while "do not disturb" is
+    on; unknown categories are ignored.
+  * X-Linauto-Icon: an optional icon of an application for the car.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 10:07:29 +0100
+
 linauto (0.6.0) unstable; urgency=medium
 
   * More phones and head units: transport tcp-listen for a relay to a

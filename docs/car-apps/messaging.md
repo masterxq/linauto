@@ -64,3 +64,10 @@ private. The application never learns the setting; it cannot loosen it.
    and the list.
 6. `ResolveConversation(id)` returns `/chat/<id>`.
 7. `Invalidated` for the list and the open chat when messages arrive.
+
+## The SMS application
+
+The car user interface has an SMS section of its own for an SMS application without screens for the car (it reads
+the conversations from the service of Spacebar). Once the SMS application (`org.kde.spacebar`) is a template
+application itself, the built-in section steps back: the application is a messenger like any other, and its
+notifications lead into its conversations.

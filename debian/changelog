@@ -1,3 +1,12 @@
+linauto (0.8.0) unstable; urgency=medium
+
+  * An SMS application that is a car application itself (org.kde.spacebar
+    with org.linauto.CarApp1) replaces the built-in SMS section.
+  * Opened is read: the host activates the mark-read action of a
+    conversation or message when it shows the content; no button for it.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 13:10:00 +0100
+
 linauto (0.7.0) unstable; urgency=medium
 
   * The messages place opens the messenger the user chose (SMS or an

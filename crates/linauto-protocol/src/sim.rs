@@ -89,6 +89,19 @@ impl HeadUnitConfig {
             ..Self::new(tls)
         }
     }
+
+    /// Offer of a head unit that shows the picture in a part of its
+    /// display: one mode with margins on both sides (1024x552 visible),
+    /// and the whole picture announced as touch screen although positions
+    /// come within the visible part (as offered by an aftermarket radio).
+    pub fn padded(tls: TlsConfig) -> Self {
+        Self {
+            video_modes: vec![SimVideoMode { resolution: 2, frame_rate: ids::frame_rate::FPS_30, margins: (256, 168), density: 160 }],
+            video_max_unacked: 16,
+            touchscreen: (1280, 720),
+            ..Self::new(tls)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

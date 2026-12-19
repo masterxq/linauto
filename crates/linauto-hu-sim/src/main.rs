@@ -93,7 +93,7 @@ fn main() -> Result<()> {
     let mut audio_dir: Option<PathBuf> = None;
     let mut script = Vec::new();
     let mut tone = true;
-    let mut wide = false;
+    let mut profile = String::from("small");
     let mut mute = false;
     let mut reset_at: Option<f64> = None;
     let mut version: Option<(u16, u16)> = None;
@@ -114,11 +114,7 @@ fn main() -> Result<()> {
             "--video-out" => video_out = Some(v()?.into()),
             "--audio-dir" => audio_dir = Some(v()?.into()),
             "--no-tone" => tone = false,
-            "--profile" => match v()?.as_str() {
-                "wide" => wide = true,
-                "small" => wide = false,
-                other => anyhow::bail!("unknown profile {other}"),
-            },
+            "--profile" => profile = v()?,
             "--at" => script.push(parse_action(&v()?)?),
             "--mute" => mute = true,
             "--reset-at" => reset_at = Some(v()?.parse()?),
@@ -143,11 +139,12 @@ fn main() -> Result<()> {
             "-h" | "--help" => {
                 println!(
                     "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID|port:PATH]\n\
-                     \x20      [--video-out FILE] [--profile small|wide]\
+                     \x20      [--video-out FILE] [--profile small|wide|padded]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
-                     profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720\n\
+                     profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720,\n\
+                     \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
                      actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
@@ -199,7 +196,12 @@ fn main() -> Result<()> {
         log::info!("silent: nothing sent, nothing read");
         return hung(&sock, t0, reset_at);
     }
-    let mut hc = if wide { HeadUnitConfig::wide(tls) } else { HeadUnitConfig::new(tls) };
+    let mut hc = match profile.as_str() {
+        "small" => HeadUnitConfig::new(tls),
+        "wide" => HeadUnitConfig::wide(tls),
+        "padded" => HeadUnitConfig::padded(tls),
+        other => anyhow::bail!("unknown profile {other}"),
+    };
     if let Some(v) = version {
         hc.version = v;
     }

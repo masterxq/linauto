@@ -138,6 +138,25 @@ fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video, display: Option<(u3
     }
 }
 
+/// The range of the touch coordinates of the car, which the visible part of
+/// the picture covers.
+///
+/// Cars announce a touch screen of the size of their display and send
+/// positions on it; the visible part of the picture fills the display.
+/// Some head units announce the size of the whole picture instead and send
+/// positions within its visible part. With a mode without margins both are
+/// the same.
+fn touch_area(setting: config::TouchArea, announced: Option<(u32, u32)>, mode: &VideoModeInfo) -> (u32, u32) {
+    let visible = (mode.width.saturating_sub(mode.width_margin), mode.height.saturating_sub(mode.height_margin));
+    let announced = announced.filter(|a| a.0 > 0 && a.1 > 0);
+    match (setting, announced) {
+        (config::TouchArea::Visible, _) | (_, None) => visible,
+        (config::TouchArea::Announced, Some(a)) => a,
+        (config::TouchArea::Auto, Some(a)) if a == (mode.width, mode.height) => visible,
+        (config::TouchArea::Auto, Some(a)) => a,
+    }
+}
+
 /// A compositor that ended is started again after this pause.
 const SOURCE_RESTART: Duration = Duration::from_secs(2);
 
@@ -730,7 +749,8 @@ async fn session_inner(
                                 None
                             }
                         };
-                        touch_size = display.or(Some((mode.width - mode.width_margin, mode.height - mode.height_margin)));
+                        touch_size = Some(touch_area(cfg.input.touch_area, display, &mode));
+                        log::info!("touches of the car: within {:?} (announced {display:?})", touch_size.unwrap_or_default());
                         phone.open_channel(vs.channel)?;
                         let mut stream = stream::VideoStream::new(vs.channel);
                         stream.set_blocked(locked && !cfg.policy.project_while_locked);
@@ -959,5 +979,20 @@ mod tests {
         assert_eq!(choose_mode(&offer, &cfg, None).unwrap().index, 0);
         let small = config::Video { max_width: 1280, max_height: 720, ..config::Video::default() };
         assert_eq!(choose_mode(&offer, &small, Some((1920, 720))).unwrap().index, 1);
+    }
+
+    #[test]
+    fn touch_range() {
+        use config::TouchArea::*;
+        // Display announced: positions on the display.
+        assert_eq!(touch_area(Auto, Some((1920, 720)), &mode(0, 1920, 1080, 360)), (1920, 720));
+        assert_eq!(touch_area(Auto, Some((1024, 600)), &mode(0, 800, 480, 0)), (1024, 600));
+        // Whole picture announced: positions within the visible part.
+        let padded = VideoModeInfo { width_margin: 256, ..mode(0, 1280, 720, 168) };
+        assert_eq!(touch_area(Auto, Some((1280, 720)), &padded), (1024, 552));
+        assert_eq!(touch_area(Announced, Some((1280, 720)), &padded), (1280, 720));
+        assert_eq!(touch_area(Visible, Some((1920, 720)), &padded), (1024, 552));
+        assert_eq!(touch_area(Auto, None, &padded), (1024, 552));
+        assert_eq!(touch_area(Auto, Some((0, 0)), &mode(0, 800, 480, 0)), (800, 480));
     }
 }

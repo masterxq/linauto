@@ -13,6 +13,7 @@ pub struct Config {
     pub transport: Transport,
     pub video: Video,
     pub audio: Audio,
+    pub input: Input,
     pub bluetooth: Bluetooth,
     pub policy: Policy,
     pub capture: Capture,
@@ -27,6 +28,7 @@ impl Default for Config {
             transport: Transport::default(),
             video: Video::default(),
             audio: Audio::default(),
+            input: Input::default(),
             bluetooth: Bluetooth::default(),
             policy: Policy::default(),
             capture: Capture::default(),
@@ -153,6 +155,26 @@ impl Default for Audio {
     fn default() -> Self {
         Self { enabled: true, microphone: true, pause_players: true, default_output: true }
     }
+}
+
+/// The coordinate range of the touches a car sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TouchArea {
+    /// The touch screen the car announces, unless that is the whole
+    /// picture of a video mode with margins: then the visible part.
+    #[default]
+    Auto,
+    /// Always the announced touch screen.
+    Announced,
+    /// Always the visible part of the picture.
+    Visible,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Input {
+    pub touch_area: TouchArea,
 }
 
 /// Pairing with the Bluetooth of the car over the car connection.

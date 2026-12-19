@@ -66,6 +66,16 @@ pause_players = true
 # another one was chosen meanwhile.
 default_output = true
 
+[input]
+# Coordinate range of the touches the car sends.
+# auto:      the touch screen the car announces; if that is the whole picture
+#            of a video mode with margins, the visible part of the picture
+# announced: always the announced touch screen
+# visible:   always the visible part of the picture
+# Touches that land beside the finger, the more the further from the top
+# left corner, are a sign of the wrong range.
+touch_area = "auto"
+
 [bluetooth]
 # Phone calls reach the car over Bluetooth, not over the car connection. A
 # car that offers it is asked to pair, and is connected. Nothing happens

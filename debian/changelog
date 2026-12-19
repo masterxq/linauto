@@ -1,3 +1,17 @@
+linauto (0.7.0) unstable; urgency=medium
+
+  * The messages place opens the messenger the user chose (SMS or an
+    application of the category "messaging"); with several the car asks
+    once. The other messengers are offered beside the one shown. Setting
+    in the car and in the settings module.
+  * The envelope section shows SMS only; notifications have a section of
+    their own behind the card "Notifications" of the start screen, with
+    their number at the home button.
+  * "Do not disturb" removes the messages place and the notifications
+    card.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 10:30:00 +0100
+
 linauto (0.6.1) unstable; urgency=medium
 
   * Applications of the category "messaging" (X-Linauto-Categories,

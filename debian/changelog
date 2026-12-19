@@ -10,8 +10,8 @@ linauto (0.7.0) unstable; urgency=medium
   * "Do not disturb" removes the messages place and the notifications
     card.
   * Notifications are put aside by swiping them to the right or with
-    "Hide"; an opened one is put aside when the user leaves it. That
-    closes them on the phone too; the messages stay unread in their
+    "Hide", and when they led into the conversation of their
+    application. That closes them on the phone too; the messages stay unread in their
     applications. Unread SMS behave the same. Long texts scroll, and the
     rows show more of the preview.
   * "Only the sender" hides what appears by itself (lists, notices, the

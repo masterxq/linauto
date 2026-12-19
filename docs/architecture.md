@@ -239,8 +239,8 @@ history. The levels are those of the lock screen:
 | Only the application | name of the application, "new notification" | one entry "SMS" with the number of new messages | "Call" without caller, no call lists |
 | Nothing | not shown | not shown, not counted | "Call" without caller, no call lists |
 
-- A notification is put aside by swiping its row to the right or with "Hide"; one the user opened is put
-  aside when the user leaves it. The car asks the notification server to close it, so it leaves the
+- A notification is put aside by swiping its row to the right or with "Hide", and when it led into the
+  conversation of its application; looking at it in the notifications section leaves it where it is. The car asks the notification server to close it, so it leaves the
   phone's list as well. The message it announced stays unread in its application. An SMS conversation
   with unread messages behaves the same: put aside, it stays out of the notifications until another
   message arrives.

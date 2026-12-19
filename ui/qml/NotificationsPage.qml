@@ -14,29 +14,20 @@ Item {
     property var selectedNotification: null
     readonly property bool canGoBack: false
 
-    // What the user opened is seen: leaving it puts it aside, here and on
-    // the phone.
-    function leave() {
-        const seen = selectedNotification;
-        selectedNotification = null;
-        if (seen !== null)
-            host.dismissNotification(seen.id);
-    }
+    // Looking at a notification does not put it aside: only "Hide" and
+    // the swipe do.
     function back() {
         if (selectedNotification !== null) {
-            leave();
+            selectedNotification = null;
             return true;
         }
         return false;
     }
     function openNotification(id) {
-        if (selectedNotification !== null && selectedNotification.id !== id)
-            leave();
         // Opened by the user: with its content from "only the sender" on.
         const n = host.openedNotification(id);
         selectedNotification = n.id !== undefined ? n : null;
     }
-    onVisibleChanged: if (!visible) leave()
 
     Connections {
         target: host
@@ -166,7 +157,11 @@ Item {
                     CarButton {
                         icon: "dialog-ok"
                         text: i18nc("@action:button put a notification aside", "Hide")
-                        onClicked: page.leave()
+                        onClicked: {
+                            const id = page.selectedNotification.id;
+                            page.selectedNotification = null;
+                            host.dismissNotification(id);
+                        }
                     }
                 }
             }

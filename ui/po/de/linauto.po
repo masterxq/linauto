@@ -740,3 +740,53 @@ msgstr "Größe auf %1:"
 msgctxt "@info a car without a name"
 msgid "a car"
 msgstr "einem Auto"
+
+#: kcm/ui/main.qml
+msgctxt "@title:group"
+msgid "Connection to the car"
+msgstr "Verbindung zum Auto"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Without a cable:"
+msgstr "Ohne Kabel:"
+
+#: kcm/ui/main.qml
+msgctxt "@option:check"
+msgid "Connect over the Wi-Fi of the car"
+msgstr "Über das WLAN des Autos verbinden"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "When a cable is plugged in:"
+msgstr "Wenn ein Kabel steckt:"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox cable"
+msgid "Use the cable"
+msgstr "Das Kabel benutzen"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox cable"
+msgid "Stay wireless, only charge"
+msgstr "Kabellos bleiben, nur laden"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Switch on for the car:"
+msgstr "Fürs Auto einschalten:"
+
+#: kcm/ui/main.qml
+msgctxt "@option:check"
+msgid "Wi-Fi, when the car connects without a cable"
+msgstr "WLAN, wenn das Auto sich ohne Kabel verbindet"
+
+#: kcm/ui/main.qml
+msgctxt "@option:check"
+msgid "Bluetooth, when the car is connected by cable"
+msgstr "Bluetooth, wenn das Auto per Kabel verbunden ist"
+
+#: kcm/ui/main.qml
+msgctxt "@info"
+msgid "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth."
+msgstr "Was fürs Auto eingeschaltet wurde, wird nach dem Ende der Verbindung wieder ausgeschaltet. Telefonate im Auto brauchen Bluetooth."

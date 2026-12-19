@@ -20,11 +20,16 @@
 #accessory_timeout = 10
 #reattach_timeout = 3
 
+# The normal gadget carries the product name of the accessory device while
+# this service runs: a car shows the name it saw first, and that should be
+# the one it sees over Bluetooth
+#name_gadget = true
+
 [accessory]
-# USB strings of the accessory device; empty serial: that of the system
-# gadget
+# USB strings of the accessory device; empty product: the host name; empty
+# serial: that of the system gadget
 #manufacturer = "Linux"
-#product = "Linux phone"
+#product = ""
 #serial = ""
 
 [capture]

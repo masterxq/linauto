@@ -239,6 +239,15 @@ pub fn remove_function(g: &Gadget, ffs_name: &str) {
 }
 
 /// Serial number of a gadget (English strings).
+pub fn product(g: &Gadget) -> Option<String> {
+    read(g.dir.join("strings/0x409/product"))
+}
+
+/// Sets the product name; only an unbound gadget takes it.
+pub fn set_product(g: &Gadget, name: &str) -> Result<()> {
+    write(g.dir.join("strings/0x409/product"), name)
+}
+
 pub fn serial(g: &Gadget) -> Option<String> {
     read(g.dir.join("strings/0x409/serialnumber")).filter(|s| !s.is_empty())
 }

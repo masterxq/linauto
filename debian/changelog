@@ -1,3 +1,24 @@
+linauto (0.9.0) unstable; urgency=medium
+
+  * Cars without a cable: a car that offers it is served over its own
+    Wi-Fi. The phone joins that network while the car is connected.
+  * Settings page: allow the wireless way, what a plugged cable does (take
+    over, or only charge), switch Wi-Fi and Bluetooth on for the car.
+  * A car is never served on both ways at once; after the cable is
+    unplugged the wireless way comes back by itself.
+  * Bluetooth that is off is switched on for a car on the cable and off
+    again afterwards; an adapter that was switched on accepts connections.
+  * The car is told the host name on every way (session, USB product name).
+  * Pairing over the car connection: the car is told the result of the
+    number comparison (it waited for it and gave up).
+  * Calls of every SIM are shown; a new call goes out through the SIM
+    chosen for calls on the phone.
+  * A car that is connected over Bluetooth already is not asked to connect
+    again (the request could stay unanswered and block later ones).
+  * capture.probe_sensors: request sensors the car does not list.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 19 Dec 2026 22:00:00 +0100
+
 linauto (0.8.0) unstable; urgency=medium
 
   * An SMS application that is a car application itself (org.kde.spacebar

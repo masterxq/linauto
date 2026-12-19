@@ -1,8 +1,9 @@
 # linauto-session configuration. System defaults: /etc/linauto/session.toml,
 # user settings: ~/.config/linauto/session.toml (keys override the system file).
 
-# Name shown by the car.
-device_name = "Linux phone"
+# Name shown by the car; empty: the host name, which is also the name the
+# car sees over Bluetooth.
+device_name = ""
 
 [identity]
 # Certificate (PEM) and private key
@@ -88,6 +89,12 @@ enabled = true
 # off:      never pair from here; a car paired by hand is still connected
 pairing = "verified"
 
+# Bluetooth that is switched off is switched on while a car is connected
+# over the cable, and off again afterwards
+switch_on = true
+
+# The values of [wireless] and bluetooth.switch_on are the defaults of the
+# settings page; what the user chooses there counts.
 [wireless]
 # A car that offers the car connection without a cable is served over its
 # own Wi-Fi: the phone joins that network while the car is connected (never
@@ -95,6 +102,13 @@ pairing = "verified"
 # that is not in use. Needs the transport "usb" and the car connected over
 # Bluetooth.
 enabled = true
+# false: a cable to the car takes over when it is plugged in, and the car is
+#        served over its Wi-Fi again once the cable is gone
+# true:  the cable only charges while the car is served over its Wi-Fi
+preferred = false
+# Wi-Fi that is switched off is switched on for the car, and off again
+# afterwards
+switch_wifi_on = true
 
 [policy]
 # Accept a car only after the phone was unlocked once since the session

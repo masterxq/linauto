@@ -36,7 +36,7 @@ impl Default for Config {
             policy: Policy::default(),
             capture: Capture::default(),
             history: History::default(),
-            device_name: "Linux phone".into(),
+            device_name: String::new(),
         }
     }
 }
@@ -200,11 +200,14 @@ pub struct Bluetooth {
     /// Pair and connect the Bluetooth of the car (phone calls use it).
     pub enabled: bool,
     pub pairing: Pairing,
+    /// Bluetooth that is switched off is switched on while a car is
+    /// connected over the cable, and off again afterwards.
+    pub switch_on: bool,
 }
 
 impl Default for Bluetooth {
     fn default() -> Self {
-        Self { enabled: true, pairing: Pairing::Verified }
+        Self { enabled: true, pairing: Pairing::Verified, switch_on: true }
     }
 }
 
@@ -245,12 +248,71 @@ impl Default for History {
 #[serde(default, deny_unknown_fields)]
 pub struct Wireless {
     pub enabled: bool,
+    /// A cable to the car only charges while the car is served over its
+    /// Wi-Fi; otherwise the cable takes over when it is plugged in.
+    pub preferred: bool,
+    /// Wi-Fi that is switched off is switched on for the car, and off again
+    /// afterwards.
+    pub switch_wifi_on: bool,
 }
 
 impl Default for Wireless {
     fn default() -> Self {
-        Self { enabled: true }
+        Self { enabled: true, preferred: false, switch_wifi_on: true }
     }
+}
+
+/// What the user chose for the ways to the car. The settings page writes
+/// it to its own file (`linauto/uirc`, group `Connection`); a key that is
+/// missing there has the value of the configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub wireless: bool,
+    pub prefer_wireless: bool,
+    pub wifi_on: bool,
+    pub bluetooth_on: bool,
+}
+
+impl Choice {
+    pub fn load(cfg: &Config) -> Self {
+        let text = std::fs::read_to_string(config_home().join("linauto/uirc")).unwrap_or_default();
+        Self::parse(cfg, &text)
+    }
+
+    fn parse(cfg: &Config, text: &str) -> Self {
+        let mut c = Choice {
+            wireless: cfg.wireless.enabled,
+            prefer_wireless: cfg.wireless.preferred,
+            wifi_on: cfg.wireless.switch_wifi_on,
+            bluetooth_on: cfg.bluetooth.switch_on,
+        };
+        let mut ours = false;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                ours = line == "[Connection]";
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=').filter(|_| ours) else { continue };
+            let Ok(value) = value.trim().parse::<bool>() else { continue };
+            match key.trim() {
+                "Wireless" => c.wireless = value,
+                "PreferWireless" => c.prefer_wireless = value,
+                "SwitchWifiOn" => c.wifi_on = value,
+                "SwitchBluetoothOn" => c.bluetooth_on = value,
+                _ => {}
+            }
+        }
+        // Without the wireless way there is nothing to prefer.
+        c.prefer_wireless &= c.wireless;
+        c
+    }
+}
+
+fn config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Recording of car connections for analysis (see `linauto-capture`).
@@ -330,6 +392,9 @@ impl Config {
             merge(&mut merged, table);
         }
         let mut c = Config::deserialize(toml::Value::Table(merged)).context("invalid configuration")?;
+        if c.device_name.is_empty() {
+            c.device_name = linauto_ipc::host_name();
+        }
         for p in [&mut c.identity.cert, &mut c.identity.key] {
             *p = expand_home(p);
         }
@@ -384,6 +449,17 @@ mod tests {
         assert_eq!(c.video.max_height, 720);
         assert!(!c.policy.require_unlock && c.policy.project_while_locked);
         assert!(c.capture.enabled && c.capture.max_total_mb == 50 && c.capture.video_seconds == 10);
+    }
+
+    #[test]
+    fn choices_of_the_settings_page() {
+        let cfg = Config::default();
+        let d = Choice::parse(&cfg, "");
+        assert_eq!(d, Choice { wireless: true, prefer_wireless: false, wifi_on: true, bluetooth_on: true });
+        let c = Choice::parse(&cfg, "[Display]\nWireless=false\n[Connection]\nPreferWireless=true\nSwitchWifiOn = false\n[Other]\nSwitchBluetoothOn=false\n");
+        assert_eq!(c, Choice { wireless: true, prefer_wireless: true, wifi_on: false, bluetooth_on: true });
+        let off = Choice::parse(&cfg, "[Connection]\nWireless=false\nPreferWireless=true\n");
+        assert!(!off.wireless && !off.prefer_wireless);
     }
 
     #[test]

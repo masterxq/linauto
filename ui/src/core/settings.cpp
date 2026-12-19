@@ -3,6 +3,9 @@
 
 #include <KConfigGroup>
 #include <KLocalizedString>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -106,6 +109,64 @@ void Settings::setMessenger(const QString &id)
     m_config->group(QStringLiteral("Messages")).writeEntry("Messenger", id);
     m_config->sync();
     Q_EMIT changed();
+}
+
+// The defaults are those of the session service (session.toml).
+bool Settings::connection(const char *key, bool fallback) const
+{
+    return m_config->group(QStringLiteral("Connection")).readEntry(key, fallback);
+}
+
+void Settings::setConnection(const char *key, bool fallback, bool on)
+{
+    if (on == connection(key, fallback))
+        return;
+    m_config->group(QStringLiteral("Connection")).writeEntry(key, on);
+    m_config->sync();
+    // The session service follows at once.
+    QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(QStringLiteral("org.linauto.Session"), QStringLiteral("/org/linauto/Session"),
+                                                                           QStringLiteral("org.linauto.Session1"), QStringLiteral("ReloadSettings")));
+    Q_EMIT changed();
+}
+
+bool Settings::wireless() const
+{
+    return connection("Wireless", true);
+}
+
+void Settings::setWireless(bool on)
+{
+    setConnection("Wireless", true, on);
+}
+
+bool Settings::preferWireless() const
+{
+    return wireless() && connection("PreferWireless", false);
+}
+
+void Settings::setPreferWireless(bool on)
+{
+    setConnection("PreferWireless", false, on);
+}
+
+bool Settings::switchWifiOn() const
+{
+    return connection("SwitchWifiOn", true);
+}
+
+void Settings::setSwitchWifiOn(bool on)
+{
+    setConnection("SwitchWifiOn", true, on);
+}
+
+bool Settings::switchBluetoothOn() const
+{
+    return connection("SwitchBluetoothOn", true);
+}
+
+void Settings::setSwitchBluetoothOn(bool on)
+{
+    setConnection("SwitchBluetoothOn", true, on);
 }
 
 static const QLatin1String CarGroup("Car ");

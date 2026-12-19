@@ -61,7 +61,10 @@ flowchart LR
   connection (`bluetooth.pairing`). While a pairing may happen, that agent is the default agent of
   BlueZ, so that it is asked whichever side starts; requests of other devices are refused for that
   time. Then the car is connected. A pairing the car denies is tested with its key and, if the key is
-  refused, removed and made again. Nothing happens while Bluetooth is switched off.
+  refused, removed and made again. Bluetooth that is switched off is switched on for a car on the cable
+  and off again when the connection ends (`bluetooth.switch_on`); otherwise nothing happens while it is
+  off. An adapter that was switched on does not accept connections by itself on every system, so the
+  session sets that as well.
 - **Without a cable.** A car that can serve the phone over its own Wi-Fi offers a Bluetooth serial
   service. Whenever such a car is connected over Bluetooth, the session asks it for the channel of that
   service and connects it: the car asks for the version, the phone answers with its version and a name
@@ -70,9 +73,23 @@ flowchart LR
   name and key of its Wi-Fi. The session joins that network through
   NetworkManager for the time of the connection only (not saved, never the default route, on a Wi-Fi
   device that is not in use if there is one), connects the address, and from there on the connection is
-  the same as over USB. The network is left when the connection ends (`wireless.enabled`). During
-  that time a cable to the car only charges: accessory requests are not answered. While a car is
-  served over the cable the serial service is left, and connected anew afterwards.
+  the same as over USB. The network is left when the connection ends (`wireless.enabled`). The
+  session first looks for the network on the channel the car named with its version, which spares the
+  search over all channels. Wi-Fi that is switched off is switched on for that time and off again
+  afterwards (`wireless.switch_wifi_on`). The car connects the phone over Bluetooth, so the adapter
+  is made to accept connections while a car that offers the service is paired.
+- **Cable and Wi-Fi.** A car is never served on both ways at once: a phone that answered the car on the
+  cable while it is served over Wi-Fi would be a second device to it. Accessory requests are therefore
+  not answered during a wireless connection. If the cable is to take over (the default,
+  `wireless.preferred = false`), the session ends the wireless connection when the car asks on the
+  cable, and the gadget service makes the car ask again; otherwise the cable only charges. A link to
+  the serial service that was there while the cable was used does not start the car again, so it is
+  left for that time. It is made anew once the cable is unplugged, not earlier: otherwise the two ways
+  would take turns. What the user chooses on the settings page (file `linauto/uirc`, group
+  `Connection`) counts over the configuration and takes effect at once.
+- **One name.** The car is told the host name on every way: as the name of the session, as the USB
+  product name of the accessory device and of the normal gadget (`name_gadget` of the gadget service),
+  and it sees it as the Bluetooth name. A car shows the name it saw first.
 - **Residency.** Session, compositor and user interface keep running between cars; only the encoder
   devices are opened per connection, and the data sources of the user interface are active only while a
   car is connected.

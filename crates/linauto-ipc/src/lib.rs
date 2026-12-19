@@ -6,6 +6,16 @@
 
 pub mod usbd;
 
+/// The name of this device on the network; cars are told the same name on
+/// every way they see the phone.
+pub fn host_name() -> String {
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    match name.trim() {
+        "" | "localhost" => "Linux phone".into(),
+        n => n.into(),
+    }
+}
+
 /// Environment variable naming the inherited socket file descriptor.
 pub const FD_ENV: &str = "LINAUTO_IPC_FD";
 

@@ -77,6 +77,10 @@ pub enum FromUsbd {
     Detached,
     /// The service refused the connection.
     Denied(String),
+    /// A car asked for accessory mode over the cable while the session was
+    /// not ready; it is not answered. The session may end what it is doing
+    /// and report ready: the service then makes the car ask again.
+    Asked,
 }
 
 const T_READY: u8 = 1;
@@ -85,6 +89,7 @@ const T_ENDED: u8 = 3;
 const T_ATTACHED: u8 = 0x81;
 const T_DETACHED: u8 = 0x82;
 const T_DENIED: u8 = 0x83;
+const T_ASKED: u8 = 0x84;
 
 fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend(s.bytes().filter(|&b| b != 0));
@@ -135,6 +140,7 @@ impl FromUsbd {
                 out.push(T_DENIED);
                 put_str(&mut out, r);
             }
+            FromUsbd::Asked => out.push(T_ASKED),
         }
         out
     }
@@ -152,6 +158,7 @@ impl FromUsbd {
             }
             T_DETACHED if rest.is_empty() => Some(FromUsbd::Detached),
             T_DENIED => Some(FromUsbd::Denied(strings(rest, 1)?.remove(0))),
+            T_ASKED if rest.is_empty() => Some(FromUsbd::Asked),
             _ => None,
         }
     }
@@ -256,7 +263,7 @@ mod tests {
             uri: "u".into(),
             serial: "s".into(),
         };
-        for m in [FromUsbd::Attached(c), FromUsbd::Detached, FromUsbd::Denied("no".into())] {
+        for m in [FromUsbd::Attached(c), FromUsbd::Detached, FromUsbd::Denied("no".into()), FromUsbd::Asked] {
             assert_eq!(FromUsbd::decode(&m.encode()), Some(m));
         }
         assert_eq!(FromUsbd::decode(&[T_ATTACHED, b'a', 0]), None);

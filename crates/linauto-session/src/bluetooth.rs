@@ -20,7 +20,10 @@
 //! A pairing the phone has but the car denies is tested with its key: if
 //! the key works (or the car renews the pairing in answer) it is kept,
 //! otherwise it is removed and made again.
-//! Nothing is done while Bluetooth is switched off.
+//! Bluetooth that is switched off is switched on for a car on the cable if
+//! the user allows it, and off again when the connection ends; otherwise
+//! nothing is done while it is off. An adapter that was switched on does
+//! not accept connections by itself on every system, so that is set too.
 
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -65,21 +68,28 @@ pub struct Bluetooth {
     replies: mpsc::UnboundedSender<Reply>,
     auth: watch::Sender<Option<String>>,
     task: tokio::task::JoinHandle<()>,
+    switched: Switched,
 }
+
+/// The adapter this session switched on, and whether the radio switch was
+/// released for it.
+type Switched = std::sync::Arc<std::sync::Mutex<Option<(OwnedObjectPath, bool)>>>;
 
 impl Bluetooth {
     /// Starts the work for a car with the Bluetooth address `car` once its
     /// channel is open.
-    pub fn start(car: String, methods: Vec<i32>, pairing: Pairing, requests: mpsc::UnboundedSender<Request>) -> Self {
+    pub fn start(car: String, methods: Vec<i32>, pairing: Pairing, switch_on: bool, requests: mpsc::UnboundedSender<Request>) -> Self {
+        let switched = Switched::default();
+        let sw = switched.clone();
         let (replies, reply_rx) = mpsc::unbounded_channel();
         let (auth, auth_rx) = watch::channel(None);
         let task = tokio::spawn(async move {
-            match run(&car, &methods, pairing, requests, reply_rx, auth_rx).await {
+            match run(&car, &methods, pairing, switch_on.then_some(sw), requests, reply_rx, auth_rx).await {
                 Ok(()) => {}
                 Err(e) => log::warn!("bluetooth: {e:#}"),
             }
         });
-        Self { replies, auth, task }
+        Self { replies, auth, task, switched }
     }
 
     pub fn on_pairing_response(&self, status: i32, already_paired: bool) {
@@ -96,6 +106,22 @@ impl Drop for Bluetooth {
         // Ends a pairing in progress: BlueZ cancels it when the caller
         // leaves the bus, and drops the agent.
         self.task.abort();
+        if let Some((adapter, released)) = self.switched.lock().ok().and_then(|mut s| s.take()) {
+            tokio::spawn(async move {
+                let r = async {
+                    let conn = Connection::system().await?;
+                    AdapterProxy::builder(&conn).path(&adapter).build().await?.set_powered(false).await
+                }
+                .await;
+                if released {
+                    radio_switch(true);
+                }
+                match r {
+                    Ok(()) => log::info!("bluetooth: switched off again"),
+                    Err(e) => log::warn!("bluetooth: switching off again: {e}"),
+                }
+            });
+        }
     }
 }
 
@@ -122,6 +148,76 @@ trait Device {
 #[proxy(interface = "org.bluez.Adapter1", default_service = "org.bluez")]
 trait Adapter {
     fn remove_device(&self, device: &ObjectPath<'_>) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn powered(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn set_powered(&self, powered: bool) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn connectable(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn set_connectable(&self, connectable: bool) -> zbus::Result<()>;
+}
+
+/// Blocks or releases the radio switch of Bluetooth (the kernel's rfkill),
+/// which a desktop sets when the user switches Bluetooth off.
+fn radio_switch(block: bool) -> bool {
+    use std::io::Write;
+    const TYPE_BLUETOOTH: u8 = 2;
+    const OP_CHANGE_ALL: u8 = 3;
+    // struct rfkill_event { u32 idx; u8 type; u8 op; u8 soft; u8 hard; }
+    let event = [0, 0, 0, 0, TYPE_BLUETOOTH, OP_CHANGE_ALL, block as u8, 0];
+    std::fs::OpenOptions::new().write(true).open("/dev/rfkill").and_then(|mut f| f.write_all(&event)).is_ok()
+}
+
+/// Makes a powered adapter accept connections: the car connects the phone,
+/// not the other way round. Not every system sets this when Bluetooth is
+/// switched on.
+pub(crate) async fn accept_connections(conn: &Connection, adapter: &OwnedObjectPath) {
+    let r = async {
+        let a = AdapterProxy::builder(conn).path(adapter).cache_properties(zbus::proxy::CacheProperties::No).build().await?;
+        if a.powered().await? && !a.connectable().await? {
+            a.set_connectable(true).await?;
+            log::info!("bluetooth: the adapter accepts connections now");
+        }
+        Ok::<_, zbus::Error>(())
+    }
+    .await;
+    if let Err(e) = r {
+        log::debug!("bluetooth: making the adapter accept connections: {e}");
+    }
+}
+
+/// Switches on the first adapter and notes it in `switched`.
+async fn switch_on(conn: &Connection, switched: &Switched) -> Result<()> {
+    let objects = ObjectManagerProxy::new(conn).await?.get_managed_objects().await.context("asking BlueZ for its objects")?;
+    let mut adapters: Vec<&OwnedObjectPath> = objects.iter().filter(|(_, i)| i.contains_key("org.bluez.Adapter1")).map(|(p, _)| p).collect();
+    adapters.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let Some(path) = adapters.into_iter().next().cloned() else { bail!("no Bluetooth adapter") };
+    let adapter = AdapterProxy::builder(conn).path(&path).cache_properties(zbus::proxy::CacheProperties::No).build().await?;
+    let mut released = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        if adapter.powered().await.unwrap_or(false) {
+            break;
+        }
+        if let Err(e) = adapter.set_powered(true).await {
+            // Blocked by the radio switch: release it once, BlueZ follows.
+            if !released && radio_switch(false) {
+                released = true;
+            } else if tokio::time::Instant::now() > deadline {
+                bail!("switching Bluetooth on: {e}");
+            }
+        }
+        if tokio::time::Instant::now() > deadline {
+            bail!("Bluetooth did not come on");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    log::info!("bluetooth: switched on for the car");
+    if let Ok(mut s) = switched.lock() {
+        *s = Some((path, released));
+    }
+    Ok(())
 }
 
 #[proxy(interface = "org.bluez.AgentManager1", default_service = "org.bluez", default_path = "/org/bluez")]
@@ -424,6 +520,12 @@ async fn connect(conn: &Connection, device: &OwnedObjectPath) {
         Ok(d) => d,
         Err(e) => return log::warn!("bluetooth: {e}"),
     };
+    // A car that is connected already brings up the rest by itself; asking
+    // BlueZ to connect on top of that can stay unanswered and then blocks
+    // every later request for this device.
+    if dev.connected().await.unwrap_or(false) {
+        return log::info!("bluetooth: car connected already");
+    }
     match tokio::time::timeout(CONNECT_TIMEOUT, dev.connect()).await {
         Ok(Ok(())) => log::info!("bluetooth: car connected"),
         Ok(Err(e)) if e.to_string().contains("AlreadyConnected") => log::info!("bluetooth: car connected already"),
@@ -437,15 +539,22 @@ async fn run(
     car: &str,
     methods: &[i32],
     pairing: Pairing,
+    switch: Option<Switched>,
     requests: mpsc::UnboundedSender<Request>,
     mut replies: mpsc::UnboundedReceiver<Reply>,
     auth: watch::Receiver<Option<String>>,
 ) -> Result<()> {
     let conn = Connection::system().await.context("system bus")?;
-    let Some(found) = find(&conn, car).await? else {
+    let mut found = find(&conn, car).await?;
+    if let (None, Some(switched)) = (&found, &switch) {
+        switch_on(&conn, switched).await?;
+        found = find(&conn, car).await?;
+    }
+    let Some(found) = found else {
         log::info!("bluetooth: switched off, the car is not paired or connected");
         return Ok(());
     };
+    accept_connections(&conn, &found.adapter).await;
     let ours = match &found.device {
         Some(d) => DeviceProxy::builder(&conn).path(d).build().await?.paired().await.unwrap_or(false),
         None => false,

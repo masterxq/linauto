@@ -323,6 +323,8 @@ struct Shared {
     car_spoke: bool,
     /// The car described its services in the current or last connection.
     car_discovered: bool,
+    /// The last session ended to let the cable take over.
+    to_cable: bool,
 }
 
 impl Shared {
@@ -340,7 +342,8 @@ impl Shared {
 async fn run(cfg: Config, opts: Options) -> Result<()> {
     let (state_tx, state_rx) = watch::channel(bus::State::default());
     let (req_tx, req_rx) = mpsc::unbounded_channel();
-    let bus_conn = match bus::serve(state_rx, req_tx).await {
+    let (settings_tx, settings_rx) = watch::channel(0u64);
+    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::warn!("session bus not available: {e}");
@@ -362,7 +365,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -372,12 +375,11 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 sh.unlocked_once = true;
             }
             let (rd, wr) = transport::tcp(address).await?;
-            session(&cfg, &opts, &mut sh, rd, wr, None, false, format!("transport tcp {address}")).await
+            session(&cfg, &opts, &mut sh, rd, wr, None, None, false, format!("transport tcp {address}")).await
         }
         Transport::TcpListen { address } => listen_service(&cfg, &opts, &mut sh, *address).await,
         Transport::Usb { socket } => {
-            let name = if cfg.device_name.is_empty() { "linauto phone" } else { cfg.device_name.as_str() };
-            let wireless = cfg.wireless.enabled.then(|| wireless::start(name.to_string()));
+            let wireless = Some(wireless::start(cfg.clone(), settings_rx));
             usb_service(&cfg, &opts, &mut sh, socket, wireless).await
         }
     }
@@ -406,7 +408,7 @@ async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: 
         s.set_nodelay(true)?;
         log::info!("car connected through {peer}");
         let (rd, wr) = s.into_split();
-        if let Err(e) = session(cfg, opts, sh, Box::new(rd), Box::new(wr), None, false, format!("transport tcp-listen {address}")).await {
+        if let Err(e) = session(cfg, opts, sh, Box::new(rd), Box::new(wr), None, None, false, format!("transport tcp-listen {address}")).await {
             log::warn!("session ended: {e:#}");
         }
         if opts.duration.is_some() {
@@ -429,19 +431,32 @@ async fn next_wireless(wireless: &mut Option<wireless::Wireless>) -> wireless::O
     }
 }
 
-/// One session with a car that is connected over its Wi-Fi.
-async fn wireless_session(cfg: &Config, opts: &Options, sh: &mut Shared, offer: wireless::Offer) {
+/// One session with a car that is connected over its Wi-Fi. With the
+/// gadget service given, a car that asks for the cable ends it if the user
+/// wants the cable to take over (`Shared::to_cable`).
+async fn wireless_session(cfg: &Config, opts: &Options, sh: &mut Shared, offer: wireless::Offer, usbd: Option<&transport::Usbd>) {
     let wireless::Offer { rd, wr, origin, guard } = offer;
+    sh.to_cable = false;
     sh.note_lock_state();
+    if !config::Choice::load(cfg).wireless {
+        log::info!("car refused: the wireless way is switched off");
+        return;
+    }
     if !sh.gate_open(cfg) {
         log::info!("car refused: the phone was not unlocked yet");
         return;
     }
     log::info!("car connected over Wi-Fi");
-    if let Err(e) = session(cfg, opts, sh, rd, wr, None, false, origin).await {
+    if let Err(e) = session(cfg, opts, sh, rd, wr, None, usbd, false, origin).await {
         log::warn!("session ended: {e:#}");
     }
     drop(guard);
+}
+
+/// Whether a USB host is on the cable.
+fn cable_attached() -> bool {
+    let Ok(dir) = std::fs::read_dir("/sys/class/udc") else { return false };
+    dir.flatten().any(|e| std::fs::read_to_string(e.path().join("state")).is_ok_and(|s| s.trim() != "not attached"))
 }
 
 /// Serves cars that the gadget service hands over or that are connected
@@ -471,7 +486,7 @@ async fn usb_service(
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(5)) => continue,
                     offer = next_wireless(&mut wireless) => {
-                        wireless_session(cfg, opts, sh, offer).await;
+                        wireless_session(cfg, opts, sh, offer, None).await;
                         if opts.duration.is_some() {
                             return Ok(());
                         }
@@ -486,6 +501,10 @@ async fn usb_service(
         log::info!("connected to the gadget service");
         let mut ready = sh.gate_open(cfg);
         usbd.send(&ToUsbd::Ready(ready))?;
+        // A cable was used for the car and is still plugged in: the
+        // wireless way stays closed until it is gone, so that the two do
+        // not take turns. Counts the looks that found the cable gone.
+        let mut cable_hold: Option<u32> = None;
         if !ready {
             log::info!("cars are accepted after the phone was unlocked once");
         }
@@ -494,6 +513,10 @@ async fn usb_service(
                 m = usbd.recv() => match m? {
                     None => {
                         log::warn!("gadget service closed the connection");
+                        // Nothing tells about the cable any more.
+                        if let Some(w) = &wireless {
+                            let _ = w.cable.send(false);
+                        }
                         break;
                     }
                     Some((FromUsbd::Attached(car), fds)) => {
@@ -530,7 +553,7 @@ async fn usb_service(
                                          if this one does too, the phone stays connected until the car closes it"
                                     );
                                 }
-                                let r = session(cfg, opts, sh, rd, wr, Some(&usbd), wait, origin).await;
+                                let r = session(cfg, opts, sh, rd, wr, Some(&usbd), None, wait, origin).await;
                                 if let Err(e) = &r {
                                     log::warn!("session ended: {e:#}");
                                 }
@@ -548,14 +571,12 @@ async fn usb_service(
                         }
                         failed = if sh.car_discovered { 0 } else { failed.saturating_add(1) };
                         let _ = usbd.send(&ToUsbd::Ended);
-                        if let Some(w) = &wireless {
-                            let _ = w.cable.send(false);
-                        }
+                        cable_hold = Some(0);
                         if opts.duration.is_some() {
                             return Ok(());
                         }
                     }
-                    Some((FromUsbd::Detached, _)) => {}
+                    Some((FromUsbd::Detached | FromUsbd::Asked, _)) => {}
                     Some((FromUsbd::Denied(reason), _)) => {
                         log::warn!("gadget service refused the connection: {reason}");
                         tokio::time::sleep(Duration::from_secs(10)).await;
@@ -563,19 +584,41 @@ async fn usb_service(
                     }
                 },
                 offer = next_wireless(&mut wireless) => {
-                    // While the car is served over its Wi-Fi, a cable to it
-                    // only charges: a phone that answered the accessory
-                    // request would be a second device to the car, which
-                    // then asks whether to switch and drops the connection.
+                    // While the car is served over its Wi-Fi, accessory
+                    // requests are not answered: a phone that answered would
+                    // be a second device to the car, which then asks whether
+                    // to switch and drops the connection. If the cable is to
+                    // take over, the session ends first and the gadget
+                    // service makes the car ask again.
                     if ready {
                         usbd.send(&ToUsbd::Ready(false))?;
                     }
-                    wireless_session(cfg, opts, sh, offer).await;
+                    wireless_session(cfg, opts, sh, offer, Some(&usbd)).await;
                     if opts.duration.is_some() {
                         return Ok(());
                     }
+                    if sh.to_cable {
+                        if let Some(w) = &wireless {
+                            let _ = w.cable.send(true);
+                        }
+                        cable_hold = Some(0);
+                    }
                     ready = sh.gate_open(cfg);
                     usbd.send(&ToUsbd::Ready(ready))?;
+                }
+                _ = tokio::time::sleep(Duration::from_secs(2)), if cable_hold.is_some() => {
+                    // Twice in a row: the gadget is unbound for a moment
+                    // when it changes.
+                    let gone = if cable_attached() { 0 } else { cable_hold.unwrap_or(0) + 1 };
+                    if gone >= 2 {
+                        log::info!("cable unplugged");
+                        cable_hold = None;
+                        if let Some(w) = &wireless {
+                            let _ = w.cable.send(false);
+                        }
+                    } else {
+                        cable_hold = Some(gone);
+                    }
                 }
                 _ = async { sh.lock.as_mut().unwrap().changed().await }, if sh.lock.is_some() => {
                     sh.note_lock_state();
@@ -614,13 +657,14 @@ async fn session(
     mut rd: transport::Reader,
     mut wr: transport::Writer,
     usbd: Option<&transport::Usbd>,
+    cable_watch: Option<&transport::Usbd>,
     wait_for_car: bool,
     origin: String,
 ) -> Result<()> {
     let cap = capture::car(&cfg.capture, &origin, cfg);
     sh.car_spoke = false;
     sh.car_discovered = false;
-    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, wait_for_car, cap.as_ref()).await;
+    let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, cable_watch, wait_for_car, cap.as_ref()).await;
     if let Some(c) = cap {
         capture::finish(&c, &r);
     }
@@ -636,6 +680,7 @@ async fn session_inner(
     rd: &mut transport::Reader,
     wr: &mut transport::Writer,
     usbd: Option<&transport::Usbd>,
+    cable_watch: Option<&transport::Usbd>,
     wait_for_car: bool,
     cap: Option<&linauto_capture::CarCapture>,
 ) -> Result<()> {
@@ -656,6 +701,7 @@ async fn session_inner(
     let mut last_rx = Instant::now();
     let started = Instant::now();
     let mut closing_since: Option<Instant> = None;
+    let mut cable_watch_over = false;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -737,6 +783,18 @@ async fn session_inner(
                 }
                 Some(_) => {}
                 None => anyhow::bail!("gadget service closed the connection"),
+            },
+            m = async { cable_watch.unwrap().recv().await }, if cable_watch.is_some() && !cable_watch_over => match m {
+                Ok(Some((linauto_ipc::usbd::FromUsbd::Asked, _))) => {
+                    if closing_since.is_none() && !config::Choice::load(cfg).prefer_wireless {
+                        log::info!("the car asks for the cable: ending the session over Wi-Fi");
+                        sh.to_cable = true;
+                        phone.bye_bye(ids::byebye::USER_SELECTION)?;
+                        closing_since = Some(Instant::now());
+                    }
+                }
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => cable_watch_over = true,
             },
             _ = async { sh.lock.as_mut().unwrap().changed().await }, if watch_lock => {
                 locked = *sh.lock.as_mut().unwrap().borrow_and_update();
@@ -928,7 +986,11 @@ async fn session_inner(
                 Event::ChannelOpened { channel, status } => {
                     log::debug!("channel {channel} opened, status {status}");
                     if let Some(b) = phone.services().bluetooth.as_ref().filter(|b| b.channel == channel && status == 0 && cfg.bluetooth.enabled) {
-                        bt = Some(bluetooth::Bluetooth::start(b.address.clone(), b.pairing_methods.clone(), cfg.bluetooth.pairing, bt_tx.clone()));
+                        // Over the cable the car has no other way to the phone
+                        // for calls: Bluetooth is switched on if the user
+                        // allows it.
+                        let switch_on = usbd.is_some() && config::Choice::load(cfg).bluetooth_on;
+                        bt = Some(bluetooth::Bluetooth::start(b.address.clone(), b.pairing_methods.clone(), cfg.bluetooth.pairing, switch_on, bt_tx.clone()));
                     }
                     if let Some(r) = router.as_mut().filter(|r| r.mic_channel() == Some(channel) && status == 0) {
                         r.on_mic_channel_open(&mut phone)?;

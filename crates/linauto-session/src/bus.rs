@@ -49,6 +49,7 @@ pub enum Request {
 struct SessionIface {
     state: State,
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
+    settings: watch::Sender<u64>,
 }
 
 #[interface(name = "org.linauto.Session1")]
@@ -100,14 +101,21 @@ impl SessionIface {
     fn disconnect(&self) {
         let _ = self.requests.send(Request::Disconnect);
     }
+
+    /// The settings page changed what the user chose for the ways to the
+    /// car; it counts from now on.
+    fn reload_settings(&self) {
+        self.settings.send_modify(|n| *n += 1);
+    }
 }
 
 /// Publishes `org.linauto.Session` and mirrors every change of `state`.
 pub async fn serve(
     mut state: watch::Receiver<State>,
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
+    settings: watch::Sender<u64>,
 ) -> Result<Connection> {
-    let iface = SessionIface { state: state.borrow().clone(), requests };
+    let iface = SessionIface { state: state.borrow().clone(), requests, settings };
     let conn = zbus::connection::Builder::session().name(BUS_NAME).serve_at(OBJECT_PATH, iface).build().await?;
     let c = conn.clone();
     tokio::spawn(async move {

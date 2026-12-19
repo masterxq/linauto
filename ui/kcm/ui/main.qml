@@ -47,6 +47,42 @@ KCM.SimpleKCM {
             currentIndex: count > 0 ? indexOfValue(kcm.settings.messenger) : -1
             onActivated: kcm.settings.messenger = currentValue
         }
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18ndc("linauto", "@title:group", "Connection to the car")
+        }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "Without a cable:")
+            text: i18ndc("linauto", "@option:check", "Connect over the Wi-Fi of the car")
+            checked: kcm.settings.wireless
+            onToggled: kcm.settings.wireless = checked
+        }
+        QQC2.ComboBox {
+            // Without the wireless way there is nothing to choose.
+            enabled: kcm.settings.wireless
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "When a cable is plugged in:")
+            model: [i18ndc("linauto", "@item:inlistbox cable", "Use the cable"), i18ndc("linauto", "@item:inlistbox cable", "Stay wireless, only charge")]
+            currentIndex: kcm.settings.preferWireless ? 1 : 0
+            onActivated: index => kcm.settings.preferWireless = index === 1
+        }
+        QQC2.CheckBox {
+            enabled: kcm.settings.wireless
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "Switch on for the car:")
+            text: i18ndc("linauto", "@option:check", "Wi-Fi, when the car connects without a cable")
+            checked: kcm.settings.switchWifiOn
+            onToggled: kcm.settings.switchWifiOn = checked
+        }
+        QQC2.CheckBox {
+            text: i18ndc("linauto", "@option:check", "Bluetooth, when the car is connected by cable")
+            checked: kcm.settings.switchBluetoothOn
+            onToggled: kcm.settings.switchBluetoothOn = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+            wrapMode: Text.Wrap
+            text: i18ndc("linauto", "@info", "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth.")
+        }
         Repeater {
             // Cars a size was chosen for, in the car or here.
             model: kcm.settings.cars

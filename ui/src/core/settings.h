@@ -26,6 +26,15 @@ class Settings : public QObject
     /// Whether messages are read aloud (Speak); only what the car display
     /// shows of a message is read.
     Q_PROPERTY(int readAloud READ readAloud NOTIFY changed)
+    /// The ways to the car, read by the session service (group
+    /// "Connection"): cars may be served over their own Wi-Fi,
+    Q_PROPERTY(bool wireless READ wireless WRITE setWireless NOTIFY changed)
+    /// a cable to the car then only charges (otherwise it takes over),
+    Q_PROPERTY(bool preferWireless READ preferWireless WRITE setPreferWireless NOTIFY changed)
+    /// Wi-Fi and Bluetooth that are off are switched on for the car and
+    /// off again afterwards.
+    Q_PROPERTY(bool switchWifiOn READ switchWifiOn WRITE setSwitchWifiOn NOTIFY changed)
+    Q_PROPERTY(bool switchBluetoothOn READ switchBluetoothOn WRITE setSwitchBluetoothOn NOTIFY changed)
     /// Settings may only become stricter (the car user interface): looser
     /// ones are set on the phone.
     Q_PROPERTY(bool strictOnly READ strictOnly CONSTANT)
@@ -46,6 +55,14 @@ public:
     QStringList quickReplies() const;
     QString messenger() const;
     void setMessenger(const QString &id);
+    bool wireless() const;
+    void setWireless(bool on);
+    bool preferWireless() const;
+    void setPreferWireless(bool on);
+    bool switchWifiOn() const;
+    void setSwitchWifiOn(bool on);
+    bool switchBluetoothOn() const;
+    void setSwitchBluetoothOn(bool on);
     /// Size of the car user interface on a car, in percent of the size
     /// the car asks for; `keys` as SessionState::carKeys, the car that
     /// knows the most specific of them counts. 100 unless set.
@@ -72,6 +89,8 @@ Q_SIGNALS:
 
 private:
     QString carGroup(const QStringList &keys) const;
+    bool connection(const char *key, bool fallback) const;
+    void setConnection(const char *key, bool fallback, bool on);
     void watch();
     void reload();
 

@@ -478,7 +478,10 @@ impl Service {
                     self.to_accessory(s)?;
                 }
             }
-            Event::Refused => self.refused = true,
+            Event::Refused => {
+                self.refused = true;
+                self.send(&FromUsbd::Asked, &[]);
+            }
             Event::AccessoryEnabled => {
                 log::info!("car opened the accessory interface");
                 self.attach()?;
@@ -603,13 +606,16 @@ fn run(cfg: Config) -> Result<()> {
     let stop = StopPipe::new()?;
     let ready = Arc::new(AtomicBool::new(false));
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
+    // The product name the normal gadget had before it was given ours.
+    let mut system_product: Option<String> = None;
     let result = (|| -> Result<()> {
         // Accessory gadget, ready but unbound.
         let accessory = Gadget::new(&cfg.accessory_gadget);
         let serial = if cfg.accessory.serial.is_empty() { gadget::serial(&system).unwrap_or_default() } else { cfg.accessory.serial.clone() };
+        let product = if cfg.accessory.product.is_empty() { linauto_ipc::host_name() } else { cfg.accessory.product.clone() };
         gadget::create_accessory(
             &accessory,
-            &gadget::AccessoryIds { manufacturer: &cfg.accessory.manufacturer, product: &cfg.accessory.product, serial: &serial },
+            &gadget::AccessoryIds { manufacturer: &cfg.accessory.manufacturer, product: &product, serial: &serial },
         )?;
         gadget::mount_functionfs(ACCESSORY_FUNCTION, &accessory_mount(&cfg))?;
         let iface = ffs::Interface { class: 0xff, subclass: 0xff, protocol: 0, bulk: true };
@@ -639,6 +645,18 @@ fn run(cfg: Config) -> Result<()> {
             if !system.is_linked(PROBE_FUNCTION) {
                 system.unbind()?;
                 system.link(PROBE_FUNCTION)?;
+                if cfg.name_gadget {
+                    system_product = gadget::product(&system).filter(|p| *p != product);
+                    if system_product.is_some() {
+                        match gadget::set_product(&system, &product) {
+                            Ok(()) => log::info!("normal gadget named {product:?}"),
+                            Err(e) => {
+                                log::warn!("naming the normal gadget: {e:#}");
+                                system_product = None;
+                            }
+                        }
+                    }
+                }
             }
             if system.udc().is_none() {
                 system.bind(&udc)?;
@@ -699,6 +717,9 @@ fn run(cfg: Config) -> Result<()> {
             // unbind the normal gadget.
             system.unbind()?;
             system.unlink(PROBE_FUNCTION)?;
+            if let Some(p) = &system_product {
+                let _ = gadget::set_product(&system, p);
+            }
         }
         Ok(())
     })();

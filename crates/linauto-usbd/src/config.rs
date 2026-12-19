@@ -37,6 +37,9 @@ pub struct Config {
     /// active session on seat0.
     pub allowed_uids: Vec<u32>,
     pub accessory: Accessory,
+    /// The normal gadget carries the product name of the accessory device
+    /// while the probe function is in it: a car shows the name it saw first.
+    pub name_gadget: bool,
     /// Seconds the car has to open the accessory interface after the
     /// switch, and to come back after a reset, before the normal gadget
     /// returns.
@@ -65,6 +68,7 @@ impl Default for Capture {
 #[serde(default, deny_unknown_fields)]
 pub struct Accessory {
     pub manufacturer: String,
+    /// Product name; empty: the host name.
     pub product: String,
     /// Serial number; empty: the one of the normal gadget.
     pub serial: String,
@@ -81,6 +85,7 @@ impl Default for Config {
             run_dir: "/run/linauto".into(),
             allowed_uids: Vec::new(),
             accessory: Accessory::default(),
+            name_gadget: true,
             accessory_timeout: 10,
             reattach_timeout: 3,
             capture: Capture::default(),
@@ -90,7 +95,7 @@ impl Default for Config {
 
 impl Default for Accessory {
     fn default() -> Self {
-        Accessory { manufacturer: "Linux".into(), product: "Linux phone".into(), serial: String::new() }
+        Accessory { manufacturer: "Linux".into(), product: String::new(), serial: String::new() }
     }
 }
 

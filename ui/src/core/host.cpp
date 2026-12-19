@@ -611,8 +611,15 @@ void Host::openConversation(const QString &key)
     rebuildConversation();
     if (!m_openNumbers.isEmpty())
         m_sms->fetchMessages(m_openNumbers, ConversationMessages);
-    // Opened is seen: its notification is done with.
+    // Opened is seen: its notification is done with, and where the
+    // messages are shown they are read.
     dismissSms(m_openNumbers.join(QLatin1Char('~')));
+    if (!doNotDisturb() && smsVisibility() <= CarPrivacy::Sender)
+        for (const SmsChat &c : std::as_const(m_chats))
+            if (c.numbers == m_openNumbers && c.unread > 0) {
+                markRead(key);
+                break;
+            }
 }
 
 void Host::closeConversation()

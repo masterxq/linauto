@@ -12,8 +12,9 @@ linauto (0.7.0) unstable; urgency=medium
   * Notifications are put aside by swiping them to a side or with
     "Hide", and when they led into the conversation of their
     application. That closes them on the phone too; the messages stay unread in their
-    applications. Unread SMS behave the same. Long texts scroll, and the
-    rows show more of the preview.
+    applications. Unread SMS behave the same on the start screen; opening
+    an SMS conversation in the car marks it as read. Long texts scroll,
+    and the rows show more of the preview.
   * "Only the sender" hides what appears by itself (lists, notices, the
     start screen); a conversation or notification the user opens is
     shown with its content.

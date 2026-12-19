@@ -158,9 +158,11 @@ private Q_SLOTS:
         // Another message brings the conversation back.
         Q_EMIT m_sms->conversationChanged({QStringLiteral("015100000001")}, true);
         QVERIFY(m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
-        // Opening it is seeing it.
+        // Opening it is seeing and reading it.
         m_host->openConversation(key);
         QVERIFY(!m_host->conversations().first().toMap().value(QStringLiteral("pending")).toBool());
+        QCOMPARE(m_host->conversations().first().toMap().value(QStringLiteral("unread")).toInt(), 0);
+        QCOMPARE(m_host->smsUnread(), 0);
     }
 
     void contentShowsText()

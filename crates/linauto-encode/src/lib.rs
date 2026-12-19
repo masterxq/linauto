@@ -14,7 +14,7 @@ pub mod v4l2;
 
 use anyhow::Result;
 
-pub use pipeline::{Canvas, FMT_ARGB8888, Frame, FrameLayout, Pipeline, PipelineTimes, StepStart, StepTime, thread_cpu_time};
+pub use pipeline::{Canvas, Conversion, FMT_ARGB8888, Frame, FrameLayout, Pipeline, PipelineTimes, StepStart, StepTime, thread_cpu_time};
 pub use v4l2::SourceLayout;
 pub use convert::FMT_XRGB8888;
 pub use software::SoftwareEncoder;
@@ -122,6 +122,16 @@ pub fn create(kind: &str, settings: &EncoderSettings) -> Result<Box<dyn VideoEnc
             None => anyhow::bail!("unknown encoder '{other}'"),
         },
     }
+}
+
+/// Profile and level of the first H.264 sequence parameter set in `data`
+/// (Annex B): profile_idc, the constraint flags and level_idc.
+pub fn h264_profile_level(data: &[u8]) -> Option<(u8, u8, u8)> {
+    nal_units(data).into_iter().find_map(|n| {
+        let start = if n.starts_with(&[0, 0, 0, 1]) { 4 } else { 3 };
+        let body = n.get(start..)?;
+        (body.len() >= 4 && body[0] & 0x1f == 7).then(|| (body[1], body[2], body[3]))
+    })
 }
 
 /// Splits an Annex B access unit into NAL units, keeping start codes.
@@ -337,6 +347,13 @@ mod tests {
         }
         let forced = enc.encode(&f, true).unwrap().unwrap();
         assert!(forced.keyframe);
+    }
+
+    #[test]
+    fn profile_level() {
+        let config = [0, 0, 0, 1, 0x67, 66, 0xc0, 31, 0x8c, 0, 0, 0, 1, 0x68, 0xce];
+        assert_eq!(h264_profile_level(&config), Some((66, 0xc0, 31)));
+        assert_eq!(h264_profile_level(&[0, 0, 1, 0x68, 0xce, 0x3c]), None);
     }
 
     #[test]

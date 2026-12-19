@@ -11,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use linauto_encode::{EncoderSettings, FMT_XRGB8888, Frame, Pipeline, PipelineTimes, StepStart, StepTime};
+use linauto_encode::{Conversion, EncoderSettings, FMT_XRGB8888, Frame, Pipeline, PipelineTimes, StepStart, StepTime};
 use linauto_ipc::ToSession;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Fourcc};
@@ -120,7 +120,67 @@ pub struct Renderer {
     pipeline_times: PipelineTimes,
     times_since: Instant,
     times_pictures: u64,
+    /// The best video route a configuration reached, with the encoder and
+    /// converter setting it was reached with.
+    best: Option<(String, String, Route)>,
+    /// Pictures in a row that were not encoded because of an error.
+    faults: u32,
+    /// Since the configuration by the session, for the summary at the end.
+    stats: Stats,
 }
+
+/// How the pictures are made. The derived order ranks a route with a
+/// hardware encoder above any without, then by the conversion, then GLES
+/// above Pixman.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Route {
+    hardware_encoder: bool,
+    conversion: Conversion,
+    gles: bool,
+}
+
+impl std::fmt::Display for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} rendering, {} conversion, {} encoder",
+            if self.gles { "GLES" } else { "Pixman" },
+            match self.conversion {
+                Conversion::Cpu => "CPU",
+                Conversion::Gpu => "GPU",
+                Conversion::Device => "V4L2",
+            },
+            if self.hardware_encoder { "hardware" } else { "software" }
+        )
+    }
+}
+
+#[derive(Default)]
+struct Stats {
+    since: Option<Instant>,
+    pictures: u64,
+    direct: u64,
+    /// Pictures the encoder did not take (busy).
+    dropped: u64,
+    /// Pictures lost to an error.
+    errors: u64,
+    /// Times the route was set up again after an error.
+    restarts: u32,
+    /// Steps down to a worse route.
+    steps_down: u32,
+    render: StepTime,
+    convert: StepTime,
+    encode: StepTime,
+}
+
+/// Errors in a row after which a video route is given up for a worse one.
+/// Below that the same route is set up again: a single failure of a device
+/// (after a suspend, a busy converter) must not cost the hardware path.
+const FAULT_LIMIT: u32 = 3;
+/// Tries of a configuration that comes out worse than one before, and the
+/// pause between them (a device still closing).
+const CONFIGURE_TRIES: u32 = 3;
+const CONFIGURE_PAUSE: Duration = Duration::from_millis(150);
 
 /// Interval of the debug log of the rendering and encoding times.
 const TIMES_PERIOD: Duration = Duration::from_secs(10);
@@ -153,6 +213,9 @@ impl Renderer {
             pipeline_times: PipelineTimes::default(),
             times_since: Instant::now(),
             times_pictures: 0,
+            best: None,
+            faults: 0,
+            stats: Stats::default(),
         })
     }
 
@@ -160,23 +223,58 @@ impl Renderer {
         &mut self.pixman
     }
 
+    /// Configuration by the session, for a car or a new picture size.
     pub fn configure(&mut self, g: Geometry, encoder: &str, converter: &str) -> Result<()> {
+        self.summary();
+        self.stats = Stats { since: Some(Instant::now()), ..Stats::default() };
+        self.faults = 0;
+        self.setup(g, encoder, converter)
+    }
+
+    /// Sets the video route up, from the best one down to the first that
+    /// works. A result worse than one reached before with the same settings
+    /// is tried again first.
+    fn setup(&mut self, g: Geometry, encoder: &str, converter: &str) -> Result<()> {
         anyhow::ensure!(g.width % 2 == 0 && g.height % 2 == 0 && g.width > g.margin_w && g.height > g.margin_h, "invalid geometry {g:?}");
         // Release the devices of the previous picture size first.
         self.target = None;
-        let target = match self.gpu.as_mut() {
-            Some(gpu) => Self::gpu_target(gpu, &g, encoder, converter),
-            None => Self::canvas_target(&g, encoder, converter),
-        };
-        let target = match target {
-            Ok(t) => t,
-            Err(e) if self.gpu.is_some() => {
-                log::error!("GPU rendering not possible ({e:#}), rendering with Pixman");
-                self.gpu = None;
-                Self::canvas_target(&g, encoder, converter)?
+        let known = self.best.as_ref().filter(|b| b.0 == encoder && b.1 == converter).map(|b| b.2);
+        let mut tries = 0;
+        let (target, route) = loop {
+            tries += 1;
+            let (target, gles) = match self.gpu.as_mut().map(|gpu| Self::gpu_target(gpu, &g, encoder, converter)) {
+                Some(Ok(t)) => (t, true),
+                Some(Err(e)) => {
+                    log::warn!("GPU rendering not possible ({e:#})");
+                    (Self::canvas_target(&g, encoder, converter)?, false)
+                }
+                None => (Self::canvas_target(&g, encoder, converter)?, false),
+            };
+            let route =
+                Route { hardware_encoder: target.pipeline.hardware_encoder(), conversion: target.pipeline.conversion(), gles };
+            match known {
+                Some(best) if route < best && tries < CONFIGURE_TRIES => {
+                    log::warn!("video route worse than before ({route}; before: {best}), try {tries} of {CONFIGURE_TRIES}");
+                    drop(target);
+                    std::thread::sleep(CONFIGURE_PAUSE);
+                }
+                Some(best) if route < best => {
+                    log::error!("video route stays worse than before after {tries} tries ({route}; before: {best})");
+                    self.stats.steps_down += 1;
+                    break (target, route);
+                }
+                _ => break (target, route),
             }
-            Err(e) => return Err(e),
         };
+        if !route.gles && self.gpu.is_some() {
+            // Clients must not keep GPU buffers that Pixman cannot read; the
+            // GPU comes back with the next start of the compositor.
+            log::error!("rendering with Pixman from now on");
+            self.gpu = None;
+            self.best = None;
+        } else if known.is_none_or(|b| route > b) {
+            self.best = Some((encoder.into(), converter.into(), route));
+        }
         log::info!(
             "output {}x{} (content {}x{}) at {} fps, {}: {}",
             g.width,
@@ -184,13 +282,37 @@ impl Renderer {
             target.geometry.content().0,
             target.geometry.content().1,
             g.fps,
-            if self.gpu.is_some() { "GLES" } else { "Pixman" },
+            if route.gles { "GLES" } else { "Pixman" },
             target.pipeline.description()
         );
         self.target = Some(target);
         self.keyframe = true;
         self.direct_allowed = true;
         Ok(())
+    }
+
+    /// One line about the pictures since the configuration, for reports
+    /// long after the drive.
+    pub fn summary(&mut self) {
+        let st = std::mem::take(&mut self.stats);
+        let Some(since) = st.since else { return };
+        if st.pictures == 0 && st.errors == 0 {
+            return;
+        }
+        log::info!(
+            "video summary: {} pictures in {:.0} s ({} from client buffers), {} not taken by the encoder, {} lost to errors, \
+             route set up again {} times, {} steps to a worse route; mean wall/CPU time: rendering {}, conversion {}, encoder {}",
+            st.pictures,
+            since.elapsed().as_secs_f64(),
+            st.direct,
+            st.dropped,
+            st.errors,
+            st.restarts,
+            st.steps_down,
+            st.render,
+            st.convert,
+            st.encode
+        );
     }
 
     fn settings(g: &Geometry) -> EncoderSettings {
@@ -280,6 +402,7 @@ impl Renderer {
 
     /// Stops and closes the encoding devices until the next configuration.
     pub fn release(&mut self) {
+        self.summary();
         self.running = false;
         self.credit = 0;
         self.keyframe = true;
@@ -346,6 +469,7 @@ impl Renderer {
             }
         };
         self.render_time.add(render_start);
+        self.stats.render.add(render_start);
         let direct = matches!(&picked, Picked::Buffer { .. }) && t.direct.is_some();
         log::trace!("rendered in {:.1} ms, damage {damaged}, direct {direct}", started.elapsed().as_secs_f64() * 1e3);
         rendered();
@@ -362,56 +486,85 @@ impl Renderer {
             Picked::Buffer { frame, .. } => t.pipeline.encode_frame(frame, self.keyframe),
             Picked::Readback { stride } => t.pipeline.encode_pixels(&t.readback, *stride, self.keyframe),
             Picked::Rendered => match self.gpu.as_mut() {
-                Some(gpu) => convert_on_gpu(gpu, t, self.keyframe, &mut self.pipeline_times.convert),
+                Some(gpu) => convert_on_gpu(gpu, t, self.keyframe, [&mut self.pipeline_times.convert, &mut self.stats.convert]),
                 None => Err(anyhow::anyhow!("GPU conversion without a GPU")),
             },
         };
         let encoded = match encoded {
             Ok(u) => u,
-            Err(e) if e.downcast_ref::<linauto_encode::EncoderFailing>().is_some() => {
-                // An encoder that fails every picture is set up anew.
-                log::warn!("{e:#}; opening the encoder again");
+            Err(e) => {
+                self.faults += 1;
+                self.stats.errors += 1;
+                let failing = e.downcast_ref::<linauto_encode::EncoderFailing>().is_some();
+                let rendered = matches!(picked, Picked::Rendered);
                 let (g, encoder, converter) = (t.geometry.clone(), t.encoder.clone(), t.converter.clone());
+                let what = match &picked {
+                    Picked::Canvas => "the canvas",
+                    Picked::Buffer { .. } if direct => "a client buffer",
+                    Picked::Buffer { .. } => "the rendered picture",
+                    Picked::Readback { .. } => "the picture read back",
+                    Picked::Rendered => "the picture converted on the GPU",
+                };
                 drop(picked);
-                self.configure(g, &encoder, &converter)?;
+                if failing || self.faults < FAULT_LIMIT {
+                    // The same route again, with its devices opened anew. An
+                    // encoder that failed many pictures in a row has counted
+                    // them itself.
+                    log::warn!("encoding {what} failed ({e:#}), error {} in a row; setting the video route up again", self.faults);
+                    self.stats.restarts += 1;
+                    self.setup(g, &encoder, &converter)?;
+                    return Ok(Vec::new());
+                }
+                self.faults = 0;
+                self.stats.steps_down += 1;
+                if rendered {
+                    log::error!("GPU conversion failed {FAULT_LIMIT} times in a row ({e:#}), converting on the CPU for this car");
+                    self.setup(g, &encoder, "cpu")?;
+                } else if direct {
+                    log::error!("client buffers failed {FAULT_LIMIT} times in a row ({e:#}), composing for this car");
+                    self.direct_allowed = false;
+                    if let Some(t) = self.target.as_mut() {
+                        t.direct = None;
+                        t.age = 0;
+                    }
+                } else if self.gpu.is_some() {
+                    log::error!("encoding the rendered picture failed {FAULT_LIMIT} times in a row ({e:#}), rendering with Pixman");
+                    self.gpu = None;
+                    self.best = None;
+                    self.setup(g, &encoder, &converter)?;
+                } else {
+                    return Err(e);
+                }
                 return Ok(Vec::new());
             }
-            Err(e) if matches!(picked, Picked::Rendered) => {
-                log::error!("GPU conversion failed ({e:#}), converting on the CPU");
-                let (g, encoder) = (t.geometry.clone(), t.encoder.clone());
-                drop(picked);
-                self.configure(g, &encoder, "cpu")?;
-                return Ok(Vec::new());
-            }
-            Err(e) if direct => {
-                // Client buffers are composed until the next configuration.
-                log::warn!("client buffer not encodable ({e:#}), composing instead");
-                self.direct_allowed = false;
-                t.direct = None;
-                t.age = 0;
-                return Ok(Vec::new());
-            }
-            Err(e) if self.gpu.is_some() => {
-                log::error!("encoding the rendered picture failed ({e:#}), rendering with Pixman");
-                let (g, encoder, converter) = (t.geometry.clone(), t.encoder.clone(), t.converter.clone());
-                drop(picked);
-                self.gpu = None;
-                self.configure(g, &encoder, &converter)?;
-                return Ok(Vec::new());
-            }
-            Err(e) => return Err(e),
         };
         drop(picked);
         log::trace!("encoded after {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
         let p = t.pipeline.take_times();
-        for (sum, step) in [(&mut self.pipeline_times.convert, p.convert), (&mut self.pipeline_times.encode, p.encode)] {
-            sum.count += step.count;
-            sum.wall += step.wall;
-            sum.cpu += step.cpu;
+        for (sum, total, step) in [
+            (&mut self.pipeline_times.convert, &mut self.stats.convert, p.convert),
+            (&mut self.pipeline_times.encode, &mut self.stats.encode, p.encode),
+        ] {
+            for s in [sum, total] {
+                s.count += step.count;
+                s.wall += step.wall;
+                s.cpu += step.cpu;
+            }
+        }
+        if encoded.is_none() {
+            self.stats.dropped += 1;
         }
         let mut out = Vec::new();
         if let Some(u) = encoded {
             if let Some(c) = u.config {
+                match linauto_encode::h264_profile_level(&c) {
+                    Some((profile, flags, level)) => log::info!(
+                        "stream parameters: H.264 profile {profile} (constraint flags {flags:#04x}), level {}.{}",
+                        level / 10,
+                        level % 10
+                    ),
+                    None => log::warn!("stream parameters without a sequence parameter set ({} bytes)", c.len()),
+                }
                 out.push(ToSession::CodecConfig(c));
             }
             out.push(ToSession::Picture {
@@ -421,6 +574,9 @@ impl Renderer {
             });
             self.credit -= 1;
             self.keyframe = false;
+            self.faults = 0;
+            self.stats.pictures += 1;
+            self.stats.direct += direct as u64;
             self.times_pictures += 1;
             // The period counts from the start of the frame, as the clock does.
             self.last_sent = Some(started);
@@ -528,8 +684,8 @@ fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Windo
 }
 
 /// Converts the rendered picture into a free NV12 buffer of the encoder
-/// and encodes it; the conversion time goes to `time`.
-fn convert_on_gpu(gpu: &mut Gpu, t: &mut Target, keyframe: bool, time: &mut StepTime) -> Result<Option<linauto_encode::EncodedUnit>> {
+/// and encodes it; the conversion time goes to `times`.
+fn convert_on_gpu(gpu: &mut Gpu, t: &mut Target, keyframe: bool, times: [&mut StepTime; 2]) -> Result<Option<linauto_encode::EncodedUnit>> {
     let Some(index) = t.pipeline.free_import()? else {
         log::warn!("encoder busy, frame dropped");
         return Ok(None);
@@ -541,7 +697,9 @@ fn convert_on_gpu(gpu: &mut Gpu, t: &mut Target, keyframe: bool, time: &mut Step
     let sync = conv.convert(&mut gpu.renderer, &picture.dmabuf, index)?;
     // V4L2 devices do not wait for the fences of imported buffers.
     sync.wait().map_err(|_| anyhow::anyhow!("waiting for the GPU interrupted"))?;
-    time.add(start);
+    for time in times {
+        time.add(start);
+    }
     let planes = conv.planes(index);
     t.pipeline.encode_import(index, &planes, keyframe)
 }

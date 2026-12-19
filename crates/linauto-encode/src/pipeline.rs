@@ -107,6 +107,7 @@ pub struct StepTime {
 }
 
 /// Start of a measured step.
+#[derive(Clone, Copy)]
 pub struct StepStart(Instant, Duration);
 
 impl StepStart {
@@ -138,6 +139,15 @@ pub struct PipelineTimes {
     pub convert: StepTime,
     /// Encoding, including the copy into the encoder's buffers.
     pub encode: StepTime,
+}
+
+/// Who converts the pictures to NV12, the cheapest way last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Conversion {
+    Cpu,
+    Gpu,
+    /// A V4L2 converter.
+    Device,
 }
 
 pub struct Pipeline {
@@ -289,6 +299,23 @@ impl Pipeline {
 
     pub fn hardware_conversion(&self) -> bool {
         matches!(self.route, Route::Hardware(_))
+    }
+
+    /// Who converts the pictures to NV12.
+    pub fn conversion(&self) -> Conversion {
+        match self.route {
+            Route::Software(_) => Conversion::Cpu,
+            Route::Imported(_) => Conversion::Gpu,
+            Route::Hardware(_) => Conversion::Device,
+        }
+    }
+
+    /// Whether a hardware encoder makes the stream.
+    pub fn hardware_encoder(&self) -> bool {
+        match &self.route {
+            Route::Software(s) => s.encoder.name() == "v4l2",
+            Route::Imported(_) | Route::Hardware(_) => true,
+        }
     }
 
     /// Memory for pictures drawn by the CPU, allocated on the first call.

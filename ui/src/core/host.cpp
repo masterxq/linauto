@@ -116,13 +116,13 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
     });
     connect(m_notifications, &Notifications::added, this, [this](const Notification &n) {
         m_apps->note(n.app, n.notifyRc);
-        if (n.app == m_sms->ownerApp()) {
+        if (builtInSms(n.app)) {
             m_smsNotes.append({n.id, n.conversation, n.time});
             while (m_smsNotes.size() > 50)
                 m_smsNotes.removeFirst();
             matchSmsNotes();
         }
-        if (n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp || doNotDisturb())
+        if (builtInSms(n.app) || n.app == CarPrivacy::PhoneApp || doNotDisturb())
             return;
         const Shown shown = this->shown(n);
         if (shown.hidden)
@@ -158,13 +158,14 @@ void Host::updateActive()
         return;
     m_active = active;
     m_contacts->setActive(active);
-    m_sms->setActive(active);
+    m_sms->setActive(active && !m_smsReplaced);
     m_history->setActive(active);
     m_telephony->setActive(active);
     m_media->setActive(active);
     m_notifications->setActive(active);
     if (active) {
-        m_sms->fetchChats();
+        if (!m_smsReplaced)
+            m_sms->fetchChats();
         m_history->fetch();
     } else {
         // Nothing private stays in memory without a car.
@@ -417,7 +418,7 @@ void Host::rebuildNotifications()
         return;
     for (const Notification &n : m_notifications->list()) {
         // Messages and calls appear through their built-in functions.
-        if (n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp)
+        if (builtInSms(n.app) || n.app == CarPrivacy::PhoneApp)
             continue;
         const Shown shown = this->shown(n);
         if (shown.hidden)
@@ -445,7 +446,7 @@ QVariantMap Host::openedNotification(uint id) const
     if (doNotDisturb())
         return {};
     for (const Notification &n : m_notifications->list()) {
-        if (n.id != id || n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp)
+        if (n.id != id || builtInSms(n.app) || n.app == CarPrivacy::PhoneApp)
             continue;
         Shown shown = this->shown(n);
         if (shown.hidden)
@@ -602,6 +603,34 @@ void Host::retranslate()
 {
     rebuildContacts();
     rebuildAll();
+}
+
+bool Host::builtInSms(const QString &app) const
+{
+    return !m_smsReplaced && app == m_sms->ownerApp();
+}
+
+QString Host::smsApp() const
+{
+    return m_smsReplaced ? m_sms->ownerApp() : QString();
+}
+
+void Host::setSmsReplaced(bool replaced)
+{
+    if (replaced == m_smsReplaced)
+        return;
+    m_smsReplaced = replaced;
+    m_sms->setActive(m_active && !replaced);
+    m_chats.clear();
+    m_smsNotes.clear();
+    m_smsAside.clear();
+    m_openNumbers.clear();
+    m_openMessages.clear();
+    if (m_active && !replaced)
+        m_sms->fetchChats();
+    rebuildAll();
+    recount();
+    Q_EMIT listsChanged();
 }
 
 void Host::openConversation(const QString &key)

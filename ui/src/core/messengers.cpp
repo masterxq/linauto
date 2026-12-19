@@ -3,6 +3,7 @@
 #include "appmodel.h"
 #include "carapps.h"
 #include "host.h"
+#include "privacy.h"
 #include "session.h"
 #include "settings.h"
 
@@ -50,9 +51,12 @@ void Messengers::rebuild()
     QVariantList list;
     int unread = 0;
     if (!m_session->doNotDisturb()) {
-        QVariantMap sms = smsItem();
-        sms.insert(QStringLiteral("unread"), m_host->smsUnread());
-        list << sms;
+        // Built in, unless the SMS application shows itself in the car.
+        if (m_host->smsApp().isEmpty()) {
+            QVariantMap sms = smsItem();
+            sms.insert(QStringLiteral("unread"), m_host->smsUnread());
+            list << sms;
+        }
         // Notifications of an application count as its unread messages.
         QHash<QString, int> open;
         for (const QVariant &n : m_host->notifications())
@@ -114,10 +118,17 @@ QVariantMap Messengers::entry(const QString &id) const
 
 QVariantList Messengers::installed()
 {
-    QVariantList list{smsItem()};
+    QVariantList list;
     QStringList seen;
+    bool smsBuiltIn = true;
     for (const CarAppInfo &info : CarAppInfo::scan()) {
-        if (!info.messaging() || !info.compatible)
+        if (!info.compatible)
+            continue;
+        // The SMS application with screens of its own replaces the
+        // built-in SMS section.
+        if (info.id == CarPrivacy::SmsApp)
+            smsBuiltIn = false;
+        if (!info.messaging())
             continue;
         seen << info.id;
         list << item(info.id, QStringLiteral("template"), info.name, info.icon);
@@ -129,6 +140,8 @@ QVariantList Messengers::installed()
         e.insert(QStringLiteral("kind"), QStringLiteral("projection"));
         list << e;
     }
+    if (smsBuiltIn)
+        list << smsItem();
     sortByName(list);
     return list;
 }

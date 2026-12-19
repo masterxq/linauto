@@ -115,6 +115,11 @@ Window {
     }
 
     function openConversation(key) {
+        // The SMS application shows its conversations itself.
+        if (host.smsApp !== "") {
+            carApps.resolveConversation(host.smsApp, key);
+            return;
+        }
         show("messages");
         messagesPage.active = true;
         messagesPage.item.openConversation(key);

@@ -58,6 +58,8 @@ private. The application never learns the setting; it cannot loosen it.
    `privacy.sender` = chat name, `privacy.public` = "N new messages", `count` of unread messages, `time`.
 4. `/chat/<id>`: a `conversation` with the newest messages, actions `reply` (with
    `input: {field: "reply", confirm: true}`), `mark-read` while unread, `call` if the application can call.
+   The host does not show `mark-read` as a button: it activates the action itself when it shows the content of
+   the conversation (opened is read), and not while the visibility settings hide it.
 5. `SubmitText("/chat/<id>", "reply", text)` sends, returns `{toast: "Sent"}` and invalidates `/chat/<id>`
    and the list.
 6. `ResolveConversation(id)` returns `/chat/<id>`.

@@ -266,6 +266,13 @@ int main(int argc, char **argv)
     }
 
     CarApps carApps(&host, &session, &settings);
+    // An SMS application with screens of its own for the car replaces the
+    // built-in SMS section.
+    const auto smsBuiltIn = [&host, &carApps, &sms] {
+        host.setSmsReplaced(carApps.installed(sms.ownerApp()));
+    };
+    QObject::connect(&carApps, &CarApps::countChanged, &host, smsBuiltIn);
+    smsBuiltIn();
     Messengers messengers(&host, &session, &carApps, &apps, &settings);
     HostInterface hostInterface(&host, &session, &carApps);
     hostInterface.registerOn(QDBusConnection::sessionBus());

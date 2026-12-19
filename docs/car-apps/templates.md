@@ -118,7 +118,7 @@ Tapping a row with `toggle` or `radio` calls `Activate(path, action, {row, value
 | `title` | s | up to 60 characters; title or icon required |
 | `icon` | s | icon name |
 | `style` | s | `primary`, `normal`, `destructive` |
-| `kind` | s | `reply`, `call`, `navigate`, `play`, `mark-read`, `open-on-phone`: lets the host treat equal actions equally |
+| `kind` | s | `reply`, `call`, `navigate`, `play`, `mark-read`, `open-on-phone`: lets the host treat equal actions equally. `mark-read` on a conversation or message is not a button: the host activates it when it shows the content |
 | `enabled` | b | |
 | `input` | `{field, prompt, confirm}` | the host asks for text first and calls `SubmitText(path, field, text)` instead of `Activate`; `confirm` (default true) shows the text again with "Send" |
 

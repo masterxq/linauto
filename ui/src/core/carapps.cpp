@@ -1044,6 +1044,14 @@ QString CarApps::name(const QString &appId) const
     return c ? c->info().name : QString();
 }
 
+bool CarApps::installed(const QString &appId) const
+{
+    for (const CarAppClient *c : m_clients)
+        if (c->info().id == appId && c->info().compatible)
+            return true;
+    return false;
+}
+
 QList<CarAppInfo> CarApps::messaging() const
 {
     QList<CarAppInfo> out;

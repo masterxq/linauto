@@ -9,6 +9,23 @@ Card {
     id: message
     property var view
     readonly property var c: view.content
+
+    // Opened is read: showing the content does what the application offers
+    // as "mark as read", once for each state of the screen; there is no
+    // button for it. A screen whose content the settings hide does not get
+    // here (it is replaced as a whole).
+    readonly property var shownActions: (c.actions || []).filter(a => a.kind !== "mark-read")
+    readonly property var readAction: (c.actions || []).find(a => a.kind === "mark-read" && a.enabled) || null
+    property string readFor: ""
+    function markRead() {
+        const state = [view.screen ? view.screen.path : "", c.title || "", c.unread || 0, c.messages ? c.messages.length : 0].join("|");
+        if (!readAction || state === readFor)
+            return;
+        readFor = state;
+        view.action(view.screen, readAction, "");
+    }
+    onReadActionChanged: Qt.callLater(markRead)
+    Component.onCompleted: Qt.callLater(markRead)
     readonly property bool isLong: c.type === "long-message"
 
     ColumnLayout {
@@ -76,7 +93,7 @@ Card {
             Layout.alignment: message.isLong ? Qt.AlignLeft : Qt.AlignHCenter
             spacing: Theme.px(16)
             Repeater {
-                model: message.c.actions || []
+                model: message.shownActions
                 delegate: CarButton {
                     required property var modelData
                     icon: modelData.icon

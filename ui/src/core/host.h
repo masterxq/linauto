@@ -46,6 +46,9 @@ class Host : public QObject
     Q_PROPERTY(int unread READ unread NOTIFY listsChanged)
     /// Unread SMS messages the car may show.
     Q_PROPERTY(int smsUnread READ smsUnread NOTIFY listsChanged)
+    /// The application that shows the SMS in the car itself (its id), or
+    /// empty: then the conversations here are the built-in SMS section.
+    Q_PROPERTY(QString smsApp READ smsApp NOTIFY listsChanged)
     /// What waits for the user: SMS conversations with unread messages
     /// that were not put aside, and the notifications.
     Q_PROPERTY(int pending READ pending NOTIFY listsChanged)
@@ -72,6 +75,11 @@ public:
     QVariantList contacts() const { return m_contactList; }
     int unread() const { return m_unread; }
     int smsUnread() const { return m_smsUnread; }
+    QString smsApp() const;
+    /// The SMS application is a car application of its own: the built-in
+    /// SMS section steps back, its notifications count as those of any
+    /// application.
+    void setSmsReplaced(bool replaced);
     int pending() const { return m_smsPending + int(m_notificationList.size()); }
     QVariantMap conversation() const { return m_conversation; }
     QVariantMap call() const { return m_call; }
@@ -174,6 +182,9 @@ private:
     AppList *m_apps;
 
     bool m_forced = false;
+    bool m_smsReplaced = false;
+    /// A notification of the SMS service that the built-in section handles.
+    bool builtInSms(const QString &app) const;
     bool m_active = false;
     bool m_lastDoNotDisturb = false;
     QList<Contact> m_contactData;

@@ -300,6 +300,9 @@ public:
     /// The offered applications of the category "messaging" that can be
     /// used.
     QList<CarAppInfo> messaging() const;
+    /// Whether a usable template application with this id is installed,
+    /// offered at the moment or not.
+    bool installed(const QString &appId) const;
     /// Asks the application for the screen of a conversation; answers with
     /// conversationResolved or conversationFailed.
     Q_INVOKABLE void resolveConversation(const QString &appId, const QString &conversationId);

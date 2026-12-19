@@ -148,7 +148,7 @@ protected:
             if (Chat *c = find(path.mid(6)))
                 c->unread = 0;
             invalidate({QStringLiteral("/chats"), path});
-            return Result::toast(t("Marked as read", "Als gelesen markiert"));
+            return Result::invalidate({QStringLiteral("/chats"), path});
         }
         if (action == QLatin1String("call"))
             return Result::call(QStringLiteral("+15550100"));

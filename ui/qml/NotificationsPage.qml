@@ -22,10 +22,9 @@ Item {
         return false;
     }
     function openNotification(id) {
-        selectedNotification = null;
-        for (const n of host.notifications)
-            if (n.id === id)
-                selectedNotification = n;
+        // Opened by the user: with its content from "only the sender" on.
+        const n = host.openedNotification(id);
+        selectedNotification = n.id !== undefined ? n : null;
     }
 
     Connections {

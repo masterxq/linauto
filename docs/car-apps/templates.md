@@ -58,7 +58,7 @@ line, `badge`/`count`/`progress`), `actions`, `empty`.
 ## pane
 
 Up to 8 lines of label and value with an image and up to two buttons: `title`, `rows` (`[{title, text}]`),
-`image`, `actions`, `privacy` (the whole pane is content: at "only the sender" only the title remains).
+`image`, `actions`, `privacy` (the whole pane is content: hidden from "only the application" on).
 
 ## message, long-message
 
@@ -83,7 +83,7 @@ beside the tabs.
 | `messages` | `[{id, sender, text, time, mine, attachment, failed}]` | oldest first; `text` keeps line breaks; `attachment` is a placeholder text ("Photo") |
 | `unread` | u | |
 | `actions` | actions | up to 4, e.g. `reply` (with `input`), `mark-read`, `call` |
-| `privacy` | privacy | `sender` replaces the title at "only the sender"; `public` is shown instead of the messages |
+| `privacy` | privacy | optional; a conversation is always private (hidden from "only the application" on) |
 
 Everything except the title is content. See [messaging.md](messaging.md).
 

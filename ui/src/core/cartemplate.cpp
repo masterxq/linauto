@@ -207,6 +207,14 @@ int level(const QVariantMap &privacy, int visibility)
     return visibility;
 }
 
+/// Level of a screen the user opened: "only the sender" hides what appears
+/// by itself (rows, previews, notices); what the user opens is shown.
+int openedLevel(const QVariantMap &privacy, int visibility)
+{
+    const int lvl = level(privacy, visibility);
+    return lvl == CarPrivacy::Sender ? int(CarPrivacy::Full) : lvl;
+}
+
 QString hiddenText()
 {
     return i18nc("@info content of an application hidden in the car", "Content hidden");
@@ -347,8 +355,7 @@ void lists(const QVariantMap &m, QVariantMap &out, const Context &c)
 QVariantMap conversation(const QVariantMap &m, QVariantMap out, const Context &c)
 {
     const QVariantMap privacy = map(m.value(K("privacy")));
-    const int lvl = level(privacy, c.o.visibility);
-    if (lvl >= CarPrivacy::Application)
+    if (openedLevel(privacy, c.o.visibility) >= CarPrivacy::Application)
         return hiddenScreen();
     out.insert(K("id"), clean(m.value(K("id")), c.o.limits.id, false, &c, K("conversation id")));
     out.insert(K("group"), m.value(K("group")).toBool());
@@ -376,17 +383,7 @@ QVariantMap conversation(const QVariantMap &m, QVariantMap out, const Context &c
                                 {K("failed"), mm.value(K("failed")).toBool()}};
     }
     out.insert(K("received"), received);
-    if (lvl == CarPrivacy::Sender) {
-        const QString sender = clean(privacy.value(K("sender")), c.o.limits.title, false, &c, K("privacy sender"));
-        if (!sender.isEmpty())
-            out.insert(K("title"), sender);
-        out.insert(K("messages"), QVariantList());
-        out.insert(K("reduced"), true);
-        out.insert(K("public"), clean(privacy.value(K("public")), c.o.limits.line, false, &c, K("privacy public")));
-    } else {
-        out.insert(K("messages"), messages);
-        out.insert(K("reduced"), false);
-    }
+    out.insert(K("messages"), messages);
     return out;
 }
 
@@ -439,28 +436,19 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
     }
     if (type == QLatin1String("pane")) {
         const QVariant privacyValue = m.value(K("privacy"));
-        const int lvl = privacyValue.isValid() ? level(map(privacyValue), options.visibility) : int(CarPrivacy::Full);
-        if (lvl >= CarPrivacy::Application)
+        if (privacyValue.isValid() && openedLevel(map(privacyValue), options.visibility) >= CarPrivacy::Application)
             return hiddenScreen();
         QVariantList rows;
-        if (lvl == CarPrivacy::Full) {
-            for (const QVariant &v : list(m.value(K("rows")))) {
-                if (rows.size() >= options.limits.paneRows) {
-                    c.warn(QStringLiteral("pane: more than %1 rows").arg(options.limits.paneRows));
-                    break;
-                }
-                const QVariantMap r = map(v);
-                rows << QVariantMap{{K("title"), clean(r.value(K("title")), options.limits.title, false, &c, K("pane label"))},
-                                    {K("text"), clean(r.value(K("text")), options.limits.line, false, &c, K("pane value"))}};
+        for (const QVariant &v : list(m.value(K("rows")))) {
+            if (rows.size() >= options.limits.paneRows) {
+                c.warn(QStringLiteral("pane: more than %1 rows").arg(options.limits.paneRows));
+                break;
             }
-            out.insert(K("image"), image(m.value(K("image")), c));
-        } else {
-            const QString sender = clean(map(privacyValue).value(K("sender")), options.limits.title, false, &c, K("privacy sender"));
-            if (!sender.isEmpty())
-                out.insert(K("title"), sender);
-            out.insert(K("image"), QVariantMap());
-            out.insert(K("reduced"), true);
+            const QVariantMap r = map(v);
+            rows << QVariantMap{{K("title"), clean(r.value(K("title")), options.limits.title, false, &c, K("pane label"))},
+                                {K("text"), clean(r.value(K("text")), options.limits.line, false, &c, K("pane value"))}};
         }
+        out.insert(K("image"), image(m.value(K("image")), c));
         out.insert(K("type"), K("pane"));
         out.insert(K("rows"), rows);
         out.insert(K("actions"), actions(m.value(K("actions")), options.limits.buttons, c, K("pane")));
@@ -469,14 +457,12 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
     if (type == QLatin1String("message") || type == QLatin1String("long-message")) {
         const bool isLong = type == QLatin1String("long-message");
         const QVariant privacyValue = m.value(K("privacy"));
-        const int lvl = privacyValue.isValid() ? level(map(privacyValue), options.visibility) : int(CarPrivacy::Full);
-        if (lvl >= CarPrivacy::Application)
+        if (privacyValue.isValid() && openedLevel(map(privacyValue), options.visibility) >= CarPrivacy::Application)
             return hiddenScreen();
         out.insert(K("type"), type);
-        out.insert(K("text"), lvl == CarPrivacy::Full ? clean(m.value(K("text")), isLong ? options.limits.longText : options.limits.message, true, &c, K("text"))
-                                                      : hiddenText());
+        out.insert(K("text"), clean(m.value(K("text")), isLong ? options.limits.longText : options.limits.message, true, &c, K("text")));
         out.insert(K("icon"), icon(m.value(K("icon"))));
-        out.insert(K("image"), lvl == CarPrivacy::Full ? image(m.value(K("image")), c) : QVariantMap());
+        out.insert(K("image"), image(m.value(K("image")), c));
         out.insert(K("loading"), m.value(K("loading")).toBool());
         out.insert(K("actions"), actions(m.value(K("actions")), options.limits.buttons, c, K("message")));
         return out;

@@ -35,7 +35,6 @@ Card {
             id: bubbles
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !conv.c.reduced
             clip: true
             spacing: Theme.px(14)
             model: conv.c.messages || []
@@ -98,14 +97,6 @@ Card {
                     }
                 }
             }
-        }
-        EmptyNote {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: !!conv.c.reduced
-            icon: "view-hidden"
-            text: (conv.c.public || i18nc("@info", "Content hidden (sender only)")) + "\n"
-                  + i18ncp("@info", "%1 received message", "%1 received messages", conv.c.received || 0)
         }
         RowLayout {
             spacing: Theme.px(16)

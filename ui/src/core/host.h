@@ -46,7 +46,8 @@ class Host : public QObject
     /// What waits for the user: unread SMS messages and the notifications.
     Q_PROPERTY(int pending READ pending NOTIFY listsChanged)
     /// The open SMS conversation: key, title, photo, initials, colour,
-    /// numbers, hidden, messages (text, time, mine, failed).
+    /// numbers, messages (text, time, mine, failed). Opened by the user, so
+    /// shown with its messages from "only the sender" on.
     Q_PROPERTY(QVariantMap conversation READ conversation NOTIFY conversationChanged)
     /// The current call as shown: state, incoming, title, subtitle, photo,
     /// initials, colour; empty without a call (or one not to be shown).
@@ -79,6 +80,10 @@ public:
     Q_INVOKABLE void closeConversation();
     Q_INVOKABLE void sendSms(const QString &key, const QString &text);
     Q_INVOKABLE void markRead(const QString &key);
+    /// A notification the user opened, with the fields of notifications:
+    /// its content from "only the sender" on. Empty if it is gone or not
+    /// shown.
+    Q_INVOKABLE QVariantMap openedNotification(uint id) const;
     Q_INVOKABLE void replyToNotification(uint id, const QString &text);
     Q_INVOKABLE void dismissNotification(uint id);
     Q_INVOKABLE void notificationsSeen();
@@ -145,6 +150,7 @@ private:
         bool hidden = false;
     };
     Shown shown(const Notification &n) const;
+    static QVariantMap fields(const Notification &n, const Shown &shown);
 
     CarPrivacy *m_privacy;
     SessionState *m_session;

@@ -121,7 +121,6 @@ Item {
                     id: bubbles
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: !host.conversation.hidden
                     clip: true
                     spacing: Theme.px(14)
                     model: host.conversation.messages || []
@@ -172,14 +171,6 @@ Item {
                             }
                         }
                     }
-                }
-                EmptyNote {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: !!host.conversation.hidden
-                    icon: "view-hidden"
-                    text: i18nc("@info", "Content hidden (sender only)") + "\n"
-                          + i18ncp("@info", "%1 received message", "%1 received messages", host.conversation.received || 0)
                 }
                 RowLayout {
                     spacing: Theme.px(16)

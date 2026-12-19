@@ -397,8 +397,9 @@ private Q_SLOTS:
         chat->setShown(true);
         QTRY_COMPARE(chat->type(), QStringLiteral("conversation"));
         QCOMPARE(chat->content().value(QStringLiteral("messages")).toList().size(), 1);
+        // An opened conversation shows its messages at "only the sender".
         m_privacy->set(QString(), CarPrivacy::Sender);
-        QVERIFY(chat->content().value(QStringLiteral("messages")).toList().isEmpty());
+        QCOMPARE(chat->content().value(QStringLiteral("messages")).toList().size(), 1);
         QCOMPARE(chat->content().value(QStringLiteral("received")).toInt(), 1);
         m_privacy->set(QString(), CarPrivacy::Application);
         QCOMPARE(chat->type(), QStringLiteral("message"));

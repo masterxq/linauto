@@ -123,10 +123,15 @@ private Q_SLOTS:
         QCOMPARE(c.value(QStringLiteral("title")).toString(), QStringLiteral("Anna Berger"));
         QVERIFY(c.value(QStringLiteral("hidden")).toBool());
         QVERIFY(!c.value(QStringLiteral("preview")).toString().contains(QLatin1String("key")));
+        // What the user opens is shown.
         m_host->openConversation(c.value(QStringLiteral("key")).toString());
-        QVERIFY(m_host->conversation().value(QStringLiteral("hidden")).toBool());
-        QVERIFY(m_host->conversation().value(QStringLiteral("messages")).toList().isEmpty());
+        QVERIFY(!m_host->conversation().value(QStringLiteral("hidden")).toBool());
+        QCOMPARE(m_host->conversation().value(QStringLiteral("messages")).toList().size(), int(m_host->conversation().value(QStringLiteral("received")).toInt()));
         QCOMPARE(m_host->conversation().value(QStringLiteral("received")).toInt(), 1);
+        // "Only the application": nothing to open.
+        m_privacy->set(QString(), CarPrivacy::Application);
+        QVERIFY(m_host->conversation().isEmpty());
+        m_privacy->set(QString(), CarPrivacy::Sender);
     }
 
     void contentShowsText()
@@ -197,6 +202,14 @@ private Q_SLOTS:
         QVERIFY(list[1].toMap().value(QStringLiteral("hidden")).toBool());
         QCOMPARE(list[1].toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Anna"));
         QVERIFY(list[1].toMap().value(QStringLiteral("text")).toString() != QStringLiteral("Secret text"));
+        // Opened by the user: the content, but not beyond "only the sender".
+        QCOMPARE(m_host->openedNotification(4).value(QStringLiteral("text")).toString(), QStringLiteral("Secret text"));
+        QVERIFY(!m_host->openedNotification(4).value(QStringLiteral("hidden")).toBool());
+        QCOMPARE(m_host->openedNotification(5).value(QStringLiteral("text")).toString(), QStringLiteral("Secret text"));
+        QVERIFY(m_host->openedNotification(2).isEmpty());
+        m_privacy->set(QString(), CarPrivacy::Application);
+        QVERIFY(m_host->openedNotification(1).value(QStringLiteral("text")).toString() != QStringLiteral("Secret text"));
+        m_privacy->set(QString(), CarPrivacy::Full);
         // Not a message: only the application
         QCOMPARE(list[0].toMap().value(QStringLiteral("id")).toUInt(), 5u);
         QCOMPARE(list[0].toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Example"));

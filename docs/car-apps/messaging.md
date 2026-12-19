@@ -23,12 +23,16 @@ notification server support.
 The visibility setting for the car (notification settings of Plasma, "In the car", for all applications and
 per application, only stricter) is applied by the host to everything an application shows:
 
-| Level | Private rows | Conversation | Pane, message with `privacy` |
-|---|---|---|---|
-| Everything | as sent | messages | as sent |
-| Only the sender | title (or `privacy.sender`), text `privacy.public` or "Content hidden" | title (or `privacy.sender`), `privacy.public`, number of received messages | title only |
-| Only the application | left out; the list says how many are hidden | "Content hidden" | "Content hidden" |
-| Nothing | left out | "Content hidden" | "Content hidden" |
+| Level | Private rows | Conversation; pane, message with `privacy` |
+|---|---|---|
+| Everything | as sent | as sent |
+| Only the sender | title (or `privacy.sender`), text `privacy.public` or "Content hidden" | as sent |
+| Only the application | left out; the list says how many are hidden | "Content hidden" |
+| Nothing | left out | "Content hidden" |
+
+"Only the sender" hides what appears by itself: rows of lists, notices, the start screen. A conversation,
+pane or message is a screen the user opened, as unlocking the phone shows what the lock screen hid; it is
+shown with its content. The same holds for SMS conversations and for a notification opened in the car.
 
 "Do not disturb" of the phone counts as "Nothing" for private elements, and applications of the category
 `messaging` ([registration.md](registration.md)) are not offered while it is on.
@@ -38,11 +42,12 @@ A row is private when it has `privacy` (even an empty map). `privacy` is
 
 - `sender`: what remains at "only the sender" (the chat or person), if the title is not that already.
 - `public`: replacement text like `x-kde-public-summary` ("2 new messages").
-- `sensitive`: the element shows at most the sender, whatever the setting (hidden chats, locked folders).
+- `sensitive`: the row shows at most the sender, whatever the setting (hidden chats, locked folders);
+  opened, the screen behind it is shown as at "only the sender".
 
 Rows without `privacy` (menus, settings, folders) are shown as they are. Mark every row whose title or
 text shows a message, a name from the address book or other personal data. A conversation is always
-private; its title counts as the sender. The application never learns the setting; it cannot loosen it.
+private. The application never learns the setting; it cannot loosen it.
 
 ## A messenger in short
 

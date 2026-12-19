@@ -407,17 +407,45 @@ void Host::rebuildNotifications()
         const Shown shown = this->shown(n);
         if (shown.hidden)
             continue;
-        m_notificationList << QVariantMap{{QStringLiteral("id"), n.id},
-                                          {QStringLiteral("app"), n.app},
-                                          {QStringLiteral("appName"), n.appName},
-                                          {QStringLiteral("appIcon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon},
-                                          {QStringLiteral("title"), shown.title},
-                                          {QStringLiteral("text"), shown.text},
-                                          {QStringLiteral("hidden"), !shown.content},
-                                          {QStringLiteral("time"), formatTime(n.time)},
-                                          {QStringLiteral("replyable"), n.replyable && shown.content},
-                                          {QStringLiteral("conversation"), n.conversation}};
+        m_notificationList << fields(n, shown);
     }
+}
+
+QVariantMap Host::fields(const Notification &n, const Shown &shown)
+{
+    return {{QStringLiteral("id"), n.id},
+            {QStringLiteral("app"), n.app},
+            {QStringLiteral("appName"), n.appName},
+            {QStringLiteral("appIcon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon},
+            {QStringLiteral("title"), shown.title},
+            {QStringLiteral("text"), shown.text},
+            {QStringLiteral("hidden"), !shown.content},
+            {QStringLiteral("time"), formatTime(n.time)},
+            {QStringLiteral("replyable"), n.replyable && shown.content},
+            {QStringLiteral("conversation"), n.conversation}};
+}
+
+QVariantMap Host::openedNotification(uint id) const
+{
+    if (doNotDisturb())
+        return {};
+    for (const Notification &n : m_notifications->list()) {
+        if (n.id != id || n.app == m_sms->ownerApp() || n.app == CarPrivacy::PhoneApp)
+            continue;
+        Shown shown = this->shown(n);
+        if (shown.hidden)
+            return {};
+        // The setting itself, before notifications without a sender fall
+        // back to the application: what the user opens is shown from
+        // "only the sender" on.
+        if (m_privacy->visibility(n.app, n.notifyRc, n.visibility) <= CarPrivacy::Sender) {
+            shown.title = n.summary.isEmpty() ? n.appName : n.summary;
+            shown.text = n.body;
+            shown.content = true;
+        }
+        return fields(n, shown);
+    }
+    return {};
 }
 
 void Host::rebuildCalls()
@@ -467,7 +495,8 @@ void Host::rebuildConversation()
         Q_EMIT conversationChanged();
         return;
     }
-    const bool content = visibility == CarPrivacy::Full;
+    // The user opened the conversation: "only the sender" hides the list
+    // and the notices, not what is opened.
     QVariantMap m = m_openNumbers.size() == 1 ? personFields(m_openNumbers.first()) : QVariantMap{};
     if (m_openNumbers.size() != 1)
         for (const QVariant &c : std::as_const(m_conversations))
@@ -475,14 +504,12 @@ void Host::rebuildConversation()
                 m = c.toMap();
     m.insert(QStringLiteral("key"), m_openNumbers.join(QLatin1Char('~')));
     m.insert(QStringLiteral("numbers"), m_openNumbers);
-    m.insert(QStringLiteral("hidden"), !content);
+    m.insert(QStringLiteral("hidden"), false);
     QVariantList messages;
     int received = 0;
     for (const SmsMessage &s : std::as_const(m_openMessages)) {
         if (!s.sentByMe)
             ++received;
-        if (!content)
-            continue;
         QString text = s.text;
         if (s.attachment)
             text = text.isEmpty() ? i18nc("@info MMS attachment", "[Attachment]") : text + QStringLiteral(" ") + i18nc("@info MMS attachment", "[Attachment]");

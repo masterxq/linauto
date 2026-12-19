@@ -235,10 +235,13 @@ history. The levels are those of the lock screen:
 | Level | Notifications | SMS | Calls |
 |---|---|---|---|
 | Everything | summary and text, replies | conversations with text | caller, call lists |
-| Only the sender | sender (summary of messages or public summary), "new message" | senders, "new message", no text | caller, call lists |
+| Only the sender | sender (summary of messages or public summary), "new message"; opened: summary and text, replies | senders, "new message"; an opened conversation with text | caller, call lists |
 | Only the application | name of the application, "new notification" | one entry "SMS" with the number of new messages | "Call" without caller, no call lists |
 | Nothing | not shown | not shown, not counted | "Call" without caller, no call lists |
 
+- "Only the sender" hides what appears by itself (lists, notices, the start screen). What the user opens
+  in the car (an SMS conversation, a notification, a conversation of an application) is shown with its
+  content, as unlocking the phone shows what the lock screen hid. The stricter levels offer nothing to open.
 - The setting for all applications (default: only the sender) and the one of the application (only
   stricter) are set in the notification settings of the phone. An application is configured where the
   notification settings list it: under its notifyrc name if its notifyrc file names no desktop entry

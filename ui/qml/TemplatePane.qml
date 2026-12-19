@@ -39,12 +39,6 @@ Card {
                     }
                 }
             }
-            EmptyNote {
-                Layout.fillWidth: true
-                visible: !!pane.c.reduced
-                icon: "view-hidden"
-                text: i18nc("@info", "Content hidden")
-            }
             Item { Layout.fillHeight: true }
             RowLayout {
                 spacing: Theme.px(16)

@@ -642,6 +642,7 @@ async fn session_inner(
             Some(req) = bt_rx.recv() => {
                 match req {
                     bluetooth::Request::Pair { address, method } => phone.bluetooth_pair(&address, method)?,
+                    bluetooth::Request::AuthResult { status } => phone.bluetooth_auth_result(status)?,
                 }
             }
             Some(ev) = audio_rx.recv() => {

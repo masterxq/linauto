@@ -57,6 +57,8 @@ pub enum Reply {
 pub enum Request {
     /// Send the pairing request with the address of the phone.
     Pair { address: String, method: i32 },
+    /// Tell the car how the comparison of its number ended on the phone.
+    AuthResult { status: i32 },
 }
 
 pub struct Bluetooth {
@@ -143,6 +145,7 @@ struct Agent {
     device: String,
     pairing: Pairing,
     auth: watch::Receiver<Option<String>>,
+    requests: mpsc::UnboundedSender<Request>,
 }
 
 impl Agent {
@@ -187,6 +190,8 @@ impl Agent {
         match self.car_data().await {
             Some(d) if digits(&d) == Some(passkey) => {
                 log::info!("bluetooth: the number of the pairing equals the one of the car, confirmed");
+                // The car waits for the result before it confirms its side.
+                let _ = self.requests.send(Request::AuthResult { status: 0 });
                 Ok(())
             }
             Some(_) => {
@@ -371,9 +376,15 @@ fn choose_method(offered: &[i32]) -> i32 {
 /// starts the pairing or BlueZ renews a lost key by itself; requests for
 /// other devices are refused meanwhile. BlueZ returns to the agent of the
 /// desktop when ours leaves.
-async fn register_agent(conn: &Connection, car: &str, pairing: Pairing, auth: watch::Receiver<Option<String>>) -> Result<()> {
+async fn register_agent(
+    conn: &Connection,
+    car: &str,
+    pairing: Pairing,
+    auth: watch::Receiver<Option<String>>,
+    requests: mpsc::UnboundedSender<Request>,
+) -> Result<()> {
     let device = format!("dev_{}", car.to_ascii_uppercase().replace(':', "_"));
-    conn.object_server().at(AGENT_PATH, Agent { device, pairing, auth }).await?;
+    conn.object_server().at(AGENT_PATH, Agent { device, pairing, auth, requests }).await?;
     let path = ObjectPath::try_from(AGENT_PATH)?;
     let manager = AgentManagerProxy::new(conn).await?;
     manager.register_agent(&path, "DisplayYesNo").await.context("registering the pairing agent")?;
@@ -457,7 +468,7 @@ async fn run(
         log::info!("bluetooth: the car is not paired; pairing over the car connection is switched off");
         return Ok(());
     }
-    register_agent(&conn, car, pairing, auth).await?;
+    register_agent(&conn, car, pairing, auth, requests.clone()).await?;
     let result = renew(&conn, car, &found, ours).await;
     unregister_agent(&conn).await;
     result

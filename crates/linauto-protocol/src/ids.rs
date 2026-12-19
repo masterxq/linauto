@@ -64,6 +64,7 @@ pub mod bluetooth {
     pub const PAIRING_REQUEST: u16 = 0x8001;
     pub const PAIRING_RESPONSE: u16 = 0x8002;
     pub const AUTH_DATA: u16 = 0x8003;
+    pub const AUTH_RESULT: u16 = 0x8004;
 }
 
 pub mod pairing_method {

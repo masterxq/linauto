@@ -798,6 +798,15 @@ impl PhoneSession {
         self.send(channel, bluetooth::PAIRING_REQUEST, &BluetoothPairingRequest { phone_address: address.into(), method })
     }
 
+    /// Tells the car that the phone compared the number of the pairing
+    /// (status 0: it is the same).
+    pub fn bluetooth_auth_result(&mut self, status: i32) -> Result<(), Error> {
+        let Some(channel) = self.services.bluetooth.as_ref().map(|b| b.channel) else {
+            return Err(Error::Protocol("no Bluetooth service".into()));
+        };
+        self.send(channel, bluetooth::AUTH_RESULT, &StatusReply { status })
+    }
+
     fn handle_bluetooth(&mut self, m: Message, ev: &mut Vec<Event>) -> Result<(), Error> {
         match m.id {
             bluetooth::PAIRING_RESPONSE => {

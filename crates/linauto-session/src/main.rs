@@ -22,6 +22,7 @@ mod router;
 mod stream;
 mod transport;
 mod video;
+mod wireless;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -374,7 +375,11 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
             session(&cfg, &opts, &mut sh, rd, wr, None, false, format!("transport tcp {address}")).await
         }
         Transport::TcpListen { address } => listen_service(&cfg, &opts, &mut sh, *address).await,
-        Transport::Usb { socket } => usb_service(&cfg, &opts, &mut sh, socket).await,
+        Transport::Usb { socket } => {
+            let name = if cfg.device_name.is_empty() { "linauto phone" } else { cfg.device_name.as_str() };
+            let wireless = cfg.wireless.enabled.then(|| wireless::start(name.to_string()));
+            usb_service(&cfg, &opts, &mut sh, socket, wireless).await
+        }
     }
 }
 
@@ -411,8 +416,43 @@ async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: 
     }
 }
 
-/// Serves cars that the gadget service hands over, one after the other.
-async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std::path::Path) -> Result<()> {
+/// Next car that is connected over its Wi-Fi; never if that is off.
+async fn next_wireless(wireless: &mut Option<wireless::Wireless>) -> wireless::Offer {
+    loop {
+        match wireless {
+            Some(w) => match w.offers.recv().await {
+                Some(offer) => return offer,
+                None => *wireless = None,
+            },
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// One session with a car that is connected over its Wi-Fi.
+async fn wireless_session(cfg: &Config, opts: &Options, sh: &mut Shared, offer: wireless::Offer) {
+    let wireless::Offer { rd, wr, origin, guard } = offer;
+    sh.note_lock_state();
+    if !sh.gate_open(cfg) {
+        log::info!("car refused: the phone was not unlocked yet");
+        return;
+    }
+    log::info!("car connected over Wi-Fi");
+    if let Err(e) = session(cfg, opts, sh, rd, wr, None, false, origin).await {
+        log::warn!("session ended: {e:#}");
+    }
+    drop(guard);
+}
+
+/// Serves cars that the gadget service hands over or that are connected
+/// over their Wi-Fi, one after the other.
+async fn usb_service(
+    cfg: &Config,
+    opts: &Options,
+    sh: &mut Shared,
+    socket: &std::path::Path,
+    mut wireless: Option<wireless::Wireless>,
+) -> Result<()> {
     use linauto_ipc::usbd::{FromUsbd, ToUsbd};
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -430,6 +470,13 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                    offer = next_wireless(&mut wireless) => {
+                        wireless_session(cfg, opts, sh, offer).await;
+                        if opts.duration.is_some() {
+                            return Ok(());
+                        }
+                        continue;
+                    }
                     _ = sigterm.recv() => return Ok(()),
                     _ = sigint.recv() => return Ok(()),
                 }
@@ -457,6 +504,9 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                             continue;
                         };
                         log::info!("car connected over USB: {} {} {}", car.manufacturer, car.model, car.version);
+                        if let Some(w) = &wireless {
+                            let _ = w.cable.send(true);
+                        }
                         match transport::usb(ep_in, ep_out) {
                             Ok((rd, wr)) => {
                                 let origin = format!(
@@ -498,6 +548,9 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                         }
                         failed = if sh.car_discovered { 0 } else { failed.saturating_add(1) };
                         let _ = usbd.send(&ToUsbd::Ended);
+                        if let Some(w) = &wireless {
+                            let _ = w.cable.send(false);
+                        }
                         if opts.duration.is_some() {
                             return Ok(());
                         }
@@ -509,6 +562,21 @@ async fn usb_service(cfg: &Config, opts: &Options, sh: &mut Shared, socket: &std
                         break;
                     }
                 },
+                offer = next_wireless(&mut wireless) => {
+                    // While the car is served over its Wi-Fi, a cable to it
+                    // only charges: a phone that answered the accessory
+                    // request would be a second device to the car, which
+                    // then asks whether to switch and drops the connection.
+                    if ready {
+                        usbd.send(&ToUsbd::Ready(false))?;
+                    }
+                    wireless_session(cfg, opts, sh, offer).await;
+                    if opts.duration.is_some() {
+                        return Ok(());
+                    }
+                    ready = sh.gate_open(cfg);
+                    usbd.send(&ToUsbd::Ready(ready))?;
+                }
                 _ = async { sh.lock.as_mut().unwrap().changed().await }, if sh.lock.is_some() => {
                     sh.note_lock_state();
                     let r = sh.gate_open(cfg);

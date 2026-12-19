@@ -62,6 +62,17 @@ flowchart LR
   BlueZ, so that it is asked whichever side starts; requests of other devices are refused for that
   time. Then the car is connected. A pairing the car denies is tested with its key and, if the key is
   refused, removed and made again. Nothing happens while Bluetooth is switched off.
+- **Without a cable.** A car that can serve the phone over its own Wi-Fi offers a Bluetooth serial
+  service. Whenever such a car is connected over Bluetooth, the session asks it for the channel of that
+  service and connects it: the car asks for the version, the phone answers with its version and a name
+  for itself and then sends a ping every second. Once the car wants the phone (by itself, or when
+  somebody chooses it on the screen) it sends the address and port it listens on and, when asked, the
+  name and key of its Wi-Fi. The session joins that network through
+  NetworkManager for the time of the connection only (not saved, never the default route, on a Wi-Fi
+  device that is not in use if there is one), connects the address, and from there on the connection is
+  the same as over USB. The network is left when the connection ends (`wireless.enabled`). During
+  that time a cable to the car only charges: accessory requests are not answered. While a car is
+  served over the cable the serial service is left, and connected anew afterwards.
 - **Residency.** Session, compositor and user interface keep running between cars; only the encoder
   devices are opened per connection, and the data sources of the user interface are active only while a
   car is connected.

@@ -15,6 +15,7 @@ pub struct Config {
     pub audio: Audio,
     pub input: Input,
     pub bluetooth: Bluetooth,
+    pub wireless: Wireless,
     pub policy: Policy,
     pub capture: Capture,
     pub history: History,
@@ -31,6 +32,7 @@ impl Default for Config {
             audio: Audio::default(),
             input: Input::default(),
             bluetooth: Bluetooth::default(),
+            wireless: Wireless::default(),
             policy: Policy::default(),
             capture: Capture::default(),
             history: History::default(),
@@ -235,6 +237,19 @@ pub struct History {
 impl Default for History {
     fn default() -> Self {
         Self { enabled: true, file: state_dir().join("history.log"), max_kb: 4096 }
+    }
+}
+
+/// Cars without a cable: the car connection over the Wi-Fi of the car.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wireless {
+    pub enabled: bool,
+}
+
+impl Default for Wireless {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 

@@ -274,7 +274,7 @@ async fn find(conn: &Connection, car: &str) -> Result<Option<Found>> {
     Ok(Some(Found { adapter: adapter.clone(), address, device }))
 }
 
-fn parse_address(text: &str) -> Option<[u8; 6]> {
+pub(crate) fn parse_address(text: &str) -> Option<[u8; 6]> {
     let mut out = [0u8; 6];
     let mut parts = text.split(':');
     for b in out.iter_mut() {
@@ -296,7 +296,7 @@ fn parse_address(text: &str) -> Option<[u8; 6]> {
 ///
 /// With `secure` the link is authenticated with the stored key of the
 /// pairing first: that fails with `EACCES` if the car has lost the key.
-fn contact(address: [u8; 6], timeout: Duration, secure: bool) -> std::io::Result<OwnedFd> {
+pub(crate) fn contact(address: [u8; 6], timeout: Duration, secure: bool) -> std::io::Result<OwnedFd> {
     const BTPROTO_L2CAP: libc::c_int = 0;
     const PSM_SDP: u16 = 1;
     #[repr(C)]

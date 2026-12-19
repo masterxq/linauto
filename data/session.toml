@@ -88,6 +88,14 @@ enabled = true
 # off:      never pair from here; a car paired by hand is still connected
 pairing = "verified"
 
+[wireless]
+# A car that offers the car connection without a cable is served over its
+# own Wi-Fi: the phone joins that network while the car is connected (never
+# as the way to the internet, nothing is saved), and prefers a Wi-Fi device
+# that is not in use. Needs the transport "usb" and the car connected over
+# Bluetooth.
+enabled = true
+
 [policy]
 # Accept a car only after the phone was unlocked once since the session
 # started (login).

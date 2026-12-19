@@ -790,3 +790,58 @@ msgstr "Bluetooth, wenn das Auto per Kabel verbunden ist"
 msgctxt "@info"
 msgid "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth."
 msgstr "Was fürs Auto eingeschaltet wurde, wird nach dem Ende der Verbindung wieder ausgeschaltet. Telefonate im Auto brauchen Bluetooth."
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox read aloud"
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox read aloud"
+msgid "Ask"
+msgstr "Nachfragen"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox read aloud"
+msgid "Never"
+msgstr "Nie"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Colours in the car:"
+msgstr "Farben im Auto:"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox theme"
+msgid "Follow the car"
+msgstr "Wie das Auto"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox theme"
+msgid "Day"
+msgstr "Tag"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox theme"
+msgid "Night"
+msgstr "Nacht"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Language in the car:"
+msgstr "Sprache im Auto:"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox language"
+msgid "Language of the phone"
+msgstr "Sprache des Telefons"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Read messages aloud:"
+msgstr "Nachrichten vorlesen:"
+
+#: kcm/ui/main.qml
+msgctxt "@info"
+msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
+msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, wird in den Benachrichtigungseinstellungen festgelegt, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."

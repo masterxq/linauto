@@ -128,23 +128,60 @@ fn tls_config(cfg: &Config) -> Result<TlsConfig> {
 /// area (picture without margins) comes closest to the car's touch screen,
 /// which has the size of the car display: the car then shows the picture
 /// without scaling. Among equal ones the smaller picture wins. Without a
-/// touch screen: the largest.
-fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video, display: Option<(u32, u32)>) -> Option<VideoModeInfo> {
-    let usable = modes
+/// touch screen: the largest. `hardware`: the largest picture the hardware
+/// encoder takes; modes within it come first, so that a car with a large
+/// display does not push a phone with a small encoder to the software
+/// encoder.
+fn choose_mode(modes: &[VideoModeInfo], cfg: &config::Video, display: Option<(u32, u32)>, hardware: Option<(u32, u32)>) -> Option<VideoModeInfo> {
+    let usable: Vec<&VideoModeInfo> = modes
         .iter()
         .filter(|m| m.codec == ids::codec::VIDEO_H264_BP)
-        .filter(|m| m.width.max(m.height) <= cfg.max_width.max(cfg.max_height) && m.width.min(m.height) <= cfg.max_width.min(cfg.max_height));
-    match display.filter(|d| d.0 > 0 && d.1 > 0) {
-        Some((dw, dh)) => usable
-            .min_by_key(|m| {
-                let (vw, vh) = (m.width.saturating_sub(m.width_margin), m.height.saturating_sub(m.height_margin));
-                // Display pixels not covered by picture pixels (upscaling).
-                let missing = (dw as u64 * dh as u64).saturating_sub(vw as u64 * vh as u64);
-                (missing, m.width * m.height)
-            })
-            .cloned(),
-        None => usable.max_by_key(|m| (m.width * m.height, m.fps.min(cfg.max_fps))).cloned(),
+        .filter(|m| m.width.max(m.height) <= cfg.max_width.max(cfg.max_height) && m.width.min(m.height) <= cfg.max_width.min(cfg.max_height))
+        .collect();
+    let pick = |modes: &[&VideoModeInfo]| -> Option<VideoModeInfo> {
+        match display.filter(|d| d.0 > 0 && d.1 > 0) {
+            Some((dw, dh)) => modes
+                .iter()
+                .min_by_key(|m| {
+                    let (vw, vh) = (m.width.saturating_sub(m.width_margin), m.height.saturating_sub(m.height_margin));
+                    // Display pixels not covered by picture pixels (upscaling).
+                    let missing = (dw as u64 * dh as u64).saturating_sub(vw as u64 * vh as u64);
+                    (missing, m.width * m.height)
+                })
+                .map(|m| (*m).clone()),
+            None => modes.iter().max_by_key(|m| (m.width * m.height, m.fps.min(cfg.max_fps))).map(|m| (*m).clone()),
+        }
+    };
+    let all = pick(&usable);
+    let Some((hw, hh)) = hardware else { return all };
+    let within: Vec<&VideoModeInfo> =
+        usable.iter().copied().filter(|m| m.width.max(m.height) <= hw.max(hh) && m.width.min(m.height) <= hw.min(hh)).collect();
+    match (pick(&within), all) {
+        (Some(w), Some(a)) => {
+            if w.index != a.index {
+                log::info!("video mode {}x{} left out: the hardware encoder takes up to {hw}x{hh}", a.width, a.height);
+            }
+            Some(w)
+        }
+        (None, Some(a)) => {
+            log::warn!("no offered video mode fits the hardware encoder (up to {hw}x{hh}); {}x{} needs the software encoder", a.width, a.height);
+            Some(a)
+        }
+        (_, None) => None,
     }
+}
+
+/// The largest picture of the hardware encoder the configuration allows.
+fn hardware_limit(cfg: &config::Video) -> Option<(u32, u32)> {
+    let limit = match cfg.encoder.as_str() {
+        "software" => None,
+        "auto" | "v4l2" => linauto_encode::v4l2::h264_size_limit(None),
+        other => linauto_encode::v4l2::h264_size_limit(Some(std::path::Path::new(other.strip_prefix("v4l2:")?))),
+    };
+    if let Some((w, h)) = limit {
+        log::info!("hardware encoder takes pictures up to {w}x{h}");
+    }
+    limit
 }
 
 /// The range of the touch coordinates of the car, which the visible part of
@@ -741,7 +778,7 @@ async fn session_inner(
                     }
                     if let Some(vs) = &services.video {
                         let display = services.input.as_ref().and_then(|i| i.touchscreen);
-                        let mode = choose_mode(&vs.modes, &cfg.video, display).context("no usable video mode")?;
+                        let mode = choose_mode(&vs.modes, &cfg.video, display, hardware_limit(&cfg.video)).context("no usable video mode")?;
                         log::info!(
                             "using video mode {}x{}@{} (visible {}x{})",
                             mode.width,
@@ -982,12 +1019,16 @@ mod tests {
     fn mode_fits_the_display() {
         let offer = [mode(0, 1920, 1080, 360), mode(1, 1280, 720, 240), mode(2, 800, 480, 0)];
         let cfg = config::Video::default();
-        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720))).unwrap().index, 0);
-        assert_eq!(choose_mode(&offer, &cfg, Some((800, 480))).unwrap().index, 2);
-        assert_eq!(choose_mode(&offer, &cfg, Some((1280, 480))).unwrap().index, 1);
-        assert_eq!(choose_mode(&offer, &cfg, None).unwrap().index, 0);
+        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720)), None).unwrap().index, 0);
+        assert_eq!(choose_mode(&offer, &cfg, Some((800, 480)), None).unwrap().index, 2);
+        assert_eq!(choose_mode(&offer, &cfg, Some((1280, 480)), None).unwrap().index, 1);
+        assert_eq!(choose_mode(&offer, &cfg, None, None).unwrap().index, 0);
         let small = config::Video { max_width: 1280, max_height: 720, ..config::Video::default() };
-        assert_eq!(choose_mode(&offer, &small, Some((1920, 720))).unwrap().index, 1);
+        assert_eq!(choose_mode(&offer, &small, Some((1920, 720)), None).unwrap().index, 1);
+        // An encoder up to 1280x720 keeps the phone off the software encoder.
+        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720)), Some((1280, 720))).unwrap().index, 1);
+        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720)), Some((1920, 1088))).unwrap().index, 0);
+        assert_eq!(choose_mode(&offer, &cfg, Some((1920, 720)), Some((320, 240))).unwrap().index, 0);
     }
 
     #[test]

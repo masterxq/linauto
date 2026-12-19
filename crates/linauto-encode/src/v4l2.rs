@@ -302,6 +302,7 @@ pub(crate) const VIDIOC_STREAMON: u64 = ioc(W, 18, 4);
 pub(crate) const VIDIOC_STREAMOFF: u64 = ioc(W, 19, 4);
 pub(crate) const VIDIOC_S_PARM: u64 = ioc(R | W, 22, std::mem::size_of::<StreamParm>());
 pub(crate) const VIDIOC_S_CTRL: u64 = ioc(R | W, 28, std::mem::size_of::<Control>());
+const VIDIOC_ENUM_FRAMESIZES: u64 = ioc(R | W, 74, std::mem::size_of::<FrameSizeEnum>());
 const VIDIOC_S_SELECTION: u64 = ioc(R | W, 95, std::mem::size_of::<Selection>());
 
 pub(crate) fn xioctl<T>(fd: RawFd, req: u64, arg: &mut T) -> io::Result<()> {
@@ -370,6 +371,46 @@ pub(crate) fn find_m2m(accept: impl Fn(&[u32], &[u32]) -> bool) -> Vec<PathBuf> 
 /// Memory-to-memory devices that turn NV12 into `coded`.
 pub fn find_devices(coded: u32) -> Vec<PathBuf> {
     find_m2m(|out, cap| cap.contains(&coded) && (out.contains(&FMT_NV12) || out.contains(&FMT_NV12M)))
+}
+
+#[repr(C)]
+struct FrameSizeEnum {
+    index: u32,
+    pixel_format: u32,
+    type_: u32,
+    /// Discrete: width, height. Otherwise: min_width, max_width,
+    /// step_width, min_height, max_height, step_height.
+    sizes: [u32; 6],
+    reserved: [u32; 2],
+}
+
+const FRMSIZE_TYPE_DISCRETE: u32 = 1;
+
+/// The largest picture a V4L2 H.264 encoder says it takes: `device`, or
+/// the first encoder found. `None`: no encoder, or it does not tell.
+pub fn h264_size_limit(device: Option<&Path>) -> Option<(u32, u32)> {
+    let path = match device {
+        Some(p) => p.to_path_buf(),
+        None => find_devices(FMT_H264).into_iter().next()?,
+    };
+    let file = open_device(&path).ok()?;
+    let mut max: Option<(u32, u32)> = None;
+    for index in 0..64 {
+        let mut e: FrameSizeEnum = zeroed();
+        e.index = index;
+        e.pixel_format = FMT_H264;
+        if xioctl(file.as_raw_fd(), VIDIOC_ENUM_FRAMESIZES, &mut e).is_err() {
+            break;
+        }
+        let (w, h) = if e.type_ == FRMSIZE_TYPE_DISCRETE { (e.sizes[0], e.sizes[1]) } else { (e.sizes[1], e.sizes[4]) };
+        if max.is_none_or(|m| w as u64 * h as u64 > m.0 as u64 * m.1 as u64) {
+            max = Some((w, h));
+        }
+        if e.type_ != FRMSIZE_TYPE_DISCRETE {
+            break;
+        }
+    }
+    max.filter(|m| m.0 > 0 && m.1 > 0)
 }
 
 /// Opens a V4L2 device without blocking on DQBUF.
@@ -1124,6 +1165,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<StreamParm>(), 204);
         assert_eq!(std::mem::size_of::<Selection>(), 64);
         assert_eq!(VIDIOC_S_SELECTION, 0xc040_565f);
+        assert_eq!(VIDIOC_ENUM_FRAMESIZES, 0xc02c_564a);
         assert_eq!(std::mem::offset_of!(Format, fmt), 8);
         assert_eq!(VIDIOC_QBUF, 0xc058_560f);
     }

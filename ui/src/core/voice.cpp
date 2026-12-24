@@ -34,6 +34,9 @@ Voice::Voice(SpeechInput *input, SpeechOutput *output, VoiceMemory *memory, QObj
         Q_EMIT levelChanged();
     });
     connect(m_input, &SpeechInput::partial, this, [this](const QString &text) {
+        // The message to be sent stays on the screen.
+        if (m_purpose == ForAnswer)
+            return;
         // Empty: it was only a noise.
         m_heard = (m_finals + QStringList{text}).join(u' ').trimmed();
         Q_EMIT changed();

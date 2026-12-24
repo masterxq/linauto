@@ -276,6 +276,9 @@ private Q_SLOTS:
         QCOMPARE(t.voice.mode(), QStringLiteral("confirm"));
         QCOMPARE(t.voice.heard(), QStringLiteral("Ich komme später."));
         QCOMPARE(t.done.size(), 0);
+        // An answer does not take the place of the message.
+        Q_EMIT t.input.partial(QStringLiteral("Abich."));
+        QCOMPARE(t.voice.heard(), QStringLiteral("Ich komme später."));
         // Neither silence nor something else sends it.
         t.input.end({});
         QCOMPARE(t.voice.mode(), QStringLiteral("confirm"));

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-ui VERSION 0.9.0 LANGUAGES CXX)
+project(linauto-ui VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +45,7 @@ add_library(linauto-host STATIC
     src/core/carapps.cpp
     src/core/hostinterface.cpp
     src/core/messengers.cpp
+    src/core/musicapps.cpp
 )
 set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(linauto-host PUBLIC src/core)
@@ -67,9 +68,10 @@ qt_add_resources(linauto-ui "qml"
         qml/HomePage.qml
         qml/PhonePage.qml
         qml/MessagesPage.qml
-        qml/MessengerChooser.qml
+        qml/AppChooser.qml
         qml/NotificationsPage.qml
         qml/MediaPage.qml
+        qml/MediaPlayer.qml
         qml/AppsPage.qml
         qml/SettingsPage.qml
         qml/CallBanner.qml

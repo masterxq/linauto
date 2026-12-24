@@ -16,6 +16,24 @@ class SettingsTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void music()
+    {
+        Settings s(false);
+        QCOMPARE(s.musicApp(), QString());
+        QVERIFY(!s.resumeMusic());
+        s.setMusicApp(QStringLiteral("org.example.Music"));
+        s.setResumeMusic(true);
+        // The session reads these keys of the file itself.
+        QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/linauto/uirc"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray text = f.readAll();
+        QVERIFY(text.contains("[Media]"));
+        QVERIFY(text.contains("\nPlayer=org.example.Music\n"));
+        QVERIFY(text.contains("\nResumeInCar=true\n"));
+        s.setMusicApp(QString());
+        s.setResumeMusic(false);
+    }
+
     void initTestCase()
     {
         QVERIFY(m_dir.isValid());

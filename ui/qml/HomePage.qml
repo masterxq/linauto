@@ -49,6 +49,7 @@ Item {
                     visible: page.wide
                     source: media.artUrl
                     size: page.wide ? 260 : 200
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -59,7 +60,9 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: media.hasPlayer ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Now playing")
+                            text: media.starting ? i18nc("@title %1 is an application", "Starting %1", media.identity)
+                                  : !media.available ? i18nc("@title", "Now playing")
+                                  : media.playing ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Played last · %1", media.identity)
                             color: Theme.muted
                             font.pixelSize: Theme.px(26)
                             font.weight: Font.DemiBold
@@ -69,7 +72,8 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: media.hasPlayer ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
+                        text: media.available ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
                         color: Theme.text
                         font.pixelSize: Theme.px(36)
                         font.weight: Font.Bold
@@ -89,13 +93,13 @@ Item {
                     Item { Layout.fillHeight: true }
                     RowLayout {
                         spacing: Theme.px(18)
-                        visible: media.hasPlayer
+                        visible: media.available
                         CarButton { round: true; icon: "media-skip-backward"; enabled: media.canPrevious; onClicked: media.previous() }
-                        CarButton { round: true; style: "primary"; icon: media.playing ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
+                        CarButton { round: true; style: "primary"; icon: media.playing || media.starting ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
                         CarButton { round: true; icon: "media-skip-forward"; enabled: media.canNext; onClicked: media.next() }
                     }
                     CarButton {
-                        visible: !media.hasPlayer
+                        visible: !media.available
                         text: i18nc("@action:button", "Media")
                         icon: "view-media-track"
                         onClicked: page.showSection("media")

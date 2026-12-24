@@ -40,6 +40,9 @@ struct CarAppInfo {
     /// The application shows conversations (category "messaging"): it is
     /// not offered while "do not disturb" is on.
     bool messaging() const { return categories.contains(QLatin1String("messaging")); }
+    /// The application plays music (category "media"): it is a music
+    /// application of the car. A messenger is not, even if it plays too.
+    bool media() const { return !messaging() && categories.contains(QLatin1String("media")); }
     /// The category names of X-Linauto-Categories.
     static const QStringList &knownCategories();
     /// The icon of a desktop entry for the car: X-Linauto-Icon, else Icon.
@@ -300,6 +303,11 @@ public:
     /// The offered applications of the category "messaging" that can be
     /// used.
     QList<CarAppInfo> messaging() const;
+    /// The offered applications of the category "media" that can be used.
+    QList<CarAppInfo> media() const;
+    /// Ends the use of an application whose screens are closed; it quits
+    /// if nothing else needs it.
+    Q_INVOKABLE void release(const QString &appId);
     /// Whether a usable template application with this id is installed,
     /// offered at the moment or not.
     bool installed(const QString &appId) const;

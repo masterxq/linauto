@@ -10,6 +10,7 @@
 #include "host.h"
 #include "hostinterface.h"
 #include "media.h"
+#include "musicapps.h"
 #include "messengers.h"
 #include "privacy.h"
 #include "session.h"
@@ -191,6 +192,14 @@ private:
     TestApp *m_app = nullptr;
     QDBusConnection m_appBus{QString()};
 
+    void addMusic(const QString &id, const char *name)
+    {
+        QFile f(m_dir.path() + QStringLiteral("/data/applications/") + id + QStringLiteral(".desktop"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray("[Desktop Entry]\nType=Application\nName=") + name + "\nExec=true\nX-Linauto-Car=template\nX-Linauto-BusName=" + id.toUtf8()
+                + "\nX-Linauto-Api=1\nX-Linauto-Categories=media;\n");
+    }
+
     CarScreen *openRoot()
     {
         CarScreen *s = m_apps->open(AppId, QString());
@@ -222,6 +231,7 @@ private Q_SLOTS:
         chat.write("[Desktop Entry]\nType=Application\nName=Zchat\nExec=true\nIcon=chat\nX-Linauto-Icon=chat-car\nX-Linauto-Car=template\n"
                    "X-Linauto-BusName=org.linauto.Chat\nX-Linauto-Api=1\nX-Linauto-Categories=messaging;nonsense;media;\n");
         chat.close();
+        addMusic(QStringLiteral("org.linauto.Music"), "Zmusic");
     }
 
     void init()
@@ -244,7 +254,7 @@ private Q_SLOTS:
         QVERIFY(m_hostInterface->registerOn(QDBusConnection::sessionBus()));
         m_privacy->set(QString(), CarPrivacy::Full);
         m_session->simulate({{QStringLiteral("Connected"), true}, {QStringLiteral("DoNotDisturb"), false}});
-        QCOMPARE(m_apps->count(), 3);
+        QCOMPARE(m_apps->count(), 4);
     }
 
     void cleanup()
@@ -300,7 +310,7 @@ private Q_SLOTS:
         QSignalSpy count(m_apps, &CarApps::countChanged);
         m_session->simulate({{QStringLiteral("DoNotDisturb"), true}});
         // Not listed, not opened, its screens closed; others stay.
-        QCOMPARE(m_apps->count(), 2);
+        QCOMPARE(m_apps->count(), 3);
         QCOMPARE(count.size(), 1);
         QCOMPARE(reset.size(), 1);
         QVERIFY(!m_apps->has(chat));
@@ -313,7 +323,7 @@ private Q_SLOTS:
         m_apps->requestOpen(chat, QStringLiteral("/"), QString());
         QCOMPARE(asked.size(), 0);
         m_session->simulate({{QStringLiteral("DoNotDisturb"), false}});
-        QCOMPARE(m_apps->count(), 3);
+        QCOMPARE(m_apps->count(), 4);
         QVERIFY(m_apps->has(chat));
     }
 
@@ -349,6 +359,38 @@ private Q_SLOTS:
         // The settings list them without a car.
         QCOMPARE(Messengers::installed().size(), 2);
         m_settings->setMessenger(QString());
+    }
+
+    void musicApplications()
+    {
+        const QString music = QStringLiteral("org.linauto.Music");
+        const QString radio = QStringLiteral("org.linauto.Radio");
+        m_settings->setMusicApp(QString());
+        {
+            MusicApps one(m_apps, m_media, m_settings);
+            // A messenger that also names "media" is none; the only one
+            // needs no choice.
+            QCOMPARE(one.libraries().size(), 1);
+            QCOMPARE(one.standard(), music);
+            QVERIFY(!one.has(QStringLiteral("org.linauto.Chat")));
+        }
+        addMusic(radio, "Radio");
+        CarApps apps(m_host, m_session, m_settings);
+        apps.setActive(false);
+        apps.setActive(true);
+        MusicApps two(&apps, m_media, m_settings);
+        QCOMPARE(two.libraries().size(), 2);
+        QCOMPARE(two.standard(), QString());
+        QSignalSpy changed(&two, &MusicApps::changed);
+        two.choose(QStringLiteral("org.linauto.Unknown"));
+        QCOMPARE(two.standard(), QString());
+        two.choose(radio);
+        QCOMPARE(two.standard(), radio);
+        QCOMPARE(m_settings->musicApp(), radio);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(MusicApps::installed().size(), 2);
+        m_settings->setMusicApp(QString());
+        QVERIFY(QFile::remove(m_dir.path() + QStringLiteral("/data/applications/") + radio + QStringLiteral(".desktop")));
     }
 
     void helloAndRoot()

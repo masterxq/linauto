@@ -47,6 +47,22 @@ KCM.SimpleKCM {
             currentIndex: count > 0 ? indexOfValue(kcm.settings.messenger) : -1
             onActivated: kcm.settings.messenger = currentValue
         }
+        QQC2.ComboBox {
+            visible: kcm.musicApps.length > 1
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "Media in the car opens:")
+            textRole: "name"
+            valueRole: "id"
+            model: kcm.musicApps
+            displayText: currentIndex < 0 ? i18ndc("linauto", "@item:inlistbox music application", "Ask in the car") : currentText
+            currentIndex: count > 0 ? indexOfValue(kcm.settings.musicApp) : -1
+            onActivated: kcm.settings.musicApp = currentValue
+        }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "When the car connects:")
+            text: i18ndc("linauto", "@option:check", "Go on with what played last")
+            checked: kcm.settings.resumeMusic
+            onToggled: kcm.settings.resumeMusic = checked
+        }
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: i18ndc("linauto", "@title:group", "Connection to the car")

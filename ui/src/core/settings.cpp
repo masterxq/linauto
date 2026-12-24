@@ -111,6 +111,34 @@ void Settings::setMessenger(const QString &id)
     Q_EMIT changed();
 }
 
+QString Settings::musicApp() const
+{
+    return m_config->group(QStringLiteral("Media")).readEntry("Player", QString());
+}
+
+void Settings::setMusicApp(const QString &id)
+{
+    if (id == musicApp())
+        return;
+    m_config->group(QStringLiteral("Media")).writeEntry("Player", id);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
+bool Settings::resumeMusic() const
+{
+    return m_config->group(QStringLiteral("Media")).readEntry("ResumeInCar", false);
+}
+
+void Settings::setResumeMusic(bool on)
+{
+    if (on == resumeMusic())
+        return;
+    m_config->group(QStringLiteral("Media")).writeEntry("ResumeInCar", on);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
 // The defaults are those of the session service (session.toml).
 bool Settings::connection(const char *key, bool fallback) const
 {

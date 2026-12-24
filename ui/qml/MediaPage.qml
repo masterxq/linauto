@@ -2,90 +2,128 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Media: the current player with its controls, and the source choice.
+// Media: the library of the music application, which starts with it, and
+// the player: beside it on a wide display, otherwise opened from the top
+// bar. Players without a library show the player and the sources.
 Item {
     id: page
+    signal input(var target)
+    signal notice(string title, string text)
 
-    // The position is asked for only while this page is shown.
-    Binding { target: media; property: "tracking"; value: page.visible && host.active }
+    // Id of the shown entry of musicApps.list, or "".
+    property string shown: ""
+    readonly property bool wide: width > Theme.px(1500)
+    readonly property bool library: shown !== "" && musicApps.has(shown)
+    // The application has to be chosen first.
+    readonly property bool asking: shown === "" && musicApps.libraries.length > 1
+    // Narrow display: the player over the library.
+    property bool playerOpen: false
+    onWideChanged: playerOpen = false
 
-    function time(s) {
-        s = Math.max(0, Math.round(s));
-        const m = Math.floor(s / 60);
-        return m + ":" + String(s % 60).padStart(2, "0");
+    // For the top bar.
+    readonly property bool showsPlayer: !asking && (!library || wide || playerOpen)
+    readonly property bool canGoBack: playerOpen || (library && browser.stack.length > 1)
+    readonly property string title: library && !playerOpen ? browser.title : i18nc("@title section", "Media")
+    readonly property var headerActions: library && !playerOpen ? browser.headerActions : []
+    function runHeaderAction(action) { browser.runHeaderAction(action) }
+    function back() {
+        if (playerOpen) {
+            playerOpen = false;
+            return true;
+        }
+        return library && browser.back();
+    }
+
+    function has(id) { return musicApps.list.some(e => e.id === id) }
+    function openLibrary(id, paths) {
+        playerOpen = false;
+        shown = id;
+        const old = browser.appId;
+        if (old !== id || browser.stack.length === 0 || (paths || []).length > 0) {
+            browser.open(id, paths || []);
+            // Only one music application is kept running for the car.
+            if (old !== "" && old !== id)
+                carApps.release(old);
+        }
+        media.select(id);
+    }
+    // Chosen in the top bar or among the sources.
+    function choose(id) {
+        if (musicApps.has(id)) {
+            openLibrary(id, []);
+        } else if (has(id)) {
+            shown = id;
+            playerOpen = false;
+            media.choose(id);
+        }
+    }
+    function openPlayer() {
+        if (library && !wide)
+            playerOpen = true;
+    }
+    // What the section shows when it opens, or after an application or a
+    // player went away.
+    function settle() {
+        if (!visible || !host.active)
+            return;
+        if (shown !== "" && !has(shown))
+            shown = "";
+        if (shown === "" && musicApps.standard !== "")
+            openLibrary(musicApps.standard, []);
+        else if (library && browser.stack.length === 0)
+            openLibrary(shown, []);
+    }
+    onVisibleChanged: visible ? settle() : playerOpen = false
+    Component.onCompleted: settle()
+    Connections {
+        target: musicApps
+        function onChanged() { page.settle() }
+    }
+    Connections {
+        target: carApps
+        // The screens of all applications are gone.
+        function onReset() {
+            page.shown = "";
+            Qt.callLater(page.settle);
+        }
+    }
+
+    AppChooser {
+        anchors.fill: parent
+        visible: page.asking
+        model: musicApps.libraries
+        onChosen: id => {
+            musicApps.choose(id);
+            page.openLibrary(id, []);
+        }
     }
 
     RowLayout {
         anchors.fill: parent
+        visible: !page.asking
         spacing: Theme.px(24)
 
-        Card {
-            Layout.preferredWidth: Theme.px(640)
+        CarAppPage {
+            id: browser
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: Theme.px(10)
-                Cover {
-                    Layout.alignment: Qt.AlignHCenter
-                    source: media.artUrl
-                    size: Math.min(280, (page.height / Theme.u) - 330)
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.px(8)
-                    text: media.hasPlayer ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
-                    color: Theme.text
-                    font.pixelSize: Theme.px(32)
-                    font.weight: Font.Bold
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: [media.artist, media.album, media.identity].filter(s => s).join(" · ")
-                    color: Theme.muted
-                    font.pixelSize: Theme.px(25)
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.px(12)
-                    visible: media.length > 0
-                    implicitHeight: Theme.px(10)
-                    radius: height / 2
-                    color: Theme.line
-                    Rectangle {
-                        width: parent.width * Math.min(1, media.position / Math.max(1, media.length))
-                        height: parent.height
-                        radius: height / 2
-                        color: Theme.accent
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: media.length > 0
-                    Text { text: page.time(media.position); color: Theme.muted; font.pixelSize: Theme.px(20) }
-                    Item { Layout.fillWidth: true }
-                    Text { text: "-" + page.time(media.length - media.position); color: Theme.muted; font.pixelSize: Theme.px(20) }
-                }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: Theme.px(18)
-                    enabled: media.hasPlayer
-                    CarButton { round: true; icon: "media-skip-backward"; enabled: media.canPrevious; onClicked: media.previous() }
-                    CarButton { round: true; style: "primary"; icon: media.playing ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
-                    CarButton { round: true; icon: "media-skip-forward"; enabled: media.canNext; onClicked: media.next() }
-                }
-            }
+            visible: page.library && !page.playerOpen
+            onInput: target => page.input(target)
+            onNotice: text => page.notice(carApps.name(appId), text)
+        }
+
+        MediaPlayer {
+            Layout.preferredWidth: Theme.px(page.library && page.wide ? 520 : 640)
+            Layout.fillWidth: page.playerOpen
+            Layout.fillHeight: true
+            visible: page.showsPlayer
+            tracking: page.visible && page.showsPlayer && host.active
         }
 
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: !page.library
             title: i18nc("@title", "Sources")
             icon: "view-media-track"
             padding: 20
@@ -93,18 +131,19 @@ Item {
                 id: sources
                 anchors.fill: parent
                 clip: true
-                model: media.players
+                model: musicApps.list
                 delegate: ListRow {
                     required property var modelData
                     required property int index
+                    readonly property bool current: modelData.id === media.player
                     width: ListView.view.width
                     separator: index > 0
-                    selected: modelData.service === media.player
-                    title: modelData.identity
-                    subtitle: modelData.service === media.player && media.playing ? i18nc("@info player state", "Playing") : ""
+                    selected: current
+                    title: modelData.name
+                    subtitle: current && media.playing ? i18nc("@info player state", "Playing") : ""
                     avatar.icon: "view-media-track"
-                    avatar.colour: modelData.service === media.player ? Theme.accent : Theme.muted
-                    onClicked: media.choose(modelData.service)
+                    avatar.colour: current ? Theme.accent : Theme.muted
+                    onClicked: page.choose(modelData.id)
                 }
                 EmptyNote {
                     anchors.centerIn: parent

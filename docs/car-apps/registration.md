@@ -36,13 +36,16 @@ ignored (`linauto-app-check` reports them).
 | Category | Meaning for the host |
 |---|---|
 | `messaging` | The application shows conversations or messages of people. It is required for such applications: while "do not disturb" of the phone is on, the car does not offer the application at all (no tile, no screens, `Host1.Open` is ignored), and screens of it that are open close. |
-| `media`, `calling`, `navigation`, `poi`, `weather`, `iot`, `utility` | no effect yet |
+| `media` | The application plays music, podcasts or radio. The media section of the car opens its root screen (the only such application, or the one the user chose) and starts it with that; "play" starts it again if it played last. It needs an MPRIS player whose `DesktopEntry` is this desktop entry, and `CanPlay` has to become true within 10 s after a start if it can go on with what it played. |
+| `calling`, `navigation`, `poi`, `weather`, `iot`, `utility` | no effect yet |
 
 The key also applies to `X-Linauto-Car=projection`: a projected messenger is not offered under "do not
 disturb" either. An application with several purposes that names `messaging` is hidden as a whole.
 
 A `messaging` application is also a messenger of the car: the user can make it the one the messages place
 of the car opens, and it is offered beside the other messengers with the number of its notifications.
+
+An application of both `media` and `messaging` counts as a messenger only.
 
 ## D-Bus activation
 

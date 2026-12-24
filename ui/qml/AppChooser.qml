@@ -2,12 +2,14 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Asked once when there are several messengers: which one the messages
-// place of the rail opens from now on.
+// Asked once when there are several applications for a place of the rail
+// (messengers, music): which one it opens from now on.
 Item {
     id: page
     signal chosen(string id)
-    readonly property string title: i18nc("@title section", "Messages")
+    property string title
+    // Maps of id, kind, name, icon and unread.
+    property var model: []
 
     ColumnLayout {
         anchors.fill: parent
@@ -25,7 +27,7 @@ Item {
             Layout.fillHeight: true
             spacing: Theme.px(22)
             Repeater {
-                model: messengers.list
+                model: page.model
                 delegate: Rectangle {
                     id: tile
                     required property var modelData
@@ -59,8 +61,8 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            visible: tile.modelData.unread > 0
-                            text: i18ncp("@info", "%1 new", "%1 new", tile.modelData.unread)
+                            visible: (tile.modelData.unread || 0) > 0
+                            text: i18ncp("@info", "%1 new", "%1 new", tile.modelData.unread || 0)
                             color: Theme.muted
                             font.pixelSize: Theme.px(24)
                             horizontalAlignment: Text.AlignHCenter
@@ -69,10 +71,7 @@ Item {
                     TapHandler {
                         id: tileTap
                         gesturePolicy: TapHandler.ReleaseWithinBounds
-                        onTapped: {
-                            messengers.choose(tile.modelData.id);
-                            page.chosen(tile.modelData.id);
-                        }
+                        onTapped: page.chosen(tile.modelData.id)
                     }
                 }
             }

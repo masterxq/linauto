@@ -25,12 +25,16 @@ pub struct State {
     pub do_not_disturb: bool,
 }
 
+/// FNV-1a: the keys end up in configuration files and must not change.
+pub fn fnv1a(s: &str) -> u64 {
+    s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
 /// Keys a car is recognised by, the most specific first: the identifier
 /// the car gives itself (as a hash: it may be a serial number), then make,
 /// model, year and head unit, which survive a reset of the head unit.
 pub fn car_keys(vehicle_id: &str, model: &[&str]) -> Vec<String> {
-    // FNV-1a: the keys end up in configuration files and must not change.
-    let hash = |s: &str| s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let hash = fnv1a;
     let mut keys = Vec::new();
     if !vehicle_id.trim().is_empty() {
         keys.push(format!("id-{:016x}", hash(vehicle_id.trim())));

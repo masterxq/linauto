@@ -11,6 +11,7 @@
 #include "hostinterface.h"
 #include "media.h"
 #include "messengers.h"
+#include "musicapps.h"
 #include "notifications.h"
 #include "session.h"
 #include "privacy.h"
@@ -274,6 +275,7 @@ int main(int argc, char **argv)
     QObject::connect(&carApps, &CarApps::countChanged, &host, smsBuiltIn);
     smsBuiltIn();
     Messengers messengers(&host, &session, &carApps, &apps, &settings);
+    MusicApps musicApps(&carApps, &media, &settings);
     HostInterface hostInterface(&host, &session, &carApps);
     hostInterface.registerOn(QDBusConnection::sessionBus());
 
@@ -288,6 +290,7 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("apps"), &apps);
     ctx->setContextProperty(QStringLiteral("carApps"), &carApps);
     ctx->setContextProperty(QStringLiteral("messengers"), &messengers);
+    ctx->setContextProperty(QStringLiteral("musicApps"), &musicApps);
     ctx->setContextProperty(QStringLiteral("appList"), &appList);
     ctx->setContextProperty(QStringLiteral("settings"), &settings);
     ctx->setContextProperty(QStringLiteral("privacy"), &privacy);

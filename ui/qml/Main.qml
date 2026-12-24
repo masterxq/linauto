@@ -21,6 +21,9 @@ Window {
     readonly property string shownMessenger: section === "messages" ? "sms"
                                              : section === "app" && appPage.item && messengers.has(appPage.item.appId) ? appPage.item.appId : ""
 
+    // The music application or player shown by the media section, or "".
+    readonly property string shownMusic: section === "media" && mediaPage.item ? mediaPage.item.shown : ""
+
     // Size of the user interface: by the density the car states, so that
     // it has the same physical size on every display and a larger display
     // shows more; times the size chosen for this car (settings). Without
@@ -81,6 +84,12 @@ Window {
         if (!carApps.has(appId))
             return;
         replySheet.close();
+        // A music application has its place.
+        if (musicApps.has(appId)) {
+            show("media");
+            mediaPage.item.openLibrary(appId, paths || []);
+            return;
+        }
         appPage.active = true;
         appPage.item.open(appId, paths || []);
         show("app");
@@ -171,6 +180,18 @@ Window {
         }
     }
     Connections {
+        target: media
+        // "Play" of the car without anything to play.
+        function onShowRequested() {
+            if (car.activeApp !== "")
+                car.showHome();
+            win.show("media");
+        }
+        function onStartFailed(appId, name) {
+            toast.show({ kind: "info", title: name, text: i18nc("@info", "Could not be started."), icon: "dialog-information" });
+        }
+    }
+    Connections {
         target: hostInterface
         function onShowSectionRequested(name) { win.show(name) }
     }
@@ -201,7 +222,7 @@ Window {
     Binding {
         target: carApps
         property: "frontApp"
-        value: win.section === "app" && appPage.item ? appPage.item.appId : ""
+        value: win.section === "app" && appPage.item ? appPage.item.appId : musicApps.has(win.shownMusic) ? win.shownMusic : ""
     }
     // No messenger is offered any more ("do not disturb").
     Connections {
@@ -270,10 +291,14 @@ Window {
                 anchors.top: parent.top
                 section: win.section
                 page: win.pages[win.section].item
-                messenger: win.shownMessenger
-                onOpenMessenger: id => win.openMessenger(id)
+                tabs: win.section === "media" ? musicApps.list : messengers.list
+                currentTab: win.section === "media" ? win.shownMusic : win.shownMessenger
+                onTabChosen: id => win.section === "media" ? mediaPage.item.choose(id) : win.openMessenger(id)
                 onBack: win.back()
-                onOpenMedia: win.show("media")
+                onOpenMedia: {
+                    win.show("media");
+                    mediaPage.item.openPlayer();
+                }
             }
 
             Item {
@@ -321,8 +346,13 @@ Window {
                     anchors.fill: parent
                     visible: win.section === "messengers"
                     active: visible
-                    sourceComponent: MessengerChooser {
-                        onChosen: id => win.openMessenger(id)
+                    sourceComponent: AppChooser {
+                        title: i18nc("@title section", "Messages")
+                        model: messengers.list
+                        onChosen: id => {
+                            messengers.choose(id);
+                            win.openMessenger(id);
+                        }
                     }
                 }
                 Loader {
@@ -343,7 +373,10 @@ Window {
                     anchors.fill: parent
                     visible: win.section === "media"
                     active: visible || item !== null
-                    sourceComponent: MediaPage {}
+                    sourceComponent: MediaPage {
+                        onInput: target => win.reply(target)
+                        onNotice: (title, text) => toast.show({ kind: "info", title: title, text: text, icon: "dialog-information" })
+                    }
                 }
                 Loader {
                     id: appsPage

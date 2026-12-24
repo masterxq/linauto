@@ -684,7 +684,7 @@ msgctxt "@title messenger"
 msgid "SMS"
 msgstr "SMS"
 
-#: qml/MessengerChooser.qml
+#: qml/AppChooser.qml
 msgctxt "@info"
 msgid "What should this place open from now on? You can change it in the settings."
 msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
@@ -704,7 +704,7 @@ msgctxt "@item:inlistbox messenger"
 msgid "Ask in the car"
 msgstr "Im Auto fragen"
 
-#: qml/MessengerChooser.qml
+#: qml/AppChooser.qml
 msgctxt "@info"
 msgid "%1 new"
 msgid_plural "%1 new"
@@ -845,3 +845,38 @@ msgstr "Nachrichten vorlesen:"
 msgctxt "@info"
 msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
 msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, wird in den Benachrichtigungseinstellungen festgelegt, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
+
+#: qml/HomePage.qml qml/MediaPlayer.qml
+msgctxt "@title %1 is an application"
+msgid "Starting %1"
+msgstr "%1 wird gestartet"
+
+#: qml/HomePage.qml
+msgctxt "@title"
+msgid "Played last · %1"
+msgstr "Zuletzt gehört · %1"
+
+#: qml/Main.qml
+msgctxt "@info"
+msgid "Could not be started."
+msgstr "Ließ sich nicht starten."
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "Media in the car opens:"
+msgstr "Medien öffnet im Auto:"
+
+#: kcm/ui/main.qml
+msgctxt "@item:inlistbox music application"
+msgid "Ask in the car"
+msgstr "Im Auto fragen"
+
+#: kcm/ui/main.qml
+msgctxt "@label"
+msgid "When the car connects:"
+msgstr "Beim Einsteigen:"
+
+#: kcm/ui/main.qml
+msgctxt "@option:check"
+msgid "Go on with what played last"
+msgstr "Weiterspielen, was zuletzt lief"

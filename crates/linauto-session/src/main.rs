@@ -16,6 +16,7 @@ mod config;
 #[cfg(feature = "pipewire")]
 mod defaultsink;
 mod dnd;
+mod media;
 mod mpris;
 mod ping;
 mod router;
@@ -315,6 +316,8 @@ struct Shared {
     state_tx: watch::Sender<bus::State>,
     req_rx: mpsc::UnboundedReceiver<bus::Request>,
     bus_conn: Option<zbus::Connection>,
+    /// Media keys go here; `None` without a session bus.
+    media: Option<mpsc::UnboundedSender<media::Command>>,
     lock: Option<watch::Receiver<bool>>,
     /// The phone was unlocked since the service started.
     unlocked_once: bool,
@@ -360,6 +363,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
             None
         }
     };
+    let media = bus_conn.clone().map(|c| media::start(c, state_tx.subscribe()));
     let lock = bus::lock_state().await;
     let dnd = dnd::watch(bus_conn.clone()).await;
     {
@@ -375,7 +379,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -1081,8 +1085,8 @@ async fn session_inner(
                 }
                 Event::KeysBound { status } => log::info!("key binding status {status}"),
                 Event::Input(InputEvent::Key { code, down: true, .. }) if media_action(code).is_some() => {
-                    if let (Some(bus), Some(action)) = (bus_conn.clone(), media_action(code)) {
-                        tokio::spawn(async move { mpris::media_key(&bus, action).await });
+                    if let (Some(m), Some(action)) = (&sh.media, media_action(code)) {
+                        let _ = m.send(media::Command::Key(action));
                     }
                 }
                 Event::Input(InputEvent::Key { code, down: false, .. }) if media_action(code).is_some() => {}
@@ -1146,13 +1150,13 @@ async fn session_inner(
     }
 }
 
-fn media_action(code: u32) -> Option<mpris::Action> {
+fn media_action(code: u32) -> Option<media::Action> {
     Some(match code {
-        keycode::MEDIA_PLAY_PAUSE => mpris::Action::PlayPause,
-        keycode::MEDIA_PLAY => mpris::Action::Play,
-        keycode::MEDIA_PAUSE | keycode::MEDIA_STOP => mpris::Action::Pause,
-        keycode::MEDIA_NEXT => mpris::Action::Next,
-        keycode::MEDIA_PREVIOUS => mpris::Action::Previous,
+        keycode::MEDIA_PLAY_PAUSE => media::Action::PlayPause,
+        keycode::MEDIA_PLAY => media::Action::Play,
+        keycode::MEDIA_PAUSE | keycode::MEDIA_STOP => media::Action::Pause,
+        keycode::MEDIA_NEXT => media::Action::Next,
+        keycode::MEDIA_PREVIOUS => media::Action::Previous,
         _ => return None,
     })
 }

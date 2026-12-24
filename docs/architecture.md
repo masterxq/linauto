@@ -144,7 +144,14 @@ flowchart TB
     desktop -- "window projected by the compositor" --> appgrid
 ```
 
-- **Media:** every MPRIS player; the car shows title, artist, cover (local files) and the controls.
+- **Media:** the media section shows the library of the chosen music application (category `media`) and the
+  player; players without a library (a browser) are offered while they run. The session decides which player
+  is meant (`org.linauto.Media1` on `/org/linauto/Session`), for the keys of the car and for the buttons:
+  the one that plays, else the current one, else the application that played last, which it starts over
+  D-Bus. The current player is the one heard last or chosen in the car; one that is no music application has
+  to play for 10 s first. Nothing is started in advance: title and cover of what played last are kept in
+  `$XDG_STATE_HOME/linauto`. "Play" in the first 10 s of a connection starts nothing, because some cars send
+  it by themselves; `linauto/uirc`, group `Media`, `ResumeInCar=true` makes the music go on.
 - **Notifications:** Plasma's notification server passes every notification to registered watchers;
   `linauto-ui` registers only while a car is connected. Hints used: `desktop-entry` and `x-kde-appname`
   (the entry of the application in the notification settings), `category` (only messages show a sender),

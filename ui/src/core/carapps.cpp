@@ -1061,6 +1061,26 @@ QList<CarAppInfo> CarApps::messaging() const
     return out;
 }
 
+QList<CarAppInfo> CarApps::media() const
+{
+    QList<CarAppInfo> out;
+    for (const CarAppClient *c : m_shown)
+        if (c->info().media() && c->info().compatible)
+            out << c->info();
+    return out;
+}
+
+void CarApps::release(const QString &appId)
+{
+    CarAppClient *c = client(appId);
+    if (!c)
+        return;
+    for (const auto &s : std::as_const(m_screens))
+        if (s && s->client() == c)
+            return;
+    c->goodbye();
+}
+
 void CarApps::setFrontApp(const QString &appId)
 {
     if (appId == m_frontApp)

@@ -1,3 +1,18 @@
+linauto (0.10.0) unstable; urgency=medium
+
+  * Media opens the library of the music application, which starts with it;
+    the player is beside it, or opens from the top bar on narrow displays.
+  * What played last is shown and plays on with one press, also when its
+    application is not running any more. Nothing is started in advance.
+  * Media keys and buttons mean the same player. "Play" starts the
+    application that played last; in the first 10 s after the car connected
+    it does not (some cars send it by themselves).
+  * Settings page: which music application the car opens, and whether the
+    music goes on when the car connects (off).
+  * Player: seek by dragging, shuffle and repeat where the player has them.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Thu, 24 Dec 2026 06:00:00 +0100
+
 linauto (0.9.0) unstable; urgency=medium
 
   * Cars without a cable: a car that offers it is served over its own

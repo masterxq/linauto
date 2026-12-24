@@ -7,12 +7,13 @@ Item {
     id: bar
     property string section
     property var page
-    // Id of the messenger shown, or "": all messengers are offered beside
-    // the title, this one marked.
-    property string messenger: ""
+    // The applications of the place shown (messengers, music), offered
+    // beside the title, and the one shown; none if that is "".
+    property var tabs: []
+    property string currentTab: ""
     signal back()
     signal openMedia()
-    signal openMessenger(string id)
+    signal tabChosen(string id)
     implicitHeight: Theme.px(96)
 
     readonly property bool canGoBack: section === "settings" || (page && page.canGoBack === true)
@@ -74,24 +75,25 @@ Item {
                 onClicked: bar.page.runHeaderAction(modelData)
             }
         }
-        // All messengers in their fixed order, the one shown marked, with
-        // what waits in each.
+        // The applications in their fixed order, the one shown marked,
+        // with what waits in each.
         Rectangle {
-            visible: bar.messenger !== "" && messengers.list.length > 1
-            implicitWidth: tabs.implicitWidth + Theme.px(12)
+            visible: bar.currentTab !== "" && bar.tabs.length > 1
+            implicitWidth: tabRow.implicitWidth + Theme.px(12)
             implicitHeight: Theme.px(80)
             radius: Theme.px(22)
             color: Theme.surface
             Row {
-                id: tabs
+                id: tabRow
                 anchors.centerIn: parent
                 spacing: Theme.px(6)
                 Repeater {
-                    model: bar.messenger !== "" ? messengers.list : []
+                    model: bar.currentTab !== "" ? bar.tabs : []
                     delegate: Rectangle {
                         id: tab
                         required property var modelData
-                        readonly property bool shown: modelData.id === bar.messenger
+                        readonly property bool shown: modelData.id === bar.currentTab
+                        readonly property bool symbolic: modelData.kind === "sms" || modelData.icon === "view-media-track"
                         width: Theme.px(84)
                         height: Theme.px(68)
                         radius: Theme.px(16)
@@ -99,12 +101,12 @@ Item {
                         CarIcon {
                             anchors.centerIn: parent
                             source: tab.modelData.icon
-                            size: tab.modelData.kind === "sms" ? 38 : 50
-                            isMask: tab.modelData.kind === "sms"
+                            size: tab.symbolic ? 38 : 50
+                            isMask: tab.symbolic
                             color: tab.shown ? Theme.accentText : Theme.text
                         }
                         Rectangle {
-                            visible: tab.modelData.unread > 0
+                            visible: (tab.modelData.unread || 0) > 0
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.topMargin: -Theme.px(8)
@@ -117,7 +119,7 @@ Item {
                                 id: tabCount
                                 textFormat: Text.PlainText
                                 anchors.centerIn: parent
-                                text: tab.modelData.unread > 99 ? "99+" : tab.modelData.unread
+                                text: tab.modelData.unread > 99 ? "99+" : (tab.modelData.unread || 0)
                                 color: "white"
                                 font.pixelSize: Theme.px(20)
                                 font.weight: Font.Bold
@@ -127,15 +129,15 @@ Item {
                             id: tabTap
                             enabled: !tab.shown
                             gesturePolicy: TapHandler.ReleaseWithinBounds
-                            onTapped: bar.openMessenger(tab.modelData.id)
+                            onTapped: bar.tabChosen(tab.modelData.id)
                         }
                     }
                 }
             }
         }
-        // What is playing, outside home and media.
+        // What is playing, unless the page shows it.
         Rectangle {
-            visible: media.hasPlayer && bar.section !== "home" && bar.section !== "media"
+            visible: media.available && bar.section !== "home" && !(bar.page && bar.page.showsPlayer === true)
             Layout.maximumWidth: Theme.px(560)
             implicitWidth: miniRow.implicitWidth + Theme.px(18)
             implicitHeight: Theme.px(80)
@@ -174,7 +176,7 @@ Item {
                 CarButton {
                     round: true
                     size: 64
-                    icon: media.playing ? "media-playback-pause" : "media-playback-start"
+                    icon: media.playing || media.starting ? "media-playback-pause" : "media-playback-start"
                     onClicked: media.playPause()
                 }
             }

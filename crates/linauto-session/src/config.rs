@@ -308,6 +308,39 @@ impl Choice {
     }
 }
 
+/// What the user chose for the music (`linauto/uirc`, group `Media`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MediaChoice {
+    /// Desktop entry of the music application of the car, or empty.
+    pub player: String,
+    /// What played last plays on when the car connects.
+    pub resume: bool,
+}
+
+impl MediaChoice {
+    pub fn load() -> Self {
+        Self::parse(&std::fs::read_to_string(config_home().join("linauto/uirc")).unwrap_or_default())
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut c = MediaChoice::default();
+        let mut ours = false;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                ours = line == "[Media]";
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=').filter(|_| ours) else { continue };
+            match key.trim() {
+                "Player" => c.player = value.trim().to_string(),
+                "ResumeInCar" => c.resume = value.trim() == "true",
+                _ => {}
+            }
+        }
+        c
+    }
+}
+
 fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -348,12 +381,15 @@ pub fn expand_home(p: &Path) -> PathBuf {
     }
 }
 
-pub fn data_dir() -> PathBuf {
+pub fn data_home() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("linauto")
+}
+
+pub fn data_dir() -> PathBuf {
+    data_home().join("linauto")
 }
 
 pub fn state_dir() -> PathBuf {
@@ -468,5 +504,12 @@ mod tests {
         merge(&mut a, "[video]\nmax_fps = 60".parse().unwrap());
         assert_eq!(a["video"]["max_fps"].as_integer(), Some(60));
         assert_eq!(a["video"]["encoder"].as_str(), Some("auto"));
+    }
+
+    #[test]
+    fn media_choice() {
+        let c = MediaChoice::parse("[Display]\nPlayer=x\n[Media]\nPlayer=org.example.Music\nResumeInCar=true\n");
+        assert_eq!(c, MediaChoice { player: "org.example.Music".into(), resume: true });
+        assert_eq!(MediaChoice::parse("[Media]\nResumeInCar=false\n"), MediaChoice::default());
     }
 }

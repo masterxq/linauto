@@ -21,6 +21,11 @@ class Settings : public QObject
     /// The messenger the messages place of the car opens (Messengers): the
     /// id of an application, "sms", or empty while none was chosen.
     Q_PROPERTY(QString messenger READ messenger WRITE setMessenger NOTIFY changed)
+    /// The music application of the car (MusicApps): the id of an
+    /// application, or empty while none was chosen; and whether what played
+    /// last plays on when the car connects. The session reads both.
+    Q_PROPERTY(QString musicApp READ musicApp WRITE setMusicApp NOTIFY changed)
+    Q_PROPERTY(bool resumeMusic READ resumeMusic WRITE setResumeMusic NOTIFY changed)
     /// Locale for dates and times in the chosen language.
     Q_PROPERTY(QString localeName READ localeName NOTIFY changed)
     /// Whether messages are read aloud (Speak); only what the car display
@@ -55,6 +60,10 @@ public:
     QStringList quickReplies() const;
     QString messenger() const;
     void setMessenger(const QString &id);
+    QString musicApp() const;
+    void setMusicApp(const QString &id);
+    bool resumeMusic() const;
+    void setResumeMusic(bool on);
     bool wireless() const;
     void setWireless(bool on);
     bool preferWireless() const;

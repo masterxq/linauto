@@ -38,6 +38,9 @@ pub struct HeadUnitConfig {
     pub bluetooth: Option<(String, Vec<i32>)>,
     /// What the head unit answers to a pairing request.
     pub bluetooth_paired: bool,
+    /// Night mode is offered, but not reported when the phone asks for it
+    /// (as some cars do now and then).
+    pub night_silent: bool,
 }
 
 /// When a simulated head unit grants projected video focus. Video units
@@ -70,6 +73,7 @@ impl HeadUnitConfig {
             decoder_bound_at_start: false,
             bluetooth: None,
             bluetooth_paired: false,
+            night_silent: false,
         }
     }
 
@@ -301,7 +305,7 @@ impl HeadUnit {
                 ev.push(SimEvent::SensorRequested(r.sensor_type));
                 self.send(CH_SENSORS, sensor::RESPONSE, &StatusReply { status: 0 })?;
                 match r.sensor_type {
-                    sensor_type::NIGHT_MODE => self.send_night_mode(false)?,
+                    sensor_type::NIGHT_MODE if !self.cfg.night_silent => self.send_night_mode(false)?,
                     sensor_type::DRIVING_STATUS => self.send_driving_status(ids::driving_status::UNRESTRICTED)?,
                     _ => {}
                 }
@@ -496,6 +500,11 @@ impl HeadUnit {
     pub fn send_night_mode(&mut self, night: bool) -> Result<(), Error> {
         let b = SensorBatch { night_mode: vec![NightModeSample { night: Some(night) }], ..Default::default() };
         self.send(CH_SENSORS, sensor::BATCH, &b)
+    }
+
+    pub fn send_position(&mut self, latitude_e7: i32, longitude_e7: i32) -> Result<(), Error> {
+        let sample = LocationSample { latitude_e7, longitude_e7, accuracy_e3: None, altitude_e2: None, speed_e3: None, bearing_e6: None };
+        self.send(CH_SENSORS, sensor::BATCH, &SensorBatch { location: vec![sample], ..Default::default() })
     }
 
     pub fn send_driving_status(&mut self, status: i32) -> Result<(), Error> {

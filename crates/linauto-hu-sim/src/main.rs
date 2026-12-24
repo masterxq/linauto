@@ -52,6 +52,8 @@ enum Action {
     Tap(u32, u32),
     Key(u32),
     Night(bool),
+    /// Position of the car: latitude and longitude in 1e-7 degrees.
+    Position(i32, i32),
     Driving(i32),
     Focus(i32),
     /// The car shows its own screen (true) or the projection again.
@@ -77,6 +79,10 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         }
         "key" => Action::Key(arg.parse()?),
         "night" => Action::Night(arg == "1" || arg == "on"),
+        "position" => {
+            let (lat, lon) = arg.split_once(',').context("position needs LATITUDE,LONGITUDE")?;
+            Action::Position((lat.parse::<f64>()? * 1e7) as i32, (lon.parse::<f64>()? * 1e7) as i32)
+        }
         "driving" => Action::Driving(arg.parse()?),
         "focus" => Action::Focus(arg.parse()?),
         "native" => Action::Native(arg == "1" || arg == "on"),
@@ -105,6 +111,7 @@ fn main() -> Result<()> {
     let mut decoder_bound = false;
     let mut bluetooth: Option<String> = None;
     let mut bt_paired = false;
+    let mut night_silent = false;
     let mut bt_auth_file: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -134,6 +141,7 @@ fn main() -> Result<()> {
             "--decoder-bound" => decoder_bound = true,
             "--bluetooth" => bluetooth = Some(v()?),
             "--bt-paired" => bt_paired = true,
+            "--night-silent" => night_silent = true,
             "--bt-auth-file" => bt_auth_file = Some(v()?.into()),
             "--version" => {
                 let s = v()?;
@@ -149,11 +157,12 @@ fn main() -> Result<()> {
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
-                     actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
+                     actions: tap:X,Y key:CODE night:on|off position:LAT,LON driving:BITS focus:STATE native:on|off bye\n\
                      \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
                      --reset-at: USB only, reset the port at this time if still connected, then end\n\
+                     --night-silent: night mode is offered but only reported by night: actions\n\
                      --video-focus: projected focus with the setup reply (default), after the start, or only on request\n\
                      --decoder-bound: video of a stream started without projected focus is acknowledged, not shown\n\
                      --bluetooth: offer the Bluetooth service with this address of the head unit (numeric comparison, PIN);\n\
@@ -216,6 +225,7 @@ fn main() -> Result<()> {
     hc.decoder_bound_at_start = decoder_bound;
     hc.bluetooth = bluetooth.map(|a| (a, vec![ids::pairing_method::NUMERIC_COMPARISON, ids::pairing_method::PIN]));
     hc.bluetooth_paired = bt_paired;
+    hc.night_silent = night_silent;
     let mut bt_auth_wanted = false;
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
@@ -336,6 +346,7 @@ fn main() -> Result<()> {
                     hu.send_key(k, false)?;
                 }
                 Action::Night(n) => hu.send_night_mode(n)?,
+                Action::Position(lat, lon) => hu.send_position(lat, lon)?,
                 Action::Driving(d) => hu.send_driving_status(d)?,
                 Action::Focus(f) => hu.send_audio_focus(f)?,
                 Action::Native(n) => hu.send_video_focus(n)?,

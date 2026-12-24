@@ -45,20 +45,41 @@ private Q_SLOTS:
         // Structure with a dictionary, as the telephony service sends it
         const QVariantMap dict{{QStringLiteral("communicationWith"), QStringLiteral("+4915100000001")},
                                {QStringLiteral("direction"), 1},
+                               {QStringLiteral("account"), QStringLiteral("8900")},
                                {QStringLiteral("startedAt"), qlonglong(1796400000)},
                                {QStringLiteral("duration"), 0}};
         CallRecord r = DialerCallHistory::fromDBus(QVariantList{dict});
         QCOMPARE(r.number, QStringLiteral("+4915100000001"));
         QVERIFY(r.incoming);
         QVERIFY(r.missed);
+        QCOMPARE(r.sim, QStringLiteral("8900"));
         // Fields as in the interface description
-        const QVariantList fields{QStringLiteral("1"), QStringLiteral("tel"), QString(), QString(), QStringLiteral("0301234567"),
+        const QVariantList fields{QStringLiteral("1"), QStringLiteral("tel"), QString(), QStringLiteral("8901"), QStringLiteral("0301234567"),
                                   QVariantList{2}, QVariantList{7}, QVariantList{4}, 0, qlonglong(1796400000), 75};
         r = DialerCallHistory::fromDBus(fields);
         QCOMPARE(r.number, QStringLiteral("0301234567"));
         QVERIFY(!r.incoming);
         QVERIFY(!r.missed);
         QCOMPARE(r.duration, 75);
+        QCOMPARE(r.sim, QStringLiteral("8901"));
+    }
+
+    void replySims()
+    {
+        const QDateTime t = QDateTime::currentDateTime();
+        const auto message = [&t](int minute, bool mine, const char *sim) {
+            SmsMessage m;
+            m.time = t.addSecs(60 * minute);
+            m.sentByMe = mine;
+            m.sim = QString::fromLatin1(sim);
+            return m;
+        };
+        const QStringList sims{QStringLiteral("one"), QStringLiteral("two")};
+        const QList<SmsMessage> messages{message(1, false, "one"), message(2, false, "two"), message(3, true, "one"), message(4, false, "")};
+        QCOMPARE(replySim(messages, sims), QStringLiteral("two"));
+        // The SIM is not in the phone any more: the default one.
+        QCOMPARE(replySim(messages, {QStringLiteral("one"), QStringLiteral("three")}), QString());
+        QCOMPARE(replySim({}, sims), QString());
     }
 
     void vcards()

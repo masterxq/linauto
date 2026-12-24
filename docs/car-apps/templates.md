@@ -80,7 +80,8 @@ beside the tabs.
 | `title` | s | name of the chat or person; counts as the sender |
 | `image` | image | avatar |
 | `group` | b | show the sender of each message |
-| `messages` | `[{id, sender, text, time, mine, attachment, failed}]` | oldest first; `text` keeps line breaks; `attachment` is a placeholder text ("Photo") |
+| `messages` | `[{id, sender, text, time, mine, attachment, failed, sim}]` | oldest first; `text` keeps line breaks; `attachment` is a placeholder text ("Photo"); `sim` as below |
+| `sim` | s | SMS: identifier (ICCID) of the SIM a reply goes through |
 | `unread` | u | |
 | `actions` | actions | up to 4, e.g. `reply` (with `input`), `mark-read`, `call` |
 | `privacy` | privacy | optional; a conversation is always private (hidden from "only the application" on) |
@@ -104,6 +105,7 @@ Everything except the title is content. See [messaging.md](messaging.md).
 | `actions` | actions | up to 2 buttons at the end of the row |
 | `trailing` | a{sv} | one of `toggle` (b), `radio` (b), `badge` (s), `count` (u), `progress` (d, 0-1) |
 | `time` | x | shown at the end |
+| `sim` | s | SMS and calls: identifier (ICCID) of the SIM; its icon is shown if the phone has several |
 | `enabled` | b | default true |
 | `playable`, `browsable` | b | media trees |
 | `privacy` | privacy | marks the row as private ([messaging.md](messaging.md)) |

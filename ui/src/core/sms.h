@@ -14,6 +14,8 @@ struct SmsChat {
     QDateTime lastTime;
     bool lastSentByMe = false;
     int unread = 0;
+    /// SIM of the last message (ICCID), empty if not known.
+    QString sim;
 };
 
 struct SmsMessage {
@@ -27,7 +29,13 @@ struct SmsMessage {
     /// Delivery: 0 unknown, 1 pending, 2 sent, 3 delivered, 4 failed.
     int state = 0;
     bool attachment = false;
+    /// SIM it came or went through (ICCID), empty if not known.
+    QString sim;
 };
+
+/// SIM a reply goes through: that of the latest received message if it is
+/// one of `sims`, else empty (the default SIM).
+QString replySim(const QList<SmsMessage> &messages, const QStringList &sims);
 
 /// Source of SMS conversations. The messages belong to one owner (the SMS
 /// service of the phone), which stores, sends and receives them; a source
@@ -45,7 +53,9 @@ public:
     virtual void setActive(bool active) = 0;
     virtual void fetchChats() = 0;
     virtual void fetchMessages(const QStringList &numbers, int limit) = 0;
-    virtual void send(const QStringList &numbers, const QString &text) = 0;
+    /// Sends through the SIM of the latest received message of the
+    /// conversation if it is one of `sims`, else through the default SIM.
+    virtual void send(const QStringList &numbers, const QString &text, const QStringList &sims) = 0;
     virtual void markRead(const QStringList &numbers) = 0;
 
 Q_SIGNALS:
@@ -70,7 +80,7 @@ public:
     void setActive(bool active) override;
     void fetchChats() override;
     void fetchMessages(const QStringList &numbers, int limit) override;
-    void send(const QStringList &numbers, const QString &text) override;
+    void send(const QStringList &numbers, const QString &text, const QStringList &sims) override;
     void markRead(const QStringList &numbers) override;
 
     /// Message maps of the daemon (all values are strings).
@@ -83,6 +93,7 @@ private Q_SLOTS:
 
 private:
     void setAvailable(bool available);
+    void sendThrough(const QStringList &numbers, const QString &text, const QString &sim);
 
     bool m_active = false;
     bool m_available = false;

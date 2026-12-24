@@ -20,14 +20,14 @@ Item {
         const items = [];
         for (const c of host.conversations)
             if (c.pending)
-                items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread,
+                items.push({ kind: "sms", key: c.key, title: c.title, text: c.preview, hidden: c.hidden, time: c.time, unread: c.unread, sim: c.sim,
                              photo: c.photo, initials: c.initials, colour: c.colour, badge: i18nc("@title messenger", "SMS") });
         for (const n of host.notifications)
             items.push({ kind: "notification", id: n.id, title: n.title, text: n.text, hidden: n.hidden, time: n.time, unread: 0,
                          icon: n.appIcon, badge: n.appName });
         for (const r of host.recentCalls.slice(0, 1))
             if (r.missed && r.number + r.time !== page.callAside)
-                items.push({ kind: "call", number: r.number, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
+                items.push({ kind: "call", number: r.number, simId: r.simId, sim: r.sim, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
                              photo: r.photo, initials: r.initials, colour: r.colour });
         return items;
     }
@@ -145,13 +145,15 @@ Item {
                         else
                             page.callAside = modelData.number + modelData.time;
                     }
+                    sim: modelData.sim
+                    onHeld: if (modelData.kind === "call") host.dialOther(modelData.number, modelData.simId)
                     onClicked: {
                         if (modelData.kind === "sms")
                             page.openConversation(modelData.key);
                         else if (modelData.kind === "notification")
                             page.openNotification(modelData.id);
                         else
-                            host.dial(modelData.number);
+                            host.dial(modelData.number, modelData.simId);
                     }
                 }
                 EmptyNote {
@@ -218,6 +220,7 @@ Item {
                             gesturePolicy: TapHandler.ReleaseWithinBounds
                             id: tileTap
                             onTapped: tile.modelData.icon ? page.showSection(tile.modelData.key) : host.dial(tile.modelData.number)
+                            onLongPressed: if (!tile.modelData.icon) host.dialOther(tile.modelData.number)
                         }
                     }
                 }

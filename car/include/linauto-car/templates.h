@@ -102,6 +102,9 @@ public:
     Row &progress(double fraction) { return trailing(QStringLiteral("progress"), fraction); }
     Row &time(const QDateTime &time) { return set(QStringLiteral("time"), time.toMSecsSinceEpoch()); }
     Row &privacy(const Privacy &privacy) { return set(QStringLiteral("privacy"), privacy.map()); }
+    /// SIM of a message or call by its identifier (ICCID); the host shows its
+    /// icon if the phone has several.
+    Row &sim(const QString &identifier) { return set(QStringLiteral("sim"), identifier); }
     Row &enabled(bool on) { return set(QStringLiteral("enabled"), on); }
     /// Media trees: the row plays when tapped (Activate) or opens a level.
     Row &playable(bool on = true) { return set(QStringLiteral("playable"), on); }
@@ -209,6 +212,8 @@ public:
     /// Placeholder for an attachment ("Photo", "Voice message").
     Message &attachment(const QString &description) { return set(QStringLiteral("attachment"), description); }
     Message &failed(bool on = true) { return set(QStringLiteral("failed"), on); }
+    /// SIM an SMS came or went through (ICCID).
+    Message &sim(const QString &identifier) { return set(QStringLiteral("sim"), identifier); }
 };
 
 /// A conversation: participants, the newest messages, and actions (reply,
@@ -222,6 +227,8 @@ public:
     ConversationTemplate &group(bool on = true) { return set(QStringLiteral("group"), on); }
     ConversationTemplate &add(const Message &message);
     ConversationTemplate &addAction(const Action &action);
+    /// SIM a reply goes through (ICCID).
+    ConversationTemplate &sim(const QString &identifier) { return set(QStringLiteral("sim"), identifier); }
     ConversationTemplate &unread(uint n) { return set(QStringLiteral("unread"), n); }
     ConversationTemplate &privacy(const Privacy &privacy) { return set(QStringLiteral("privacy"), privacy.map()); }
 };

@@ -23,6 +23,7 @@ Avatar 1.0 Avatar.qml
 Segmented 1.0 Segmented.qml
 TabRow 1.0 TabRow.qml
 CarIcon 1.0 CarIcon.qml
+SimIcon 1.0 SimIcon.qml
 Cover 1.0 Cover.qml
 EmptyNote 1.0 EmptyNote.qml
 CarAppPage 1.0 CarAppPage.qml

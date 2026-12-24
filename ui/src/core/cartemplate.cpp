@@ -42,6 +42,12 @@ QString K(const char *s)
     return QString::fromLatin1(s);
 }
 
+QVariantMap sim(const QVariant &v, const Context &c)
+{
+    const QString identifier = id(v, 32);
+    return identifier.isEmpty() || !c.o.sim ? QVariantMap() : c.o.sim(identifier);
+}
+
 bool isFormatting(char32_t c)
 {
     // Direction embeddings and overrides change the order of the visible
@@ -275,6 +281,7 @@ QVariantMap row(const QVariant &v, const Context &c, int *hidden)
     out.insert(K("actions"), actions(m.value(K("actions")), c.o.limits.rowActions, c, QStringLiteral("row %1").arg(rowId)));
     out.insert(K("enabled"), m.value(K("enabled"), true).toBool());
     out.insert(K("time"), time(m.value(K("time"))));
+    out.insert(K("sim"), sim(m.value(K("sim")), c));
     out.insert(K("playable"), m.value(K("playable")).toBool());
     out.insert(K("browsable"), m.value(K("browsable")).toBool() || !push.isEmpty());
 
@@ -359,6 +366,7 @@ QVariantMap conversation(const QVariantMap &m, QVariantMap out, const Context &c
         return hiddenScreen();
     out.insert(K("id"), clean(m.value(K("id")), c.o.limits.id, false, &c, K("conversation id")));
     out.insert(K("group"), m.value(K("group")).toBool());
+    out.insert(K("sim"), sim(m.value(K("sim")), c));
     out.insert(K("unread"), qMin(m.value(K("unread")).toUInt(), 9999u));
     out.insert(K("image"), image(m.value(K("image")), c));
     out.insert(K("actions"), actions(m.value(K("actions")), c.o.limits.conversationActions, c, K("conversation")));
@@ -380,6 +388,7 @@ QVariantMap conversation(const QVariantMap &m, QVariantMap out, const Context &c
                                 {K("attachment"), clean(mm.value(K("attachment")), 60, false, &c, K("attachment"))},
                                 {K("time"), time(mm.value(K("time")))},
                                 {K("mine"), mine},
+                                {K("sim"), sim(mm.value(K("sim")), c)},
                                 {K("failed"), mm.value(K("failed")).toBool()}};
     }
     out.insert(K("received"), received);

@@ -94,6 +94,7 @@ Item {
                 }
             }
         }
+        SimIcon { sim: row.rowData.sim }
         Text {
             visible: !!row.rowData.time
             text: row.rowData.time || ""

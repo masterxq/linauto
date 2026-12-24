@@ -104,13 +104,17 @@ Card {
                             font.pixelSize: Theme.px(27)
                             wrapMode: Text.Wrap
                         }
-                        Text {
+                        RowLayout {
                             id: timeText
-                            text: bubble.modelData.time
-                            textFormat: Text.PlainText
-                            color: bubble.modelData.mine ? Theme.accentText : Theme.muted
+                            spacing: Theme.px(8)
                             opacity: 0.8
-                            font.pixelSize: Theme.px(19)
+                            Text {
+                                text: bubble.modelData.time
+                                textFormat: Text.PlainText
+                                color: bubble.modelData.mine ? Theme.accentText : Theme.muted
+                                font.pixelSize: Theme.px(19)
+                            }
+                            SimIcon { sim: bubble.modelData.sim; size: 20; color: bubble.modelData.mine ? Theme.accentText : Theme.muted }
                         }
                     }
                 }
@@ -123,10 +127,16 @@ Card {
                 delegate: CarButton {
                     required property var modelData
                     icon: modelData.icon
-                    text: modelData.title
+                    // Beside the list on a narrow display the call button has only its icon.
+                    text: compact ? "" : modelData.title
                     style: modelData.style === "primary" ? "primary" : modelData.style === "destructive" ? "bad" : "normal"
                     enabled: modelData.enabled && conv.view.screen.busyAction === ""
+                    // An SMS conversation: replies through its SIM, calls
+                    // through the default one, held through the other one.
+                    readonly property bool compact: modelData.kind === "call" && modelData.icon !== "" && conv.width < Theme.px(620)
+                    sim: compact || !conv.c.sim || !conv.c.sim.icon ? null : modelData.kind === "reply" ? conv.c.sim : modelData.kind === "call" ? host.defaultSim : null
                     onClicked: conv.view.action(conv.view.screen, modelData, "")
+                    onHeld: if (modelData.kind === "call" && host.defaultSim.icon) conv.view.action(conv.view.screen, Object.assign({}, modelData, { otherSim: true }), "")
                 }
             }
         }

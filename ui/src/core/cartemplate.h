@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <functional>
+
 /// Checks and normalizes what an application sends over org.linauto.CarApp1
 /// before anything of it reaches QML: known keys only, plain text of limited
 /// length, limited numbers of elements, images as sources of the image
@@ -47,6 +49,9 @@ struct Options {
     int visibility = 1;
     /// Prefix of image sources: <imageBase><rev>/<percent-encoded id>.
     QString imageBase;
+    /// What is shown of a SIM (icon, name) from its identifier; empty if
+    /// there is only one.
+    std::function<QVariantMap(const QString &)> sim;
     Limits limits;
 };
 

@@ -11,6 +11,8 @@ struct CallRecord {
     bool incoming = false;
     bool missed = false;
     int duration = 0;
+    /// SIM of the call (ICCID), empty if not known.
+    QString sim;
 };
 
 /// Source of the call history, kept by its owner (the telephony service of

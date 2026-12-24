@@ -20,7 +20,10 @@ Item {
     // trailing actions: [{icon, action}]
     property var actions: []
     property bool swipeable: false
+    property var sim: ({})
     signal clicked()
+    /// Pressed longer; clicked is not sent then.
+    signal held()
     signal action(string name)
     /// The row was dragged far enough to a side and let go.
     signal dismissed()
@@ -46,6 +49,7 @@ Item {
         gesturePolicy: TapHandler.ReleaseWithinBounds
         id: tap
         onTapped: row.clicked()
+        onLongPressed: row.held()
     }
     DragHandler {
         id: swipe
@@ -142,6 +146,7 @@ Item {
                     }
                 }
                 Item { Layout.fillWidth: true }
+                SimIcon { sim: row.sim }
                 Text {
                     textFormat: Text.PlainText
                     visible: row.meta !== ""

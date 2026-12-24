@@ -45,6 +45,7 @@ CallRecord DialerCallHistory::fromDBus(const QVariant &entry)
         r.incoming = m.value(QStringLiteral("direction")).toInt() == DirectionIncoming;
         r.time = QDateTime::fromSecsSinceEpoch(m.value(QStringLiteral("startedAt")).toLongLong());
         r.duration = m.value(QStringLiteral("duration")).toInt();
+        r.sim = m.value(QStringLiteral("account")).toString();
     } else if (fields.size() >= 11) {
         // (id, protocol, provider, account, communicationWith, (direction),
         //  (state), (stateReason), callAttemptDuration, startedAt, duration)
@@ -56,6 +57,7 @@ CallRecord DialerCallHistory::fromDBus(const QVariant &entry)
         r.incoming = inner(fields.at(5)) == DirectionIncoming;
         r.time = QDateTime::fromSecsSinceEpoch(fields.at(9).toLongLong());
         r.duration = fields.at(10).toInt();
+        r.sim = fields.at(3).toString();
     }
     r.missed = r.incoming && r.duration <= 0;
     return r;

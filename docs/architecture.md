@@ -254,6 +254,12 @@ flowchart LR
   store read directly) is a second implementation of the same interface; nothing else changes.
   `VCardDirContacts` (a directory of vCard files, environment `LINAUTO_UI_CONTACTS_DIR`) serves the
   simulator and tests.
+- **SIMs.** A dual SIM modem has one ModemManager modem for each SIM; `Telephony` follows the calls of all
+  of them, `Sims` knows which SIM is in which modem and slot. The icons and the default SIM are those of
+  the phone (`simidentitiesrc`, shared with dialer, SMS and settings); without a choice the SIM in the
+  first slot is the default one. A new call goes through the default SIM, a call back through the SIM of the
+  call, a reply through the SIM of the latest received message. Holding instead of tapping calls through
+  the other SIM. With one SIM nothing of this is shown.
 - **Visibility in one place.** `Host` applies the visibility in the car and "do not disturb" before
   anything reaches the pages: hidden content never enters QML. Without a car the sources are inactive and
   the lists empty.

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // The current call across the top: answer and decline while ringing, hang
-// up otherwise. The call audio stays on the phone.
+// up otherwise; with several SIMs the one of the call.
 Rectangle {
     id: banner
     readonly property var call: host.call
@@ -83,13 +83,21 @@ Rectangle {
                 font.pixelSize: Theme.px(24)
                 elide: Text.ElideRight
             }
-            Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                text: i18nc("@info", "Audio through the phone")
-                color: Theme.muted
-                font.pixelSize: Theme.px(19)
-                elide: Text.ElideRight
+            RowLayout {
+                visible: callSim.known
+                spacing: Theme.px(10)
+                SimIcon {
+                    id: callSim
+                    sim: banner.call.sim
+                    size: 26
+                    color: Theme.text
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    text: banner.call.sim && banner.call.sim.name || ""
+                    color: Theme.text
+                    font.pixelSize: Theme.px(22)
+                }
             }
         }
         CarButton {

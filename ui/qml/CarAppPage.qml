@@ -102,12 +102,14 @@ Item {
         }
         return false;
     }
+    // The last action was held: a call goes through the other SIM.
+    property bool otherSim: false
     // What the application asked for after an action.
     function handle(screen, result) {
         if (result.toast)
             page.notice(result.toast);
         if (result.call)
-            host.dial(result.call);
+            otherSim ? host.dialOther(result.call) : host.dial(result.call);
         if (result.openOnPhone)
             page.notice(i18nc("@info", "Continue on the phone"));
         if (result.input)
@@ -122,6 +124,7 @@ Item {
     }
     // An action of a template: asks for text first if it says so.
     function runAction(screen, action, row) {
+        otherSim = !!action.otherSim;
         if (action.input)
             page.input({ kind: "carapp", screen: screen, field: action.input.field, prompt: action.input.prompt || action.title,
                          confirm: action.input.confirm, suggestions: [], reply: action.kind === "reply" });

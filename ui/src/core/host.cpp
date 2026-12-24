@@ -5,6 +5,7 @@
 #include "phonenumber.h"
 #include "privacy.h"
 #include "session.h"
+#include "sims.h"
 #include "telephony.h"
 
 #include <KLocalizedString>
@@ -105,6 +106,13 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
     });
     connect(m_history, &CallHistorySource::changed, m_history, &CallHistorySource::fetch);
     connect(m_telephony, &Telephony::callChanged, this, &Host::rebuildCall);
+    connect(m_telephony->sims(), &Sims::changed, this, &Host::rebuildAll);
+    connect(m_telephony, &Telephony::callFailed, this, [this] {
+        Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("info")},
+                       {QStringLiteral("title"), i18nc("@title", "Phone")},
+                       {QStringLiteral("text"), i18nc("@info", "The call could not be started.")},
+                       {QStringLiteral("icon"), QStringLiteral("call-stop")}});
+    });
     connect(m_telephony, &Telephony::callEnded, this, [this] {
         // The telephony service writes the record when the call ends.
         QTimer::singleShot(1500, m_history, &CallHistorySource::fetch);
@@ -414,6 +422,7 @@ void Host::rebuildConversations()
         m.insert(QStringLiteral("hidden"), !content);
         m.insert(QStringLiteral("time"), formatTime(c.lastTime));
         m.insert(QStringLiteral("unread"), c.unread);
+        m.insert(QStringLiteral("sim"), shownSim(c.sim));
         m.insert(QStringLiteral("pending"), c.unread > 0 && !m_smsAside.contains(c.numbers.join(QLatin1Char('~'))));
         m_conversations << m;
     }
@@ -487,6 +496,8 @@ void Host::rebuildCalls()
             m.insert(QStringLiteral("number"), r.number);
             m.insert(QStringLiteral("time"), formatTime(r.time));
             m.insert(QStringLiteral("missed"), r.missed);
+            m.insert(QStringLiteral("simId"), r.sim);
+            m.insert(QStringLiteral("sim"), shownSim(r.sim));
             m.insert(QStringLiteral("incoming"), r.incoming);
             m.insert(QStringLiteral("kind"), r.missed ? i18nc("@info call", "missed") : r.incoming ? i18nc("@info call", "incoming") : i18nc("@info call", "outgoing"));
             m_recentCalls << m;
@@ -541,10 +552,16 @@ void Host::rebuildConversation()
                                 {QStringLiteral("time"), formatTime(s.time)},
                                 {QStringLiteral("mine"), s.sentByMe},
                                 {QStringLiteral("from"), m_openNumbers.size() > 1 && !s.sentByMe ? displayName(s.from) : QString()},
+                                {QStringLiteral("sim"), shownSim(s.sim)},
                                 {QStringLiteral("failed"), s.state == 4}};
     }
     m.insert(QStringLiteral("messages"), messages);
     m.insert(QStringLiteral("received"), received);
+    // The SIM a reply goes through.
+    QStringList sims;
+    for (const Sim &s : m_telephony->sims()->list())
+        sims << s.id;
+    m.insert(QStringLiteral("sim"), shownSim(m_telephony->sims()->usable(replySim(m_openMessages, sims))));
     m_conversation = m;
     Q_EMIT conversationChanged();
 }
@@ -576,6 +593,7 @@ void Host::rebuildCall()
             m_call.insert(QStringLiteral("incoming"), m_telephony->callIncoming());
             m_call.insert(QStringLiteral("ringing"), ringing);
             m_call.insert(QStringLiteral("activeSince"), m_telephony->activeSince());
+            m_call.insert(QStringLiteral("sim"), shownSim(m_telephony->callSim()));
         }
     }
     Q_EMIT callChanged();
@@ -671,7 +689,10 @@ void Host::sendSms(const QString &key, const QString &text)
     const QStringList numbers = key.split(QLatin1Char('~'), Qt::SkipEmptyParts);
     if (numbers.isEmpty() || text.trimmed().isEmpty())
         return;
-    m_sms->send(numbers, text);
+    QStringList sims;
+    for (const Sim &s : m_telephony->sims()->list())
+        sims << s.id;
+    m_sms->send(numbers, text, sims);
 }
 
 void Host::markRead(const QString &key)
@@ -746,9 +767,25 @@ QString Host::conversationKey(const QString &number) const
     return PhoneNumber::normalized(number);
 }
 
-void Host::dial(const QString &number)
+QVariantMap Host::shownSim(const QString &id) const
 {
-    m_telephony->dial(PhoneNumber::normalized(number));
+    return m_telephony->sims()->shown(id);
+}
+
+QVariantMap Host::defaultSim() const
+{
+    return shownSim(m_telephony->sims()->defaultSim());
+}
+
+void Host::dial(const QString &number, const QString &sim)
+{
+    m_telephony->dial(PhoneNumber::normalized(number), sim);
+}
+
+void Host::dialOther(const QString &number, const QString &sim)
+{
+    if (m_telephony->sims()->several())
+        m_telephony->dial(PhoneNumber::normalized(number), m_telephony->sims()->other(sim));
 }
 
 void Host::accept()

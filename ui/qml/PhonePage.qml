@@ -72,7 +72,10 @@ Item {
                     avatar.initials: modelData.initials
                     avatar.colour: modelData.colour
                     actions: [{ icon: "mail-message", action: "sms" }]
-                    onClicked: host.dial(modelData.number)
+                    sim: modelData.sim
+                    // Back through the SIM of the call; held: the other one.
+                    onClicked: host.dial(modelData.number, modelData.simId)
+                    onHeld: host.dialOther(modelData.number, modelData.simId)
                     onAction: page.openConversation(host.conversationKey(modelData.number))
                 }
                 EmptyNote {
@@ -127,7 +130,7 @@ Item {
                                 elide: Text.ElideRight
                             }
                         }
-                        TapHandler { id: tileTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: host.dial(tile.modelData.number) }
+                        TapHandler { id: tileTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: host.dial(tile.modelData.number); onLongPressed: host.dialOther(tile.modelData.number) }
                     }
                 }
                 EmptyNote {
@@ -254,7 +257,7 @@ Item {
                                 }
                             }
                             CarButton { round: true; size: 88; icon: "mail-message"; onClicked: page.openConversation(host.conversationKey(modelData.number)) }
-                            CarButton { round: true; size: 88; style: "good"; icon: "call-start"; onClicked: host.dial(modelData.number) }
+                            CarButton { round: true; size: 88; style: "good"; icon: "call-start"; sim: host.defaultSim; onClicked: host.dial(modelData.number); onHeld: host.dialOther(modelData.number) }
                         }
                     }
                     Item { Layout.fillHeight: true }
@@ -335,7 +338,7 @@ Item {
                 }
                 ColumnLayout {
                     spacing: Theme.px(20)
-                    CarButton { round: true; style: "good"; icon: "call-start"; enabled: page.digits !== ""; onClicked: host.dial(page.digits) }
+                    CarButton { round: true; style: "good"; icon: "call-start"; sim: host.defaultSim; enabled: page.digits !== ""; onClicked: host.dial(page.digits); onHeld: host.dialOther(page.digits) }
                     CarButton { round: true; icon: "edit-clear"; enabled: page.digits !== ""; onClicked: page.digits = page.digits.slice(0, -1) }
                 }
             }

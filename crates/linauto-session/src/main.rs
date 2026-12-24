@@ -15,6 +15,7 @@ mod capture;
 mod config;
 #[cfg(feature = "pipewire")]
 mod defaultsink;
+mod daylight;
 mod dnd;
 mod media;
 #[cfg(feature = "pipewire")]
@@ -760,6 +761,7 @@ async fn session_inner(
     // the car sends something.
     let mut inhibitor = None;
     let mut pinger: Option<ping::Pinger> = None;
+    let mut daylight = daylight::Daylight::new(started);
 
     loop {
         if sh.car_spoke && inhibitor.is_none() {
@@ -1099,12 +1101,38 @@ async fn session_inner(
                 }
                 Event::Sensor(s) => match s {
                     SensorEvent::NightMode(n) => {
-                        log::info!("night mode {n}");
-                        state_tx.send_modify(|st| st.night_mode = n);
+                        // Cars may repeat their sensors many times a second.
+                        let first = daylight.report();
+                        state_tx.send_if_modified(|st| {
+                            let new = st.night_mode != n;
+                            if new || first {
+                                log::info!("night mode {n}");
+                            }
+                            st.night_mode = n;
+                            new
+                        });
                     }
                     SensorEvent::DrivingStatus(d) => {
-                        log::info!("driving status {d}");
-                        state_tx.send_modify(|st| st.driving_status = d);
+                        state_tx.send_if_modified(|st| {
+                            let new = st.driving_status != d;
+                            if new {
+                                log::info!("driving status {d}");
+                                st.driving_status = d;
+                            }
+                            new
+                        });
+                    }
+                    SensorEvent::Location { latitude_e7, longitude_e7, .. } => {
+                        if let Some(n) = daylight.position(latitude_e7, longitude_e7, Instant::now(), std::time::SystemTime::now()) {
+                            state_tx.send_if_modified(|st| {
+                                let new = st.night_mode != n;
+                                if new {
+                                    log::info!("night mode {n} (by the sun: the car has not reported it)");
+                                    st.night_mode = n;
+                                }
+                                new
+                            });
+                        }
                     }
                     other => log::debug!("sensor {other:?}"),
                 },

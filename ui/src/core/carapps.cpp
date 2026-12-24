@@ -1133,6 +1133,7 @@ CarTemplate::Options CarApps::options(const CarAppInfo &info) const
     CarTemplate::Options o;
     o.visibility = m_host->appVisibility(info.id, info.notifyRc);
     o.imageBase = info.id + QLatin1Char('/');
+    o.sim = [host = m_host](const QString &id) { return host->shownSim(id); };
     o.limits = m_limits;
     return o;
 }

@@ -56,8 +56,12 @@ class Host : public QObject
     /// numbers, messages (text, time, mine, failed). Opened by the user, so
     /// shown with its messages from "only the sender" on.
     Q_PROPERTY(QVariantMap conversation READ conversation NOTIFY conversationChanged)
+    /// With several SIMs what is shown of the default one (icon, name), the
+    /// SIM of a new call; empty with one SIM. Lists, conversation and call
+    /// have their SIM the same way ("sim").
+    Q_PROPERTY(QVariantMap defaultSim READ defaultSim NOTIFY listsChanged)
     /// The current call as shown: state, incoming, title, subtitle, photo,
-    /// initials, colour; empty without a call (or one not to be shown).
+    /// initials, colour, sim; empty without a call (or one not to be shown).
     Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
     Q_PROPERTY(bool canReplyToNotifications READ canReplyToNotifications NOTIFY listsChanged)
 
@@ -83,6 +87,9 @@ public:
     int pending() const { return m_smsPending + int(m_notificationList.size()); }
     QVariantMap conversation() const { return m_conversation; }
     QVariantMap call() const { return m_call; }
+    QVariantMap defaultSim() const;
+    /// What is shown of a SIM (icon, name); empty with one SIM.
+    QVariantMap shownSim(const QString &id) const;
     bool canReplyToNotifications() const { return m_notifications->canReply(); }
 
     /// Contacts with a number, by name, as the property "contacts": id,
@@ -112,7 +119,11 @@ public:
     Q_INVOKABLE void notificationsSeen();
     /// Conversation key of a phone number (for "send message").
     Q_INVOKABLE QString conversationKey(const QString &number) const;
-    Q_INVOKABLE void dial(const QString &number);
+    /// Calls through the SIM with the identifier, empty or not inserted:
+    /// the default SIM of the phone.
+    Q_INVOKABLE void dial(const QString &number, const QString &sim = QString());
+    /// The same through the other SIM; does nothing with one SIM.
+    Q_INVOKABLE void dialOther(const QString &number, const QString &sim = QString());
     Q_INVOKABLE void accept();
     Q_INVOKABLE void hangUp();
 

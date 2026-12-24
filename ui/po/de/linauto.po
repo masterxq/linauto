@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: linauto\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 16:13+0100\n"
+"POT-Creation-Date: 2026-12-25 00:17+0100\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -515,7 +515,7 @@ msgctxt "@title section"
 msgid "Phone"
 msgstr "Telefon"
 
-#: qml/AppsPage.qml:78 qml/HomePage.qml:181 qml/Main.qml:398
+#: qml/AppsPage.qml:78 qml/HomePage.qml:183 qml/Main.qml:398
 #, kde-format
 msgctxt "@title section"
 msgid "Messages"
@@ -527,7 +527,7 @@ msgctxt "@title section"
 msgid "Media"
 msgstr "Medien"
 
-#: qml/AppsPage.qml:80 qml/HomePage.qml:183 qml/TopBar.qml:30
+#: qml/AppsPage.qml:80 qml/HomePage.qml:185 qml/TopBar.qml:30
 #, kde-format
 msgctxt "@title section"
 msgid "Settings"
@@ -575,31 +575,25 @@ msgctxt "@info call state"
 msgid "Calling…"
 msgstr "Wählt …"
 
-#: qml/CallBanner.qml:89
-#, kde-format
-msgctxt "@info"
-msgid "Audio through the phone"
-msgstr "Ton über das Telefon"
-
-#: qml/CallBanner.qml:99
+#: qml/CallBanner.qml:107
 #, kde-format
 msgctxt "@action:button"
 msgid "Decline"
 msgstr "Ablehnen"
 
-#: qml/CallBanner.qml:106
+#: qml/CallBanner.qml:114
 #, kde-format
 msgctxt "@action:button"
 msgid "Answer"
 msgstr "Annehmen"
 
-#: qml/CallBanner.qml:113
+#: qml/CallBanner.qml:121
 #, kde-format
 msgctxt "@action:button"
 msgid "Hang up"
 msgstr "Auflegen"
 
-#: qml/CarAppPage.qml:112
+#: qml/CarAppPage.qml:114
 #, kde-format
 msgctxt "@info"
 msgid "Continue on the phone"
@@ -653,37 +647,37 @@ msgctxt "@title"
 msgid "Notifications"
 msgstr "Benachrichtigungen"
 
-#: qml/HomePage.qml:161
+#: qml/HomePage.qml:163
 #, kde-format
 msgctxt "@info"
 msgid "No new notifications"
 msgstr "Keine neuen Benachrichtigungen"
 
-#: qml/HomePage.qml:170
+#: qml/HomePage.qml:172
 #, kde-format
 msgctxt "@title"
 msgid "Frequent"
 msgstr "Häufig"
 
-#: qml/HomePage.qml:170
+#: qml/HomePage.qml:172
 #, kde-format
 msgctxt "@title"
 msgid "Shortcuts"
 msgstr "Schnellzugriff"
 
-#: qml/HomePage.qml:180
+#: qml/HomePage.qml:182
 #, kde-format
 msgctxt "@action"
 msgid "Keypad"
 msgstr "Tastenfeld"
 
-#: qml/HomePage.qml:182 qml/TopBar.qml:29
+#: qml/HomePage.qml:184 qml/TopBar.qml:29
 #, kde-format
 msgctxt "@title section"
 msgid "Apps"
 msgstr "Apps"
 
-#: qml/ListRow.qml:88
+#: qml/ListRow.qml:92
 #, kde-format
 msgctxt "@action swipe a notification away"
 msgid "Hide"
@@ -719,37 +713,37 @@ msgctxt "@info"
 msgid "Start music, a podcast or the radio on the phone; it appears here."
 msgstr "Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
 
-#: qml/MessagesPage.qml:78
+#: qml/MessagesPage.qml:79
 #, kde-format
 msgctxt "@info"
 msgid "The SMS service of the phone is not running."
 msgstr "Der SMS-Dienst des Telefons läuft nicht."
 
-#: qml/MessagesPage.qml:88
+#: qml/MessagesPage.qml:89
 #, kde-format
 msgctxt "@info"
 msgid "No messages"
 msgstr "Keine Nachrichten"
 
-#: qml/MessagesPage.qml:180 qml/NotificationsPage.qml:154
+#: qml/MessagesPage.qml:185 qml/NotificationsPage.qml:154
 #, kde-format
 msgctxt "@action:button"
 msgid "Reply"
 msgstr "Antworten"
 
-#: qml/MessagesPage.qml:186
+#: qml/MessagesPage.qml:192
 #, kde-format
 msgctxt "@action:button"
 msgid "Call"
 msgstr "Anrufen"
 
-#: qml/MessagesPage.qml:197
+#: qml/MessagesPage.qml:205
 #, kde-format
 msgctxt "@action:button"
 msgid "Mark read"
 msgstr "Gelesen"
 
-#: qml/MessagesPage.qml:207
+#: qml/MessagesPage.qml:215
 #, kde-format
 msgctxt "@info"
 msgid "No conversation chosen"
@@ -797,19 +791,19 @@ msgctxt "@title tab"
 msgid "Keypad"
 msgstr "Tastenfeld"
 
-#: qml/PhonePage.qml:82
+#: qml/PhonePage.qml:85
 #, kde-format
 msgctxt "@info"
 msgid "No recent calls"
 msgstr "Keine Anrufe"
 
-#: qml/PhonePage.qml:137
+#: qml/PhonePage.qml:140
 #, kde-format
 msgctxt "@info"
 msgid "Contacts you call often appear here"
 msgstr "Häufig angerufene Kontakte erscheinen hier"
 
-#: qml/PhonePage.qml:170
+#: qml/PhonePage.qml:173
 #, kde-format
 msgctxt "@info"
 msgid "%1 number"
@@ -817,19 +811,19 @@ msgid_plural "%1 numbers"
 msgstr[0] "%1 Nummer"
 msgstr[1] "%1 Nummern"
 
-#: qml/PhonePage.qml:180
+#: qml/PhonePage.qml:183
 #, kde-format
 msgctxt "@info"
 msgid "No contacts"
 msgstr "Keine Kontakte"
 
-#: qml/PhonePage.qml:266
+#: qml/PhonePage.qml:269
 #, kde-format
 msgctxt "@info"
 msgid "Choose a contact"
 msgstr "Kontakt wählen"
 
-#: qml/ReplySheet.qml:34 src/core/voice.cpp:632
+#: qml/ReplySheet.qml:34 src/core/voice.cpp:636
 #, kde-format
 msgctxt "@title"
 msgid "Send to %1?"
@@ -1035,7 +1029,7 @@ msgid_plural "%1 entries hidden by the visibility setting"
 msgstr[0] "%1 Eintrag durch die Sichtbarkeitseinstellung verborgen"
 msgstr[1] "%1 Einträge durch die Sichtbarkeitseinstellung verborgen"
 
-#: qml/TemplateList.qml:247 src/core/host.cpp:386 src/core/host.cpp:411
+#: qml/TemplateList.qml:247 src/core/host.cpp:394 src/core/host.cpp:419
 #, kde-format
 msgctxt "@info"
 msgid "Content hidden"
@@ -1161,38 +1155,38 @@ msgctxt "@info"
 msgid "Error in %1."
 msgstr "Fehler in %1."
 
-#: src/core/cartemplate.cpp:220
+#: src/core/cartemplate.cpp:226
 #, kde-format
 msgctxt "@info content of an application hidden in the car"
 msgid "Content hidden"
 msgstr "Inhalt verborgen"
 
-#: src/core/cartemplate.cpp:320
+#: src/core/cartemplate.cpp:327
 #, kde-format
 msgctxt "@info"
 msgid "The visibility setting of this application hides it in the car."
 msgstr "Die Sichtbarkeitseinstellung dieser Anwendung verbirgt sie im Auto."
 
-#: src/core/cartemplate.cpp:490
+#: src/core/cartemplate.cpp:499
 #, kde-format
 msgctxt "@title"
 msgid "Nothing to show"
 msgstr "Nichts anzuzeigen"
 
-#: src/core/cartemplate.cpp:504
+#: src/core/cartemplate.cpp:513
 #, kde-format
 msgctxt "@title"
 msgid "Not supported"
 msgstr "Nicht unterstützt"
 
-#: src/core/cartemplate.cpp:504
+#: src/core/cartemplate.cpp:513
 #, kde-format
 msgctxt "@info"
 msgid "This screen of the application cannot be shown in the car."
 msgstr "Diese Ansicht der Anwendung lässt sich im Auto nicht zeigen."
 
 #: src/core/carvoice.cpp:66 src/core/carvoice.cpp:132 src/core/carvoice.cpp:137
-#: src/core/voice.cpp:231
+#: src/core/voice.cpp:235
 #, kde-format
 msgctxt "@title"
 msgid "Voice commands"
@@ -1276,55 +1270,67 @@ msgctxt "@title results of a search"
 msgid "Results for “%1”"
 msgstr "Treffer für „%1“"
 
-#: src/core/host.cpp:89
+#: src/core/host.cpp:90
 #, kde-format
 msgctxt "@title group SMS"
 msgid "Group message"
 msgstr "Gruppennachricht"
 
-#: src/core/host.cpp:91 src/core/host.cpp:381
+#: src/core/host.cpp:92 src/core/host.cpp:389
 #, kde-format
 msgctxt "@title SMS without sender"
 msgid "SMS"
 msgstr "SMS"
 
-#: src/core/host.cpp:95 src/core/host.cpp:352 src/core/host.cpp:411
+#: src/core/host.cpp:96 src/core/host.cpp:360 src/core/host.cpp:419
 #, kde-format
 msgctxt "@info"
 msgid "New message"
 msgstr "Neue Nachricht"
 
-#: src/core/host.cpp:249
+#: src/core/host.cpp:112
+#, kde-format
+msgctxt "@title"
+msgid "Phone"
+msgstr "Telefon"
+
+#: src/core/host.cpp:113
+#, kde-format
+msgctxt "@info"
+msgid "The call could not be started."
+msgstr "Der Anruf konnte nicht gestartet werden."
+
+#: src/core/host.cpp:257
 #, kde-format
 msgctxt "@info time of a message or call"
 msgid "yesterday"
 msgstr "gestern"
 
-#: src/core/host.cpp:270
+#: src/core/host.cpp:278
 #, kde-format
 msgctxt "@info phone number type"
 msgid "Mobile"
 msgstr "Mobil"
 
-#: src/core/host.cpp:272
+#: src/core/host.cpp:280
 #, kde-format
 msgctxt "@info phone number type"
 msgid "Work"
 msgstr "Arbeit"
 
-#: src/core/host.cpp:274
+#: src/core/host.cpp:282
 #, kde-format
 msgctxt "@info phone number type"
 msgid "Home"
 msgstr "Privat"
 
-#: src/core/host.cpp:352 src/core/host.cpp:356
+#: src/core/host.cpp:360 src/core/host.cpp:364
 #, kde-format
 msgctxt "@info"
 msgid "New notification"
 msgstr "Neue Mitteilung"
 
-#: src/core/host.cpp:385
+#: src/core/host.cpp:393
 #, kde-format
 msgctxt "@info"
 msgid "%1 new message"
@@ -1332,43 +1338,43 @@ msgid_plural "%1 new messages"
 msgstr[0] "%1 neue Nachricht"
 msgstr[1] "%1 neue Nachrichten"
 
-#: src/core/host.cpp:409
+#: src/core/host.cpp:417
 #, kde-format
 msgctxt "@info own message in a preview"
 msgid "You: %1"
 msgstr "Du: %1"
 
-#: src/core/host.cpp:491
+#: src/core/host.cpp:502
 #, kde-format
 msgctxt "@info call"
 msgid "missed"
 msgstr "verpasst"
 
-#: src/core/host.cpp:491
+#: src/core/host.cpp:502
 #, kde-format
 msgctxt "@info call"
 msgid "incoming"
 msgstr "eingehend"
 
-#: src/core/host.cpp:491
+#: src/core/host.cpp:502
 #, kde-format
 msgctxt "@info call"
 msgid "outgoing"
 msgstr "ausgehend"
 
-#: src/core/host.cpp:539
+#: src/core/host.cpp:550
 #, kde-format
 msgctxt "@info MMS attachment"
 msgid "[Attachment]"
 msgstr "[Anhang]"
 
-#: src/core/host.cpp:564
+#: src/core/host.cpp:581
 #, kde-format
 msgctxt "@title call without caller"
 msgid "Call"
 msgstr "Anruf"
 
-#: src/core/host.cpp:571
+#: src/core/host.cpp:588
 #, kde-format
 msgctxt "@title caller without number"
 msgid "Unknown caller"
@@ -1397,6 +1403,12 @@ msgstr "Ja"
 msgctxt "@info quick reply"
 msgid "No"
 msgstr "Nein"
+
+#: src/core/sims.cpp:91
+#, kde-format
+msgctxt "@label name of a SIM card after its slot"
+msgid "SIM %1"
+msgstr "SIM %1"
 
 #: src/core/voicecommands.cpp:374
 #, kde-format
@@ -1434,91 +1446,91 @@ msgctxt "@info what a voice command does"
 msgid "Control the music"
 msgstr "Musik steuern"
 
-#: src/core/voice.cpp:209
+#: src/core/voice.cpp:213
 #, kde-format
 msgctxt "@title voice command"
 msgid "What shall I do?"
 msgstr "Was soll ich tun?"
 
-#: src/core/voice.cpp:322
+#: src/core/voice.cpp:326
 #, kde-format
 msgctxt "@info"
 msgid "The microphone is in use"
 msgstr "Das Mikrofon ist belegt"
 
-#: src/core/voice.cpp:322
+#: src/core/voice.cpp:326
 #, kde-format
 msgctxt "@info"
 msgid "Speech recognition does not work"
 msgstr "Die Spracherkennung funktioniert nicht"
 
-#: src/core/voice.cpp:327
+#: src/core/voice.cpp:331
 #, kde-format
 msgctxt "@info"
 msgid "Nothing was heard"
 msgstr "Es war nichts zu hören"
 
-#: src/core/voice.cpp:389
+#: src/core/voice.cpp:393
 #, kde-format
 msgctxt "@title"
 msgid "Not understood"
 msgstr "Nicht verstanden"
 
-#: src/core/voice.cpp:416
+#: src/core/voice.cpp:420
 #, kde-format
 msgctxt "@title"
 msgid "Call this number?"
 msgstr "Diese Nummer anrufen?"
 
-#: src/core/voice.cpp:419
+#: src/core/voice.cpp:423
 #, kde-format
 msgctxt "@title voice command without a name"
 msgid "Call whom?"
 msgstr "Wen anrufen?"
 
-#: src/core/voice.cpp:419
+#: src/core/voice.cpp:423
 #, kde-format
 msgctxt "@title voice command without a name"
 msgid "Message to whom?"
 msgstr "Nachricht an wen?"
 
-#: src/core/voice.cpp:427
+#: src/core/voice.cpp:431
 #, kde-format
 msgctxt "@title"
 msgid "Searching for “%1”"
 msgstr "Suche „%1“"
 
-#: src/core/voice.cpp:439
+#: src/core/voice.cpp:443
 #, kde-format
 msgctxt "@info"
 msgid "There are no contacts"
 msgstr "Es gibt keine Kontakte"
 
-#: src/core/voice.cpp:476
+#: src/core/voice.cpp:480
 #, kde-format
 msgctxt "@title a list of contacts follows"
 msgid "Did you mean:"
 msgstr "Meintest du:"
 
-#: src/core/voice.cpp:476
+#: src/core/voice.cpp:480
 #, kde-format
 msgctxt "@title a list of contacts follows"
 msgid "Message to:"
 msgstr "Nachricht an:"
 
-#: src/core/voice.cpp:476
+#: src/core/voice.cpp:480
 #, kde-format
 msgctxt "@title a list of contacts follows"
 msgid "Call:"
 msgstr "Anrufen:"
 
-#: src/core/voice.cpp:485
+#: src/core/voice.cpp:489
 #, kde-format
 msgctxt "@info"
 msgid "Nothing found"
 msgstr "Nichts gefunden"
 
-#: src/core/voice.cpp:602 src/core/voice.cpp:619
+#: src/core/voice.cpp:606 src/core/voice.cpp:623
 #, kde-format
 msgctxt "@title"
 msgid "Message to %1"

@@ -6,6 +6,10 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QVariantMap>
+
+class Sims;
+struct Sim;
 
 /// Voice calls through ModemManager (system bus): the current call,
 /// dialling, answering and hanging up. Call audio is routed by the phone
@@ -31,12 +35,17 @@ public:
 
     void setActive(bool active);
     bool available() const { return !m_modems.isEmpty(); }
+    /// The SIMs in the phone, known while active.
+    Sims *sims() const { return m_sims; }
     int callState() const;
     QString callNumber() const;
     bool callIncoming() const;
     QDateTime activeSince() const;
+    /// SIM of the current call, empty if not known.
+    QString callSim() const;
 
-    Q_INVOKABLE void dial(const QString &number);
+    /// Calls through the SIM if it is inserted, else through the default one.
+    void dial(const QString &number, const QString &sim = QString());
     Q_INVOKABLE void accept();
     Q_INVOKABLE void hangUp();
 
@@ -45,9 +54,12 @@ Q_SIGNALS:
     void callChanged();
     /// A call ended (for the call history).
     void callEnded();
+    /// A call could not be started.
+    void callFailed();
 
 private Q_SLOTS:
     void onInterfacesChanged();
+    void onModemProperties(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
     void onCallAdded(const QDBusObjectPath &path);
     void onCallDeleted(const QDBusObjectPath &path);
     void onCallProperties(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
@@ -57,18 +69,22 @@ private:
         int state = 0;
         bool incoming = false;
         QString number;
+        QString modem;
         QDateTime activeSince;
     };
-    void findModem();
-    void setModems(const QStringList &modems, const QString &dial);
-    void findDefaultSim(const QHash<QString, QString> &simOfModem);
+    void findModems();
+    void setModems(const QStringList &modems);
+    /// Reads the identifiers of the SIMs, given with their object paths.
+    void readSims(const QList<Sim> &sims, const QStringList &paths);
+    void addCall(const QString &path, const QString &modem);
     void readCall(const QString &path);
     void applyCall(const QString &path, const QVariantMap &props);
     QString current() const;
 
     bool m_active = false;
     QStringList m_modems;
-    // the modem a new call goes out through
-    QString m_modem;
+    Sims *m_sims;
+    // Answers to an earlier search for modems are dropped.
+    int m_search = 0;
     QHash<QString, Call> m_calls;
 };

@@ -64,6 +64,7 @@ Item {
                     avatar.photo: modelData.photo || ""
                     avatar.initials: modelData.initials || ""
                     avatar.colour: modelData.colour || Theme.muted
+                    sim: modelData.sim
                     onClicked: page.openConversation(modelData.key)
                 }
                 header: Item {
@@ -161,12 +162,16 @@ Item {
                                     font.pixelSize: Theme.px(27)
                                     wrapMode: Text.Wrap
                                 }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: bubble.modelData.time
-                                    color: bubble.modelData.mine ? Theme.accentText : Theme.muted
+                                RowLayout {
+                                    spacing: Theme.px(8)
                                     opacity: 0.8
-                                    font.pixelSize: Theme.px(19)
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: bubble.modelData.time
+                                        color: bubble.modelData.mine ? Theme.accentText : Theme.muted
+                                        font.pixelSize: Theme.px(19)
+                                    }
+                                    SimIcon { sim: bubble.modelData.sim; size: 20; color: bubble.modelData.mine ? Theme.accentText : Theme.muted }
                                 }
                             }
                         }
@@ -178,13 +183,16 @@ Item {
                         style: "primary"
                         icon: "mail-reply-sender"
                         text: i18nc("@action:button", "Reply")
+                        sim: host.conversation.sim
                         onClicked: page.reply({ kind: "sms", key: page.selectedKey, title: host.conversation.title })
                     }
                     CarButton {
                         visible: (host.conversation.numbers || []).length === 1
                         icon: "call-start"
-                        text: i18nc("@action:button", "Call")
+                        text: page.width > Theme.px(1300) ? i18nc("@action:button", "Call") : ""
+                        sim: page.width > Theme.px(1300) ? host.defaultSim : null
                         onClicked: host.dial(host.conversation.numbers[0])
+                        onHeld: host.dialOther(host.conversation.numbers[0])
                     }
                     CarButton {
                         visible: {

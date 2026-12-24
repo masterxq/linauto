@@ -19,6 +19,9 @@
 
 #include <sys/stat.h>
 
+#include "simidentities.h"
+#include "sims.h"
+
 class FakeContacts : public ContactSource
 {
 public:
@@ -60,10 +63,11 @@ public:
         m.time = QDateTime::currentDateTime();
         Q_EMIT messagesFetched(numbers, {m});
     }
-    void send(const QStringList &numbers, const QString &text) override { sent << numbers.join(QLatin1Char('~')) + QLatin1Char(':') + text; }
+    void send(const QStringList &numbers, const QString &text, const QStringList &sims) override { sentSims = sims; sent << numbers.join(QLatin1Char('~')) + QLatin1Char(':') + text; }
     void markRead(const QStringList &) override {}
     bool m_active = false;
     QStringList sent;
+    QStringList sentSims;
 };
 
 class FakeHistory : public CallHistorySource
@@ -72,7 +76,7 @@ public:
     void setActive(bool) override {}
     void fetch() override
     {
-        CallRecord a{QStringLiteral("+49 151 00000001"), QDateTime::currentDateTime(), true, true, 0};
+        CallRecord a{QStringLiteral("+49 151 00000001"), QDateTime::currentDateTime(), true, true, 0, QStringLiteral("two")};
         CallRecord b{QStringLiteral("0301234567"), QDateTime::currentDateTime().addDays(-1), false, false, 30};
         Q_EMIT fetched({a, b, a});
     }
@@ -114,6 +118,53 @@ private Q_SLOTS:
         delete m_contacts;
         delete m_session;
         delete m_privacy;
+    }
+
+    // As in a phone whose first modem has the SIM of the second slot.
+    void severalSims()
+    {
+        const auto recentSim = [this] { return m_host->recentCalls().first().toMap().value(QStringLiteral("sim")).toMap(); };
+        Sims *sims = m_telephony->sims();
+        const Sim second{QStringLiteral("two"), QStringLiteral("/Modem/0"), 2, QStringLiteral("Net"), true};
+        const Sim first{QStringLiteral("one"), QStringLiteral("/Modem/1"), 1, QStringLiteral("Net"), true};
+        // One SIM: nothing to tell apart.
+        sims->set({second});
+        QVERIFY(m_host->defaultSim().isEmpty());
+        QVERIFY(recentSim().isEmpty());
+        QCOMPARE(sims->modemFor(QString()), QStringLiteral("/Modem/0"));
+
+        sims->set({second, first});
+        // Without a choice the SIM in the first slot.
+        QCOMPARE(sims->defaultSim(), QStringLiteral("one"));
+        QCOMPARE(sims->modemFor(QString()), QStringLiteral("/Modem/1"));
+        QCOMPARE(m_host->defaultSim().value(QStringLiteral("name")).toString(), QStringLiteral("SIM 1"));
+        // Back through the SIM of the call, held through the other one.
+        const QString id = m_host->recentCalls().first().toMap().value(QStringLiteral("simId")).toString();
+        QCOMPARE(sims->modemFor(id), QStringLiteral("/Modem/0"));
+        QCOMPARE(sims->other(id), QStringLiteral("one"));
+        QCOMPARE(sims->other(QString()), QStringLiteral("two"));
+        QVERIFY(!recentSim().value(QStringLiteral("icon")).toString().isEmpty());
+        QVERIFY(recentSim() != m_host->defaultSim());
+        // A SIM that is gone: the default one.
+        QCOMPARE(sims->usable(QStringLiteral("gone")), QStringLiteral("one"));
+        QCOMPARE(sims->other(QStringLiteral("gone")), QStringLiteral("two"));
+        m_host->sendSms(QStringLiteral("015100000001"), QStringLiteral("Yes"));
+        QCOMPARE(m_sms->sentSims, (QStringList{QStringLiteral("one"), QStringLiteral("two")}));
+
+        // The choice made on the phone, followed at once.
+        QSignalSpy changed(m_host, &Host::listsChanged);
+        SimIdentities::instance()->setDefaultSim(QStringLiteral("two"));
+        QVERIFY(!changed.isEmpty());
+        QCOMPARE(sims->modemFor(QString()), QStringLiteral("/Modem/0"));
+        SimIdentities::instance()->setDefaultSim(QStringLiteral("gone"));
+        QCOMPARE(sims->defaultSim(), QStringLiteral("one"));
+        // The default SIM cannot make calls now.
+        Sim silent = first;
+        silent.voice = false;
+        sims->set({second, silent});
+        QCOMPARE(sims->modemFor(QString()), QStringLiteral("/Modem/0"));
+        sims->set({});
+        QVERIFY(sims->modemFor(QString()).isEmpty());
     }
 
     void senderOnlyHidesContent()

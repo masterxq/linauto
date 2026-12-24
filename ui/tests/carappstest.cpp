@@ -53,7 +53,7 @@ public:
     void setActive(bool) override {}
     void fetchChats() override {}
     void fetchMessages(const QStringList &, int) override {}
-    void send(const QStringList &, const QString &) override {}
+    void send(const QStringList &, const QString &, const QStringList &) override {}
     void markRead(const QStringList &) override {}
 };
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-ui VERSION 0.11.0 LANGUAGES CXX)
+project(linauto-ui VERSION 0.12.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,8 @@ add_library(linauto-host STATIC
     src/core/contacts.cpp
     src/core/sms.cpp
     src/core/callhistory.cpp
+    src/core/simidentities.cpp
+    src/core/sims.cpp
     src/core/telephony.cpp
     src/core/media.cpp
     src/core/notifications.cpp
@@ -94,6 +96,7 @@ qt_add_resources(linauto-ui "qml"
         qml/Segmented.qml
         qml/TabRow.qml
         qml/CarIcon.qml
+        qml/SimIcon.qml
         qml/Cover.qml
         qml/EmptyNote.qml
         qml/CarAppPage.qml

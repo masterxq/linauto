@@ -11,7 +11,11 @@ Rectangle {
     property string style: "normal"
     property bool round: false
     property real size: round ? 104 : 88
+    // SIM a call goes through, shown on the button
+    property var sim: ({})
     signal clicked()
+    /// Pressed longer; tapped is not sent then.
+    signal held()
 
     readonly property color fg: style === "primary" ? Theme.accentText : (style === "good" || style === "bad") ? "white" : Theme.text
     implicitHeight: Theme.px(size)
@@ -41,11 +45,34 @@ Rectangle {
             font.pixelSize: Theme.px(28)
             font.weight: button.style === "primary" ? Font.DemiBold : Font.Normal
         }
+        SimIcon {
+            sim: button.round ? null : button.sim
+            size: 28
+            color: button.fg
+        }
+    }
+    // Round buttons carry it at the edge.
+    Rectangle {
+        visible: roundSim.known
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: -Theme.px(4)
+        width: Theme.px(40)
+        height: width
+        radius: width / 2
+        color: Theme.surface
+        SimIcon {
+            id: roundSim
+            anchors.centerIn: parent
+            sim: button.round ? button.sim : null
+            color: Theme.text
+        }
     }
     TapHandler {
         gesturePolicy: TapHandler.ReleaseWithinBounds
         id: tap
         enabled: button.enabled
         onTapped: button.clicked()
+        onLongPressed: button.held()
     }
 }

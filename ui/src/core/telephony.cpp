@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "telephony.h"
 #include "dbustypes.h"
+#include "sims.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
-#include <KConfigGroup>
-#include <KSharedConfig>
 #include <QTimer>
+
+#include <algorithm>
+#include <memory>
 
 static const QString MM = QStringLiteral("org.freedesktop.ModemManager1");
 static const QString MMPath = QStringLiteral("/org/freedesktop/ModemManager1");
@@ -22,19 +24,9 @@ static const QString ObjectManager = QStringLiteral("org.freedesktop.DBus.Object
 
 Telephony::Telephony(QObject *parent)
     : QObject(parent)
+    , m_sims(new Sims(this))
 {
     DBusTypes::registerTypes();
-}
-
-static QHash<QString, QString> objects_sims(const ManagedObjects &objects, const QStringList &modems)
-{
-    QHash<QString, QString> sims;
-    for (const QString &m : modems) {
-        const QString sim = objects.value(QDBusObjectPath(m)).value(ModemIface).value(QStringLiteral("Sim")).value<QDBusObjectPath>().path();
-        if (sim.size() > 1)
-            sims.insert(m, sim);
-    }
-    return sims;
 }
 
 void Telephony::setActive(bool active)
@@ -46,87 +38,115 @@ void Telephony::setActive(bool active)
     if (active) {
         bus.connect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesChanged()));
         bus.connect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesChanged()));
-        findModem();
+        findModems();
     } else {
         bus.disconnect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesAdded"), this, SLOT(onInterfacesChanged()));
         bus.disconnect(MM, MMPath, ObjectManager, QStringLiteral("InterfacesRemoved"), this, SLOT(onInterfacesChanged()));
-        setModems({}, QString());
+        ++m_search;
+        setModems({});
+        m_sims->set({});
     }
 }
 
 void Telephony::onInterfacesChanged()
 {
-    findModem();
+    findModems();
 }
 
-void Telephony::findModem()
+void Telephony::onModemProperties(const QString &interface, const QVariantMap &changed, const QStringList &)
 {
+    // Another SIM in the modem; the rest (state, signal) does not matter here.
+    if (interface == ModemIface && (changed.contains(QStringLiteral("Sim")) || changed.contains(QStringLiteral("PrimarySimSlot"))))
+        findModems();
+}
+
+void Telephony::findModems()
+{
+    const int search = ++m_search;
     auto msg = QDBusMessage::createMethodCall(MM, MMPath, ObjectManager, QStringLiteral("GetManagedObjects"));
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg, 5000), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, search](QDBusPendingCallWatcher *call) {
         call->deleteLater();
         QDBusPendingReply<ManagedObjects> reply = *call;
-        if (!m_active)
+        if (!m_active || search != m_search)
             return;
         // A dual SIM modem has one object per SIM: calls of all of them are
-        // followed; a new call goes out through the first one registered in
-        // a network.
+        // followed.
         QStringList modems;
-        QString dial;
+        QList<Sim> sims;
+        QStringList simPaths;
         if (reply.isValid()) {
             const ManagedObjects objects = reply.value();
             for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
-                if (it.value().contains(Voice))
-                    modems << it.key().path();
+                const QString path = it.key().path();
+                const bool voice = it.value().contains(Voice);
+                if (voice)
+                    modems << path;
+                const QVariantMap modem = it.value().value(ModemIface);
+                const QString simPath = modem.value(QStringLiteral("Sim")).value<QDBusObjectPath>().path();
+                // Without a SIM (path "/") only for emergency calls.
+                if (simPath.size() <= 1 && !voice)
+                    continue;
+                Sim sim;
+                sim.modem = path;
+                sim.slot = int(modem.value(QStringLiteral("PrimarySimSlot")).toUInt());
+                sim.voice = voice;
+                sims << sim;
+                simPaths << simPath;
             }
-            modems.sort();
-            for (const QString &m : std::as_const(modems)) {
-                // MM_MODEM_STATE_REGISTERED and above
-                if (objects.value(QDBusObjectPath(m)).value(ModemIface).value(QStringLiteral("State")).toInt() >= 8) {
-                    dial = m;
-                    break;
-                }
-            }
-            if (dial.isEmpty() && !modems.isEmpty())
-                dial = modems.first();
         }
-        setModems(modems, dial);
-        if (modems.size() > 1)
-            findDefaultSim(objects_sims(reply.isValid() ? reply.value() : ManagedObjects(), modems));
+        setModems(modems);
+        readSims(sims, simPaths);
     });
 }
 
-// The SIM chosen for calls on the phone (dialer and settings keep its ICCID
-// in simidentitiesrc) decides which modem a new call goes out through.
-void Telephony::findDefaultSim(const QHash<QString, QString> &simOfModem)
+void Telephony::readSims(const QList<Sim> &sims, const QStringList &paths)
 {
-    const QString wanted = KConfigGroup(KSharedConfig::openConfig(QStringLiteral("simidentitiesrc"), KConfig::NoGlobals), QStringLiteral("Defaults"))
-                               .readEntry("Sim", QString());
-    if (wanted.isEmpty())
+    struct Pending {
+        QList<Sim> sims;
+        int open = 0;
+    };
+    auto pending = std::make_shared<Pending>();
+    // Modems without a SIM do not count beside one with a SIM.
+    const bool any = std::any_of(paths.cbegin(), paths.cend(), [](const QString &p) { return p.size() > 1; });
+    QStringList read;
+    for (int i = 0; i < sims.size(); ++i)
+        if (!any || paths.at(i).size() > 1) {
+            pending->sims << sims.at(i);
+            read << paths.at(i);
+        }
+    if (!any) {
+        m_sims->set(pending->sims);
         return;
-    for (auto it = simOfModem.cbegin(); it != simOfModem.cend(); ++it) {
-        auto msg = QDBusMessage::createMethodCall(MM, it.value(), Props, QStringLiteral("Get"));
-        msg << SimIface << QStringLiteral("SimIdentifier");
+    }
+    pending->open = int(read.size());
+    const int search = m_search;
+    for (int i = 0; i < read.size(); ++i) {
+        auto msg = QDBusMessage::createMethodCall(MM, read.at(i), Props, QStringLiteral("GetAll"));
+        msg << SimIface;
         auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg, 5000), this);
-        const QString modem = it.key();
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this, modem, wanted](QDBusPendingCallWatcher *call) {
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, pending, search, i](QDBusPendingCallWatcher *call) {
             call->deleteLater();
-            QDBusPendingReply<QDBusVariant> reply = *call;
-            if (reply.isValid() && reply.value().variant().toString() == wanted && m_modems.contains(modem))
-                m_modem = modem;
+            QDBusPendingReply<QVariantMap> reply = *call;
+            if (reply.isValid()) {
+                pending->sims[i].id = reply.value().value(QStringLiteral("SimIdentifier")).toString();
+                pending->sims[i].operatorName = reply.value().value(QStringLiteral("OperatorName")).toString();
+            }
+            if (--pending->open == 0 && m_active && search == m_search)
+                m_sims->set(pending->sims);
         });
     }
 }
 
-void Telephony::setModems(const QStringList &modems, const QString &dial)
+void Telephony::setModems(const QStringList &modems)
 {
-    m_modem = dial;
     if (modems == m_modems)
         return;
     auto bus = QDBusConnection::systemBus();
     for (const QString &modem : std::as_const(m_modems)) {
         bus.disconnect(MM, modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
         bus.disconnect(MM, modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
+        bus.disconnect(MM, modem, Props, QStringLiteral("PropertiesChanged"), this, SLOT(onModemProperties(QString, QVariantMap, QStringList)));
     }
     for (auto it = m_calls.cbegin(); it != m_calls.cend(); ++it)
         bus.disconnect(MM, it.key(), Props, QStringLiteral("PropertiesChanged"), this, SLOT(onCallProperties(QString, QVariantMap, QStringList)));
@@ -135,14 +155,15 @@ void Telephony::setModems(const QStringList &modems, const QString &dial)
     for (const QString &modem : std::as_const(m_modems)) {
         bus.connect(MM, modem, Voice, QStringLiteral("CallAdded"), this, SLOT(onCallAdded(QDBusObjectPath)));
         bus.connect(MM, modem, Voice, QStringLiteral("CallDeleted"), this, SLOT(onCallDeleted(QDBusObjectPath)));
+        bus.connect(MM, modem, Props, QStringLiteral("PropertiesChanged"), this, SLOT(onModemProperties(QString, QVariantMap, QStringList)));
         auto msg = QDBusMessage::createMethodCall(MM, modem, Voice, QStringLiteral("ListCalls"));
         auto *w = new QDBusPendingCallWatcher(bus.asyncCall(msg, 5000), this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, modem](QDBusPendingCallWatcher *call) {
             call->deleteLater();
             QDBusPendingReply<QList<QDBusObjectPath>> reply = *call;
             if (reply.isValid())
                 for (const auto &p : reply.value())
-                    onCallAdded(p);
+                    addCall(p.path(), modem);
         });
     }
     Q_EMIT availableChanged();
@@ -151,10 +172,17 @@ void Telephony::setModems(const QStringList &modems, const QString &dial)
 
 void Telephony::onCallAdded(const QDBusObjectPath &p)
 {
-    const QString path = p.path();
-    if (m_calls.contains(path))
+    addCall(p.path(), message().path());
+}
+
+void Telephony::addCall(const QString &path, const QString &modem)
+{
+    // An answer may come after the modem is gone.
+    if (m_calls.contains(path) || !m_modems.contains(modem))
         return;
-    m_calls.insert(path, Call());
+    Call entry;
+    entry.modem = modem;
+    m_calls.insert(path, entry);
     QDBusConnection::systemBus().connect(MM, path, Props, QStringLiteral("PropertiesChanged"), this,
                                          SLOT(onCallProperties(QString, QVariantMap, QStringList)));
     readCall(path);
@@ -241,22 +269,36 @@ QDateTime Telephony::activeSince() const
     return m_calls.value(current()).activeSince;
 }
 
-void Telephony::dial(const QString &number)
+QString Telephony::callSim() const
 {
-    if (m_modem.isEmpty() || number.isEmpty())
+    return m_sims->simOfModem(m_calls.value(current()).modem);
+}
+
+void Telephony::dial(const QString &number, const QString &sim)
+{
+    if (number.isEmpty())
         return;
-    auto msg = QDBusMessage::createMethodCall(MM, m_modem, Voice, QStringLiteral("CreateCall"));
+    QString modem = m_sims->modemFor(sim);
+    // The SIMs are not read yet.
+    if (modem.isEmpty() && !m_modems.isEmpty())
+        modem = m_modems.first();
+    if (modem.isEmpty()) {
+        Q_EMIT callFailed();
+        return;
+    }
+    auto msg = QDBusMessage::createMethodCall(MM, modem, Voice, QStringLiteral("CreateCall"));
     msg << QVariantMap{{QStringLiteral("number"), number}};
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg, 10000), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, modem](QDBusPendingCallWatcher *call) {
         call->deleteLater();
         QDBusPendingReply<QDBusObjectPath> reply = *call;
         if (!reply.isValid()) {
             qWarning("call not created: %s", qPrintable(reply.error().message()));
+            Q_EMIT callFailed();
             return;
         }
         const QString path = reply.value().path();
-        onCallAdded(reply.value());
+        addCall(path, modem);
         // The telephony service of Plasma Mobile starts every new outgoing
         // call; without it the call is started here.
         QTimer::singleShot(1500, this, [this, path] {

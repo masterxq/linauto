@@ -414,6 +414,22 @@ void Media::playPause()
         call(QStringLiteral("PlayPause"));
 }
 
+void Media::play()
+{
+    if (m_session)
+        toSession(QStringLiteral("Play"));
+    else
+        call(QStringLiteral("Play"));
+}
+
+void Media::pause()
+{
+    if (m_session)
+        toSession(QStringLiteral("Pause"));
+    else
+        call(QStringLiteral("Pause"));
+}
+
 void Media::next()
 {
     if (m_session)

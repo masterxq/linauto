@@ -79,6 +79,9 @@ public:
     void setTracking(bool tracking);
 
     Q_INVOKABLE void playPause();
+    /// Only that, whatever the player does now.
+    void play();
+    void pause();
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
     Q_INVOKABLE void choose(const QString &service);

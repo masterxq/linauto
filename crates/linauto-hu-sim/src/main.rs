@@ -56,6 +56,9 @@ enum Action {
     Focus(i32),
     /// The car shows its own screen (true) or the projection again.
     Native(bool),
+    /// The driver speaks: a WAV or raw file, 16 kHz mono 16 bit, into the
+    /// microphone, once it is open.
+    Say(PathBuf),
     ByeBye,
     /// The software of the head unit stops: nothing sent, nothing read,
     /// the USB device stays configured.
@@ -77,6 +80,7 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         "driving" => Action::Driving(arg.parse()?),
         "focus" => Action::Focus(arg.parse()?),
         "native" => Action::Native(arg == "1" || arg == "on"),
+        "say" => Action::Say(arg.into()),
         "bye" => Action::ByeBye,
         "hang" => Action::Hang,
         _ => anyhow::bail!("unknown action {what}"),
@@ -146,6 +150,7 @@ fn main() -> Result<()> {
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
                      actions: tap:X,Y key:CODE night:on|off driving:BITS focus:STATE native:on|off bye\n\
+                     \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
                      --reset-at: USB only, reset the port at this time if still connected, then end\n\
@@ -218,6 +223,10 @@ fn main() -> Result<()> {
     let mut audio: HashMap<u8, File> = HashMap::new();
     let mut counts: HashMap<u8, (u64, u64)> = HashMap::new();
     let mut next_action = 0;
+    // With something to say the microphone is silent otherwise, without the
+    // tone.
+    let talks = script.iter().any(|a| matches!(a.1, Action::Say(_)));
+    let mut speech: std::collections::VecDeque<u8> = Default::default();
     let mut mic_on = false;
     let mut mic_sample = 0u64;
     let mut mic_next = Instant::now();
@@ -267,7 +276,7 @@ fn main() -> Result<()> {
                     }
                     SimEvent::MicrophoneRequested(open) => {
                         log::info!("microphone open={open}");
-                        mic_on = *open && tone;
+                        mic_on = *open && (tone || talks);
                         mic_next = Instant::now();
                     }
                     SimEvent::Closed | SimEvent::ByeBye { .. } => {
@@ -290,12 +299,17 @@ fn main() -> Result<()> {
                 }
             }
         }
-        // 20 ms of a 440 Hz tone at 16 kHz mono while the microphone is open.
+        // 20 ms at 16 kHz mono while the microphone is open: a 440 Hz tone,
+        // or what the driver says.
         if mic_on && Instant::now() >= mic_next {
             let mut pcm = Vec::with_capacity(640);
             for _ in 0..320 {
-                let s = (2.0 * std::f64::consts::PI * 440.0 * mic_sample as f64 / 16000.0).sin() * 8000.0;
-                pcm.extend_from_slice(&(s as i16).to_le_bytes());
+                if talks {
+                    pcm.extend_from_slice(&[speech.pop_front().unwrap_or(0), speech.pop_front().unwrap_or(0)]);
+                } else {
+                    let s = (2.0 * std::f64::consts::PI * 440.0 * mic_sample as f64 / 16000.0).sin() * 8000.0;
+                    pcm.extend_from_slice(&(s as i16).to_le_bytes());
+                }
                 mic_sample += 1;
             }
             hu.send_microphone(mic_sample * 1_000_000 / 16000, &pcm)?;
@@ -325,6 +339,10 @@ fn main() -> Result<()> {
                 Action::Driving(d) => hu.send_driving_status(d)?,
                 Action::Focus(f) => hu.send_audio_focus(f)?,
                 Action::Native(n) => hu.send_video_focus(n)?,
+                Action::Say(f) => {
+                    let d = std::fs::read(&f).with_context(|| f.display().to_string())?;
+                    speech.extend(if d.starts_with(b"RIFF") { &d[44.min(d.len())..] } else { &d[..] });
+                }
                 Action::ByeBye => hu.bye_bye(byebye::USER_SELECTION)?,
                 Action::Hang => return hung(&sock, t0, reset_at),
             }

@@ -40,7 +40,7 @@ Item {
     function open() {
         chosen = "";
         keys.text = "";
-        typing = carApp && choices.length === 0 && keyboardAllowed;
+        typing = carApp && choices.length === 0 && keyboardAllowed && !carVoice.available;
         opened = true;
     }
     function close() {
@@ -59,6 +59,22 @@ Item {
     }
     function send() {
         submit(chosen);
+    }
+    // Speaks the text; the voice view asks before it is sent.
+    function dictate() {
+        dictating = true;
+        voice.dictate(needsConfirm ? target.title || target.prompt || "" : target.prompt || target.title || "", needsConfirm);
+    }
+    property bool dictating: false
+    Connections {
+        target: voice
+        function onDone(what, details) {
+            if (what === "dictated" && sheet.dictating) {
+                sheet.dictating = false;
+                sheet.submit(details.text);
+            }
+        }
+        function onClosed() { sheet.dictating = false }
     }
     function submit(text) {
         if (target.kind === "sms")
@@ -135,7 +151,7 @@ Item {
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                visible: sheet.chosen === "" && !sheet.typing && sheet.choices.length === 0 && !sheet.keyboardAllowed
+                visible: sheet.chosen === "" && !sheet.typing && sheet.choices.length === 0 && !sheet.keyboardAllowed && !carVoice.available
                 text: i18nc("@info", "Typing is not possible while driving.")
                 color: Theme.muted
                 font.pixelSize: Theme.px(26)
@@ -185,6 +201,13 @@ Item {
                     icon: "mail-send"
                     text: i18nc("@action:button", "Send")
                     onClicked: sheet.send()
+                }
+                CarButton {
+                    visible: sheet.chosen === "" && carVoice.available
+                    style: "primary"
+                    icon: "audio-input-microphone"
+                    text: i18nc("@action:button", "Speak")
+                    onClicked: sheet.dictate()
                 }
                 CarButton {
                     visible: sheet.chosen === "" && !sheet.typing && sheet.keyboardAllowed

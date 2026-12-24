@@ -19,6 +19,9 @@ Build-Depends: debhelper-compat (= 13),
                gettext,
                qt6-base-dev,
                qt6-declarative-dev,
+               qt6-multimedia-dev,
+               libespeak-ng-dev,
+               libonnxruntime-dev,
                libkf6i18n-dev,
                libkf6people-dev,
                libkf6config-dev,
@@ -60,7 +63,10 @@ Depends: ${shlibs:Depends},
          qml6-module-org-kde-kirigami,
          qml6-module-org-kde-layershell,
          qml6-module-org-kde-kcmutils
-Recommends: breeze-icon-theme
+Recommends: breeze-icon-theme,
+            keyloom-speech-service,
+            linauto-speech
+Suggests: keyloom-speech-de
 Replaces: linauto-shell (<< 0.2)
 Breaks: linauto-shell (<< 0.2)
 Description: car user interface for linauto
@@ -77,7 +83,30 @@ Description: car user interface for linauto
  search they describe as data, with the visibility settings of the phone
  applied.
  .
+ Voice commands and dictation use the speech recognition of
+ keyloom-speech-service, reading aloud uses linauto-speech; both work on
+ the phone without network access.
+ .
  Includes the settings module "Car" for Plasma and Plasma Mobile.
+
+Package: linauto-speech
+Architecture: linux-any
+Depends: ${shlibs:Depends},
+         ${misc:Depends}
+Recommends: linauto-voice-de,
+            wamerican,
+            wngerman
+Suggests: linauto-voice-en
+Description: speech output for the linauto car user interface
+ A service on the session bus (org.linauto.Speech1) that reads messages
+ and answers aloud in the car, on the phone without network access. Voices
+ in the format of Piper run with ONNX Runtime. The service starts on demand
+ and quits when it is not used.
+ .
+ Times, dates, amounts and abbreviations are read as spoken, links and
+ emoji are not spelled out, and English words in German sentences are
+ pronounced as such; the word lists of wngerman and wamerican tell which
+ words these are. The voices are in the packages linauto-voice-<language>.
 
 Package: liblinauto-car-dev
 Section: libdevel

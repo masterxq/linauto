@@ -6,6 +6,12 @@ Files: *
 Copyright: 2026 masterxq
 License: GPL-3.0-or-later
 
+Files: tools/voices/*
+Copyright: 2026 masterxq
+License: GPL-3.0-or-later
+Comment: The voices are not part of the source; they are downloaded when the
+ packages linauto-voice-<language> are built (source package linauto-voices).
+
 Files: crates/linauto-compositor/protocols/kde-back-navigation-v1.xml
 Copyright: 2026 masterxq
 License: MIT

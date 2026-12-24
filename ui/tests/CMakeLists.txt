@@ -1,5 +1,5 @@
 find_program(DBUS_RUN_SESSION dbus-run-session)
-foreach(test settingstest sourcestest hosttest)
+foreach(test settingstest sourcestest hosttest voicetest)
     add_executable(${test} ${test}.cpp)
     target_link_libraries(${test} PRIVATE linauto-host Qt6::Test)
     # hosttest checks the notification watcher on a private session bus.

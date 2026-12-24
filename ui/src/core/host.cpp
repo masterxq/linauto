@@ -135,6 +135,7 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
                        {QStringLiteral("title"), shown.title},
                        {QStringLiteral("text"), shown.text},
                        {QStringLiteral("appName"), n.appName},
+                       {QStringLiteral("message"), n.category.startsWith(QLatin1String("im")) || n.category.startsWith(QLatin1String("email")) || !n.conversation.isEmpty()},
                        {QStringLiteral("icon"), n.appIcon.isEmpty() ? AppList::appIcon(n.app) : n.appIcon}});
     });
     updateActive();
@@ -251,26 +252,16 @@ QString Host::formatTime(const QDateTime &time)
     return locale.toString(d, QLocale::ShortFormat);
 }
 
-void Host::rebuildContacts()
+QVariantList Host::contactList(const QList<Contact> &data)
 {
-    m_byNumber.clear();
-    m_byId.clear();
     QList<int> order;
-    for (int i = 0; i < m_contactData.size(); ++i) {
-        const Contact &c = m_contactData.at(i);
-        m_byId.insert(c.id, i);
-        for (const QString &n : c.numbers) {
-            const QString k = PhoneNumber::key(n);
-            if (!k.isEmpty() && !m_byNumber.contains(k))
-                m_byNumber.insert(k, i);
-        }
-        if (!c.numbers.isEmpty())
+    for (int i = 0; i < data.size(); ++i)
+        if (!data.at(i).numbers.isEmpty())
             order << i;
-    }
-    std::sort(order.begin(), order.end(), [this](int a, int b) { return m_contactData.at(a).name.localeAwareCompare(m_contactData.at(b).name) < 0; });
-    m_contactList.clear();
+    std::sort(order.begin(), order.end(), [&data](int a, int b) { return data.at(a).name.localeAwareCompare(data.at(b).name) < 0; });
+    QVariantList list;
     for (int i : std::as_const(order)) {
-        const Contact &c = m_contactData.at(i);
+        const Contact &c = data.at(i);
         QVariantList numbers;
         for (int k = 0; k < c.numbers.size(); ++k) {
             const QString label = c.labels.value(k);
@@ -286,7 +277,7 @@ void Host::rebuildContacts()
         QString letter = c.name.left(1).toUpper();
         if (letter.isEmpty() || !letter.at(0).isLetter())
             letter = QStringLiteral("#");
-        m_contactList << QVariantMap{{QStringLiteral("id"), c.id},
+        list << QVariantMap{{QStringLiteral("id"), c.id},
                                      {QStringLiteral("title"), c.name},
                                      {QStringLiteral("letter"), letter},
                                      {QStringLiteral("photo"), c.photo.isNull() ? QString() : QStringLiteral("image://contact/") + QString::fromLatin1(c.id.toUtf8().toPercentEncoding())},
@@ -294,6 +285,23 @@ void Host::rebuildContacts()
                                      {QStringLiteral("colour"), colour(c.name)},
                                      {QStringLiteral("numbers"), numbers}};
     }
+    return list;
+}
+
+void Host::rebuildContacts()
+{
+    m_byNumber.clear();
+    m_byId.clear();
+    for (int i = 0; i < m_contactData.size(); ++i) {
+        const Contact &c = m_contactData.at(i);
+        m_byId.insert(c.id, i);
+        for (const QString &n : c.numbers) {
+            const QString k = PhoneNumber::key(n);
+            if (!k.isEmpty() && !m_byNumber.contains(k))
+                m_byNumber.insert(k, i);
+        }
+    }
+    m_contactList = contactList(m_contactData);
     Q_EMIT contactsChanged();
 }
 

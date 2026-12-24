@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(linauto-ui VERSION 0.10.0 LANGUAGES CXX)
+project(linauto-ui VERSION 0.11.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,9 @@ option(TUXLING "Build with the tuxling extensions" OFF)
 option(BUILD_TESTING "Build the tests" ON)
 
 add_definitions(-DTRANSLATION_DOMAIN="linauto" -DLINAUTO_UI_VERSION="${PROJECT_VERSION}")
+
+# Speech output and the sounds of words.
+add_subdirectory(../speech speech)
 
 # Data sources, visibility in the car and settings: everything without QML, shared
 # by the car user interface, the settings module and the tests.
@@ -46,10 +49,17 @@ add_library(linauto-host STATIC
     src/core/hostinterface.cpp
     src/core/messengers.cpp
     src/core/musicapps.cpp
+    src/core/nameindex.cpp
+    src/core/voicecommands.cpp
+    src/core/voicememory.cpp
+    src/core/speechinput.cpp
+    src/core/speechoutput.cpp
+    src/core/voice.cpp
+    src/core/carvoice.cpp
 )
 set_target_properties(linauto-host PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(linauto-host PUBLIC src/core)
-target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend)
+target_link_libraries(linauto-host PUBLIC Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml KF6::I18n KF6::ConfigCore KF6::People KF6::PeopleBackend linauto-phonemes)
 if(TUXLING)
     target_compile_definitions(linauto-host PUBLIC TUXLING)
 endif()
@@ -97,6 +107,8 @@ qt_add_resources(linauto-ui "qml"
         qml/TemplateConversation.qml
         qml/AppImage.qml
         qml/CarKeyboard.qml
+        qml/VoiceSheet.qml
+        qml/VoiceButton.qml
         qml/qmldir
 )
 target_link_libraries(linauto-ui PRIVATE linauto-host Qt6::Quick Qt6::Qml KF6::I18nQml LayerShellQt::Interface)

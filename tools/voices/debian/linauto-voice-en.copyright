@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: en_US-joe-medium
+Source: https://huggingface.co/rhasspy/piper-voices/tree/97f2183611472245675bc257b5849a85ad0e853e/en/en_US/joe/medium
+Comment: The voice en_US-joe-medium of the Piper voices, unchanged except for the
+ file names. Its MODEL_CARD, in this directory, names CC0 for the recordings
+ (https://github.com/OHF-Voice/voice-datasets)
+ and for those of the voice it was trained from (rdh, Flemish, CC0). The
+ Piper project lists it among the voices whose whole training chain permits
+ any use:
+ https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/COMMERCIAL_USE.md
+
+Files: usr/share/linauto/voices/en/* usr/share/doc/linauto-voice-en/MODEL_CARD
+Copyright: none claimed (OHF-Voice voice datasets, Piper project)
+License: CC0-1.0
+ The authors have dedicated all copyright and related and neighboring
+ rights to this work to the public domain worldwide. It is distributed
+ without any warranty.
+ .
+ On Debian systems, the complete text of the CC0 1.0 Universal license can
+ be found in "/usr/share/common-licenses/CC0-1.0".

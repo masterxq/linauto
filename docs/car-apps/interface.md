@@ -40,7 +40,8 @@ The application answers:
 |---|---|---|
 | `api` | u | minor version of the application |
 | `root` | s | path of the first screen (default `/`) |
-| `features` | as | `conversations` (ResolveConversation works), `search` |
+| `features` | as | `conversations` (ResolveConversation works), `search` (has a search screen; a music application is then also searched by voice) |
+| `search_path` | s | path of the search screen, if it is not `/search` |
 | `mpris` | s | bus name of the application's own MPRIS player, if any |
 
 ## Context

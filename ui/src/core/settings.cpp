@@ -139,6 +139,20 @@ void Settings::setResumeMusic(bool on)
     Q_EMIT changed();
 }
 
+bool Settings::voice() const
+{
+    return m_config->group(QStringLiteral("Voice")).readEntry("Enabled", true);
+}
+
+void Settings::setVoice(bool on)
+{
+    if (on == voice())
+        return;
+    m_config->group(QStringLiteral("Voice")).writeEntry("Enabled", on);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
 // The defaults are those of the session service (session.toml).
 bool Settings::connection(const char *key, bool fallback) const
 {

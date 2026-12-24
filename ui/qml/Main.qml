@@ -100,8 +100,24 @@ Window {
         carApps.setDisplay(screen.width, screen.height, Screen.pixelDensity * 25.4, screen.width / Theme.u > 1500);
     }
 
+    // The voice commands; an application that covered the display comes
+    // back when nothing else was opened.
+    property string coveredApp: ""
+    function talk() {
+        const app = car.activeApp;
+        carVoice.press();
+        if (app !== "" && voice.mode !== "") {
+            coveredApp = app;
+            car.showHome();
+        }
+    }
+
     // Back: the topmost state first (sheet, then page states), then the page.
     function back() {
+        if (voice.mode !== "") {
+            voice.close();
+            return true;
+        }
         if (replySheet.opened)
             return replySheet.back();
         const page = pages[section].item;
@@ -164,7 +180,7 @@ Window {
         }
         function onKey(code) {
             // Android key codes: 5 call, 6 end call; car keys 65537 media,
-            // 65538 navigation, 65540 phone.
+            // 65538 navigation, 65540 phone; 84 and 231 voice commands.
             if (code === 5 || code === 65540) {
                 if (host.call.ringing)
                     host.accept();
@@ -172,6 +188,8 @@ Window {
                     win.show("phone");
             } else if (code === 6) {
                 host.hangUp();
+            } else if (code === 84 || code === 231) {
+                win.talk();
             } else if (code === 65537) {
                 win.show("media");
             } else if (code === 65538) {
@@ -192,8 +210,38 @@ Window {
         }
     }
     Connections {
+        target: carVoice
+        function onNotice(title, text) {
+            toast.show({ kind: "info", title: title, text: text, icon: "audio-input-microphone" });
+        }
+        function onOpenRequested(appId, paths) {
+            win.coveredApp = "";
+            win.openApp(appId, paths);
+        }
+    }
+    Connections {
+        target: voice
+        function onDone(what) {
+            // The banner of the call stands in this user interface.
+            if (what === "call")
+                win.coveredApp = "";
+        }
+        function onClosed() {
+            const app = win.coveredApp;
+            win.coveredApp = "";
+            if (app !== "" && !host.call.ringing && car.activeApp === "")
+                car.activate(app);
+        }
+    }
+    Connections {
         target: hostInterface
-        function onShowSectionRequested(name) { win.show(name) }
+        function onShowSectionRequested(name) {
+            // Not a section, but useful to start from a script as well.
+            if (name === "voice")
+                win.talk();
+            else
+                win.show(name);
+        }
     }
     Connections {
         target: carApps
@@ -428,6 +476,10 @@ Window {
 
         ReplySheet {
             id: replySheet
+            anchors.fill: parent
+        }
+
+        VoiceSheet {
             anchors.fill: parent
         }
     }

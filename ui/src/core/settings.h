@@ -31,6 +31,8 @@ class Settings : public QObject
     /// Whether messages are read aloud (Speak); only what the car display
     /// shows of a message is read.
     Q_PROPERTY(int readAloud READ readAloud NOTIFY changed)
+    /// Voice commands and dictation in the car.
+    Q_PROPERTY(bool voice READ voice WRITE setVoice NOTIFY changed)
     /// The ways to the car, read by the session service (group
     /// "Connection"): cars may be served over their own Wi-Fi,
     Q_PROPERTY(bool wireless READ wireless WRITE setWireless NOTIFY changed)
@@ -64,6 +66,8 @@ public:
     void setMusicApp(const QString &id);
     bool resumeMusic() const;
     void setResumeMusic(bool on);
+    bool voice() const;
+    void setVoice(bool on);
     bool wireless() const;
     void setWireless(bool on);
     bool preferWireless() const;

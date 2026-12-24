@@ -2,881 +2,1524 @@ msgid ""
 msgstr ""
 "Project-Id-Version: linauto\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 02:48+0100\n"
+"POT-Creation-Date: 2026-12-24 16:13+0100\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/core/applist.cpp:47
-msgctxt "@label privacy setting of the built-in function"
-msgid "Phone calls"
-msgstr "Anrufe"
-
-#: src/core/applist.cpp:49
-msgctxt "@label privacy setting of the built-in function"
-msgid "SMS"
-msgstr "SMS"
-
-#: src/core/carapps.cpp:380
-msgctxt "@info"
-msgid "%1 needs another version of linauto."
-msgstr "%1 braucht eine andere Version von linauto."
-
-#: src/core/carapps.cpp:427
-msgctxt "@info"
-msgid "Not available"
-msgstr "Nicht verfügbar"
-
-#: src/core/carapps.cpp:429
-msgctxt "@info"
-msgid "Not available right now"
-msgstr "Gerade nicht verfügbar"
-
-#: src/core/carapps.cpp:431
-msgctxt "@info"
-msgid "Not allowed"
-msgstr "Nicht erlaubt"
-
-#: src/core/carapps.cpp:433
-msgctxt "@info"
-msgid "%1 did not understand the request."
-msgstr "%1 hat die Anfrage nicht verstanden."
-
-#: src/core/carapps.cpp:435
-msgctxt "@info"
-msgid "%1 does not answer."
-msgstr "%1 antwortet nicht."
-
-#: src/core/carapps.cpp:437
-msgctxt "@info"
-msgid "%1 is busy."
-msgstr "%1 ist beschäftigt."
-
-#: src/core/carapps.cpp:440
-msgctxt "@info"
-msgid "%1 could not be started."
-msgstr "%1 konnte nicht gestartet werden."
-
-#: src/core/carapps.cpp:442
-msgctxt "@info"
-msgid "%1 stopped."
-msgstr "%1 wurde beendet."
-
-#: src/core/carapps.cpp:443
-msgctxt "@info"
-msgid "Error in %1."
-msgstr "Fehler in %1."
-
-#: src/core/cartemplate.cpp:212
-msgctxt "@info content of an application hidden in the car"
-msgid "Content hidden"
-msgstr "Inhalt verborgen"
-
-#: src/core/cartemplate.cpp:312
-msgctxt "@info"
-msgid "The visibility setting of this application hides it in the car."
-msgstr "Die Sichtbarkeitseinstellung dieser Anwendung verbirgt sie im Auto."
-
-#: src/core/cartemplate.cpp:504
-msgctxt "@title"
-msgid "Nothing to show"
-msgstr "Nichts anzuzeigen"
-
-#: src/core/cartemplate.cpp:518
-msgctxt "@title"
-msgid "Not supported"
-msgstr "Nicht unterstützt"
-
-#: src/core/cartemplate.cpp:518
-msgctxt "@info"
-msgid "This screen of the application cannot be shown in the car."
-msgstr "Diese Ansicht der Anwendung lässt sich im Auto nicht zeigen."
-
-#: src/core/host.cpp:82
-msgctxt "@title group SMS"
-msgid "Group message"
-msgstr "Gruppennachricht"
-
-#: src/core/host.cpp:84 src/core/host.cpp:359
-msgctxt "@title SMS without sender"
-msgid "SMS"
-msgstr "SMS"
-
-#: src/core/host.cpp:88 src/core/host.cpp:330 src/core/host.cpp:388
-msgctxt "@info"
-msgid "New message"
-msgstr "Neue Nachricht"
-
-#: src/core/host.cpp:234
-msgctxt "@info time of a message or call"
-msgid "yesterday"
-msgstr "gestern"
-
-#: src/core/host.cpp:265
-msgctxt "@info phone number type"
-msgid "Mobile"
-msgstr "Mobil"
-
-#: src/core/host.cpp:267
-msgctxt "@info phone number type"
-msgid "Work"
-msgstr "Arbeit"
-
-#: src/core/host.cpp:269
-msgctxt "@info phone number type"
-msgid "Home"
-msgstr "Privat"
-
-#: src/core/host.cpp:330 src/core/host.cpp:334
-msgctxt "@info"
-msgid "New notification"
-msgstr "Neue Mitteilung"
-
-#: src/core/host.cpp:363
-msgctxt "@info"
-msgid "%1 new message"
-msgid_plural "%1 new messages"
-msgstr[0] "%1 neue Nachricht"
-msgstr[1] "%1 neue Nachrichten"
-
-#: src/core/host.cpp:364 src/core/host.cpp:388 qml/TemplateList.qml:242
-#: qml/TemplatePane.qml:46
-msgctxt "@info"
-msgid "Content hidden"
-msgstr "Inhalt ausgeblendet"
-
-#: src/core/host.cpp:386
-msgctxt "@info own message in a preview"
-msgid "You: %1"
-msgstr "Du: %1"
-
-#: src/core/host.cpp:439
-msgctxt "@info call"
-msgid "missed"
-msgstr "verpasst"
-
-#: src/core/host.cpp:439
-msgctxt "@info call"
-msgid "incoming"
-msgstr "eingehend"
-
-#: src/core/host.cpp:439
-msgctxt "@info call"
-msgid "outgoing"
-msgstr "ausgehend"
-
-#: src/core/host.cpp:488
-msgctxt "@info MMS attachment"
-msgid "[Attachment]"
-msgstr "[Anhang]"
-
-#: src/core/host.cpp:513
-msgctxt "@title call without caller"
-msgid "Call"
-msgstr "Anruf"
-
-#: src/core/host.cpp:520
-msgctxt "@title caller without number"
-msgid "Unknown caller"
-msgstr "Unbekannter Anrufer"
-
-#: src/core/settings.cpp:91
-msgctxt "@info quick reply"
-msgid "I am driving, I will get back to you later."
-msgstr "Ich fahre gerade und melde mich später."
-
-#: src/core/settings.cpp:92
-msgctxt "@info quick reply"
-msgid "On my way."
-msgstr "Bin unterwegs."
-
-#: src/core/settings.cpp:93
-msgctxt "@info quick reply"
-msgid "Yes"
-msgstr "Ja"
-
-#: src/core/settings.cpp:94
-msgctxt "@info quick reply"
-msgid "No"
-msgstr "Nein"
-
-#: qml/AppsPage.qml:75 qml/TopBar.qml:20
-msgctxt "@title section"
-msgid "Phone"
-msgstr "Telefon"
-
-#: qml/AppsPage.qml:76 qml/HomePage.qml:158 qml/TopBar.qml:21
-msgctxt "@title section"
-msgid "Messages"
-msgstr "Nachrichten"
-
-#: qml/AppsPage.qml:77 qml/TopBar.qml:22
-msgctxt "@title section"
-msgid "Media"
-msgstr "Medien"
-
-#: qml/AppsPage.qml:78 qml/HomePage.qml:160 qml/TopBar.qml:24
-msgctxt "@title section"
-msgid "Settings"
-msgstr "Einstellungen"
-
-#: qml/AppsPage.qml:95
-msgctxt "@title"
-msgid "Applications"
-msgstr "Anwendungen"
-
-#: qml/AppsPage.qml:117
-msgctxt "@info"
-msgid "Needs another version"
-msgstr "Braucht eine andere Version"
-
-#: qml/AppsPage.qml:126
-msgctxt "@title"
-msgid "Applications on the phone (projected)"
-msgstr "Apps des Telefons (projiziert)"
-
-#: qml/CallBanner.qml:69
-msgctxt "@info call state"
-msgid "Incoming call"
-msgstr "Eingehender Anruf"
-
-#: qml/CallBanner.qml:71
-msgctxt "@info call state with duration"
-msgid "Call %1"
-msgstr "Gespräch %1"
-
-#: qml/CallBanner.qml:73
-msgctxt "@info call state"
-msgid "On hold"
-msgstr "Gehalten"
-
-#: qml/CallBanner.qml:75
-msgctxt "@info call state"
-msgid "Calling…"
-msgstr "Wählt …"
-
-#: qml/CallBanner.qml:86
-msgctxt "@info"
-msgid "Audio through the phone"
-msgstr "Ton über das Telefon"
-
-#: qml/CallBanner.qml:96
-msgctxt "@action:button"
-msgid "Decline"
-msgstr "Ablehnen"
-
-#: qml/CallBanner.qml:103
-msgctxt "@action:button"
-msgid "Answer"
-msgstr "Annehmen"
-
-#: qml/CallBanner.qml:110
-msgctxt "@action:button"
-msgid "Hang up"
-msgstr "Auflegen"
-
-#: qml/CarAppPage.qml:112
-msgctxt "@info"
-msgid "Continue on the phone"
-msgstr "Am Telefon fortsetzen"
-
-#: qml/HomePage.qml:56
-msgctxt "@title"
-msgid "Now playing · %1"
-msgstr "Läuft gerade · %1"
-
-#: qml/HomePage.qml:56
-msgctxt "@title"
-msgid "Now playing"
-msgstr "Läuft gerade"
-
-#: qml/HomePage.qml:65 qml/MediaPage.qml:36
-msgctxt "@info"
-msgid "Nothing is playing"
-msgstr "Es läuft nichts"
-
-#: qml/HomePage.qml:91
-msgctxt "@action:button"
-msgid "Media"
-msgstr "Medien"
-
-#: qml/HomePage.qml:147
-msgctxt "@title"
-msgid "Frequent"
-msgstr "Häufig"
-
-#: qml/HomePage.qml:147
-msgctxt "@title"
-msgid "Shortcuts"
-msgstr "Schnellzugriff"
-
-#: qml/HomePage.qml:157
-msgctxt "@action"
-msgid "Keypad"
-msgstr "Tastenfeld"
-
-#: qml/HomePage.qml:159 qml/TopBar.qml:23
-msgctxt "@title section"
-msgid "Apps"
-msgstr "Apps"
-
-#: qml/Main.qml:135
-msgctxt "@info"
-msgid "Wants to show something. Tap to open."
-msgstr "Möchte etwas zeigen. Zum Öffnen tippen."
-
-#: qml/MediaPage.qml:87
-msgctxt "@title"
-msgid "Sources"
-msgstr "Quellen"
-
-#: qml/MediaPage.qml:102
-msgctxt "@info player state"
-msgid "Playing"
-msgstr "Spielt"
-
-#: qml/MediaPage.qml:111
-msgctxt "@info"
-msgid "Start music, a podcast or the radio on the phone; it appears here."
-msgstr ""
-"Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
-
-#: qml/MessagesPage.qml:136
-msgctxt "@info"
-msgid "The SMS service of the phone is not running."
-msgstr "Der SMS-Dienst des Telefons läuft nicht."
-
-#: qml/MessagesPage.qml:236 qml/TemplateConversation.qml:107
-msgctxt "@info"
-msgid "Content hidden (sender only)"
-msgstr "Inhalt ausgeblendet (nur Absender)"
-
-#: qml/MessagesPage.qml:237 qml/TemplateConversation.qml:108
-msgctxt "@info"
-msgid "%1 received message"
-msgid_plural "%1 received messages"
-msgstr[0] "%1 empfangene Nachricht"
-msgstr[1] "%1 empfangene Nachrichten"
-
-#: qml/MessagesPage.qml:244 qml/MessagesPage.qml:317
-msgctxt "@action:button"
-msgid "Reply"
-msgstr "Antworten"
-
-#: qml/MessagesPage.qml:250
-msgctxt "@action:button"
-msgid "Call"
-msgstr "Anrufen"
-
-#: qml/MessagesPage.qml:261
-msgctxt "@action:button"
-msgid "Mark read"
-msgstr "Gelesen"
-
-
-#: qml/MessagesPage.qml:335
-msgctxt "@info"
-msgid "No conversation chosen"
-msgstr "Keine Unterhaltung gewählt"
-
-#: qml/PhonePage.qml:44
-msgctxt "@title tab"
-msgid "Recents"
-msgstr "Verlauf"
-
-#: qml/PhonePage.qml:45
-msgctxt "@title tab"
-msgid "Frequent"
-msgstr "Häufig"
-
-#: qml/PhonePage.qml:46
-msgctxt "@title tab"
-msgid "Contacts"
-msgstr "Kontakte"
-
-#: qml/PhonePage.qml:47
-msgctxt "@title tab"
-msgid "Keypad"
-msgstr "Tastenfeld"
-
-#: qml/PhonePage.qml:82
-msgctxt "@info"
-msgid "No recent calls"
-msgstr "Keine Anrufe"
-
-#: qml/PhonePage.qml:136
-msgctxt "@info"
-msgid "Contacts you call often appear here"
-msgstr "Häufig angerufene Kontakte erscheinen hier"
-
-#: qml/PhonePage.qml:169
-msgctxt "@info"
-msgid "%1 number"
-msgid_plural "%1 numbers"
-msgstr[0] "%1 Nummer"
-msgstr[1] "%1 Nummern"
-
-#: qml/PhonePage.qml:179
-msgctxt "@info"
-msgid "No contacts"
-msgstr "Keine Kontakte"
-
-#: qml/PhonePage.qml:262
-msgctxt "@info"
-msgid "Choose a contact"
-msgstr "Kontakt wählen"
-
-#: qml/ReplySheet.qml:34
-msgctxt "@title"
-msgid "Send to %1?"
-msgstr "An %1 senden?"
-
-#: qml/ReplySheet.qml:37
-msgctxt "@title"
-msgid "Reply to %1"
-msgstr "Antwort an %1"
-
-#: qml/ReplySheet.qml:138
-msgctxt "@info"
-msgid "Typing is not possible while driving."
-msgstr "Während der Fahrt ist Tippen nicht möglich."
-
-#: qml/ReplySheet.qml:185
-msgctxt "@action:button"
-msgid "Send"
-msgstr "Senden"
-
-#: qml/ReplySheet.qml:191
-msgctxt "@action:button"
-msgid "Keyboard"
-msgstr "Tastatur"
-
-#: qml/ReplySheet.qml:196
-msgctxt "@action:button"
-msgid "Cancel"
-msgstr "Abbrechen"
-
-#: qml/SettingsPage.qml:14
-msgctxt "@option car visibility"
-msgid "Everything"
-msgstr "Alles"
-
-#: qml/SettingsPage.qml:15 qml/SettingsPage.qml:21
-msgctxt "@option car visibility"
-msgid "Sender"
-msgstr "Absender"
-
-#: qml/SettingsPage.qml:16 qml/SettingsPage.qml:22
-msgctxt "@option car visibility"
-msgid "App only"
-msgstr "Nur App"
-
-#: qml/SettingsPage.qml:17 qml/SettingsPage.qml:23
-msgctxt "@option car visibility"
-msgid "Nothing"
-msgstr "Nichts"
-
-#: qml/SettingsPage.qml:20
-msgctxt "@option car visibility of an application"
-msgid "As for all"
-msgstr "Wie alle"
-
-#: qml/SettingsPage.qml:26
-msgctxt "@option read aloud"
+#: kcm/ui/main.qml:12
+#, kde-format
+msgctxt "@item:inlistbox read aloud"
 msgid "Automatic"
 msgstr "Automatisch"
 
-#: qml/SettingsPage.qml:27
-msgctxt "@option read aloud"
+#: kcm/ui/main.qml:13
+#, kde-format
+msgctxt "@item:inlistbox read aloud"
 msgid "Ask"
 msgstr "Nachfragen"
 
-#: qml/SettingsPage.qml:28
-msgctxt "@option read aloud"
+#: kcm/ui/main.qml:14
+#, kde-format
+msgctxt "@item:inlistbox read aloud"
 msgid "Never"
 msgstr "Nie"
 
-#: qml/SettingsPage.qml:49
-msgctxt "@info"
-msgid ""
-"Settings can only become stricter in the car; relax them in the settings of "
-"the phone."
-msgstr ""
-"Im Auto lassen sich Einstellungen nur verschärfen; lockern geht in den "
-"Einstellungen des Telefons."
+#: kcm/ui/main.qml:19
+#, kde-format
+msgctxt "@label"
+msgid "Colours in the car:"
+msgstr "Farben im Auto:"
 
-#: qml/SettingsPage.qml:63
-msgctxt "@title"
-msgid "Appearance"
-msgstr "Darstellung"
+#: kcm/ui/main.qml:20
+#, kde-format
+msgctxt "@item:inlistbox theme"
+msgid "Follow the car"
+msgstr "Wie das Auto"
 
-#: qml/SettingsPage.qml:67
-msgctxt "@option theme"
-msgid "Car"
-msgstr "Fahrzeug"
-
-#: qml/SettingsPage.qml:68
-msgctxt "@option theme"
+#: kcm/ui/main.qml:20
+#, kde-format
+msgctxt "@item:inlistbox theme"
 msgid "Day"
 msgstr "Tag"
 
-#: qml/SettingsPage.qml:69
-msgctxt "@option theme"
+#: kcm/ui/main.qml:20
+#, kde-format
+msgctxt "@item:inlistbox theme"
 msgid "Night"
 msgstr "Nacht"
 
-#: qml/SettingsPage.qml:73
-msgctxt "@title"
-msgid "Language"
-msgstr "Sprache"
-
-#: qml/SettingsPage.qml:77
-msgctxt "@option language"
-msgid "Phone"
-msgstr "Telefon"
-
-#: qml/SettingsPage.qml:83
-msgctxt "@title"
-msgid "Do not disturb"
-msgstr "Nicht stören"
-
-#: qml/SettingsPage.qml:87
-msgctxt "@option do not disturb"
-msgid "Off"
-msgstr "Aus"
-
-#: qml/SettingsPage.qml:88
-msgctxt "@option do not disturb"
-msgid "On"
-msgstr "An"
-
-#: qml/SettingsPage.qml:94
-msgctxt "@info"
-msgid ""
-"The same switch as on the phone: no messages, no calls, no contacts on the "
-"start screen, no notification sounds."
-msgstr ""
-"Derselbe Schalter wie am Telefon: keine Nachrichten, keine Anrufe, keine "
-"Kontakte auf der Startseite, keine Hinweistöne."
-
-#: qml/SettingsPage.qml:106
-msgctxt "@title"
-msgid "Privacy in the car"
-msgstr "Privatsphäre im Auto"
-
-#: qml/SettingsPage.qml:126
-msgctxt "@label car visibility"
-msgid "All applications"
-msgstr "Alle Anwendungen"
-
-#: qml/SettingsPage.qml:136
+#: kcm/ui/main.qml:26
+#, kde-format
 msgctxt "@label"
-msgid "Read messages aloud"
-msgstr "Nachrichten vorlesen"
+msgid "Language in the car:"
+msgstr "Sprache im Auto:"
 
-#: qml/SettingsPage.qml:166
-msgctxt "@info"
-msgid ""
-"What the car display shows of notifications, messages and calls; the same "
-"settings as in the notification settings of the phone. Only what is shown is "
-"read aloud. In the car settings can only become stricter."
-msgstr ""
-"Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen "
-"zeigt; dieselben Einstellungen wie bei den Benachrichtigungen am Telefon. "
-"Vorgelesen wird nur, was angezeigt wird. Im Auto lassen sich Einstellungen "
-"nur verschärfen."
+#: kcm/ui/main.qml:27
+#, kde-format
+msgctxt "@item:inlistbox language"
+msgid "Language of the phone"
+msgstr "Sprache des Telefons"
 
-#: qml/TemplateList.qml:94
-msgctxt "@info:placeholder"
-msgid "Search"
-msgstr "Suchen"
+#: kcm/ui/main.qml:32
+#, kde-format
+msgctxt "@label"
+msgid "Read messages aloud:"
+msgstr "Nachrichten vorlesen:"
 
-#: qml/TemplateList.qml:181
-msgctxt "@info"
-msgid "%1 entry hidden by the visibility setting"
-msgid_plural "%1 entries hidden by the visibility setting"
-msgstr[0] "%1 Eintrag durch die Sichtbarkeitseinstellung verborgen"
-msgstr[1] "%1 Einträge durch die Sichtbarkeitseinstellung verborgen"
+#: kcm/ui/main.qml:40
+#, kde-format
+msgctxt "@label"
+msgid "Voice in the car:"
+msgstr "Sprechen im Auto:"
 
-#: qml/TemplateList.qml:243
-msgctxt "@info"
-msgid "Nothing here"
-msgstr "Nichts vorhanden"
+#: kcm/ui/main.qml:41
+#, kde-format
+msgctxt "@option:check"
+msgid "Voice commands and dictation"
+msgstr "Sprachbefehle und Diktieren"
 
-#: qml/TemplateList.qml:271
-msgctxt "@info"
-msgid "Nothing chosen"
-msgstr "Nichts ausgewählt"
-
-#: qml/TemplateView.qml:118
+#: kcm/ui/main.qml:46
+#, kde-format
 msgctxt "@action:button"
-msgid "Try again"
-msgstr "Erneut versuchen"
+msgid "Practise voice commands …"
+msgstr "Sprachbefehle üben …"
 
-#: qml/TemplateView.qml:150
-msgctxt "@info"
-msgid "Updating…"
-msgstr "Wird aktualisiert …"
-
-#: qml/TemplateView.qml:150
-msgctxt "@info"
-msgid "Not up to date"
-msgstr "Nicht aktuell"
-
-#: qml/SafeMode.qml:40
-msgctxt "@title safe mode of the car user interface"
-msgid "The car display had a problem"
-msgstr "Die Fahrzeuganzeige hatte ein Problem"
-
-#: qml/SafeMode.qml:52
-msgctxt "@info safe mode of the car user interface"
-msgid ""
-"It stopped unexpectedly several times. For now it shows no messages, calls "
-"or media; sound keeps playing. It tries again by itself."
-msgstr ""
-"Sie wurde mehrmals unerwartet beendet und zeigt vorerst keine Nachrichten, "
-"Anrufe oder Medien; der Ton läuft weiter. Sie versucht es von selbst erneut."
-
-#: qml/SafeMode.qml:64
-msgctxt "@action:button safe mode of the car user interface"
-msgid "Try again"
-msgstr "Erneut versuchen"
-
-#: qml/TopBar.qml
-msgctxt "@title section"
-msgid "SMS"
-msgstr "SMS"
-
-#: qml/TopBar.qml
-msgctxt "@title section"
-msgid "Notifications"
-msgstr "Benachrichtigungen"
-
-#: qml/HomePage.qml
-msgctxt "@title"
-msgid "Notifications"
-msgstr "Benachrichtigungen"
-
-#: qml/HomePage.qml
-msgctxt "@info"
-msgid "No new notifications"
-msgstr "Keine neuen Benachrichtigungen"
-
-#: qml/NotificationsPage.qml
-msgctxt "@info"
-msgid "No notifications"
-msgstr "Keine Benachrichtigungen"
-
-#: qml/NotificationsPage.qml
-msgctxt "@info"
-msgid "No notification chosen"
-msgstr "Keine Benachrichtigung gewählt"
-
-#: qml/MessagesPage.qml
-msgctxt "@info"
-msgid "No messages"
-msgstr "Keine Nachrichten"
-
-#: src/core/messengers.cpp
-msgctxt "@title messenger"
-msgid "SMS"
-msgstr "SMS"
-
-#: qml/AppChooser.qml
-msgctxt "@info"
-msgid "What should this place open from now on? You can change it in the settings."
-msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
-
-#: qml/SettingsPage.qml
-msgctxt "@title"
-msgid "Messages place opens"
-msgstr "Nachrichten-Platz öffnet"
-
-#: kcm/ui/main.qml
+#: kcm/ui/main.qml:53
+#, kde-format
 msgctxt "@label"
 msgid "Messages place in the car opens:"
 msgstr "Nachrichten-Platz im Auto öffnet:"
 
-#: kcm/ui/main.qml
+#: kcm/ui/main.qml:57
+#, kde-format
 msgctxt "@item:inlistbox messenger"
 msgid "Ask in the car"
 msgstr "Im Auto fragen"
 
-#: qml/AppChooser.qml
+#: kcm/ui/main.qml:63
+#, kde-format
+msgctxt "@label"
+msgid "Media in the car opens:"
+msgstr "Medien öffnet im Auto:"
+
+#: kcm/ui/main.qml:67
+#, kde-format
+msgctxt "@item:inlistbox music application"
+msgid "Ask in the car"
+msgstr "Im Auto fragen"
+
+#: kcm/ui/main.qml:72
+#, kde-format
+msgctxt "@label"
+msgid "When the car connects:"
+msgstr "Beim Einsteigen:"
+
+#: kcm/ui/main.qml:73
+#, kde-format
+msgctxt "@option:check"
+msgid "Go on with what played last"
+msgstr "Weiterspielen, was zuletzt lief"
+
+#: kcm/ui/main.qml:79
+#, kde-format
+msgctxt "@title:group"
+msgid "Connection to the car"
+msgstr "Verbindung zum Auto"
+
+#: kcm/ui/main.qml:82
+#, kde-format
+msgctxt "@label"
+msgid "Without a cable:"
+msgstr "Ohne Kabel:"
+
+#: kcm/ui/main.qml:83
+#, kde-format
+msgctxt "@option:check"
+msgid "Connect over the Wi-Fi of the car"
+msgstr "Über das WLAN des Autos verbinden"
+
+#: kcm/ui/main.qml:90
+#, kde-format
+msgctxt "@label"
+msgid "When a cable is plugged in:"
+msgstr "Wenn ein Kabel steckt:"
+
+#: kcm/ui/main.qml:91
+#, kde-format
+msgctxt "@item:inlistbox cable"
+msgid "Use the cable"
+msgstr "Das Kabel benutzen"
+
+#: kcm/ui/main.qml:91
+#, kde-format
+msgctxt "@item:inlistbox cable"
+msgid "Stay wireless, only charge"
+msgstr "Kabellos bleiben, nur laden"
+
+#: kcm/ui/main.qml:97
+#, kde-format
+msgctxt "@label"
+msgid "Switch on for the car:"
+msgstr "Fürs Auto einschalten:"
+
+#: kcm/ui/main.qml:98
+#, kde-format
+msgctxt "@option:check"
+msgid "Wi-Fi, when the car connects without a cable"
+msgstr "WLAN, wenn das Auto sich ohne Kabel verbindet"
+
+#: kcm/ui/main.qml:103
+#, kde-format
+msgctxt "@option:check"
+msgid "Bluetooth, when the car is connected by cable"
+msgstr "Bluetooth, wenn das Auto per Kabel verbunden ist"
+
+#: kcm/ui/main.qml:111
+#, kde-format
+msgctxt "@info"
+msgid "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth."
+msgstr "Was fürs Auto eingeschaltet wurde, wird nach dem Ende der Verbindung wieder ausgeschaltet. Telefonate im Auto brauchen Bluetooth."
+
+#: kcm/ui/main.qml:118
+#, kde-format
+msgctxt "@info a car without a name"
+msgid "a car"
+msgstr "einem Auto"
+
+#: kcm/ui/main.qml:118
+#, kde-format
+msgctxt "@label size of the user interface on a car, %1 is its name"
+msgid "Size on %1:"
+msgstr "Größe auf %1:"
+
+#: kcm/ui/main.qml:123 qml/SettingsPage.qml:99
+#, kde-format
+msgctxt "@info size in percent"
+msgid "%1 %"
+msgstr "%1 %"
+
+#: kcm/ui/main.qml:132
+#, kde-format
+msgctxt "@info"
+msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
+msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, wird in den Benachrichtigungseinstellungen festgelegt, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
+
+#: kcm/ui/VoicePage.qml:12
+#, kde-format
+msgctxt "@title:window"
+msgid "Voice commands"
+msgstr "Sprachbefehle"
+
+#: kcm/ui/VoicePage.qml:24
+#, kde-format
+msgctxt "@title:group"
+msgid "1. Call somebody"
+msgstr "1. Jemanden anrufen"
+
+#: kcm/ui/VoicePage.qml:25
+#, kde-format
+msgctxt "@info"
+msgid "Press the microphone and say:"
+msgstr "Drücke auf das Mikrofon und sage:"
+
+#: kcm/ui/VoicePage.qml:27
+#, kde-format
+msgctxt "@info"
+msgid "A numbered list appears. Say the number, or tap. Nobody is called without this choice."
+msgstr "Es erscheint eine Liste mit Nummern. Sag die Nummer oder tippe. Ohne diese Auswahl wird niemand angerufen."
+
+#: kcm/ui/VoicePage.qml:29
+#, kde-format
+msgctxt "@title:group"
+msgid "2. Only the first name"
+msgstr "2. Nur der Vorname"
+
+#: kcm/ui/VoicePage.qml:30
+#, kde-format
+msgctxt "@info"
+msgid "The more often you call somebody, the further up they stand. Say:"
+msgstr "Wen du oft anrufst, der steht weiter oben. Sage:"
+
+#: kcm/ui/VoicePage.qml:32
+#, kde-format
+msgctxt "@info"
+msgid "Not in the list? Say the first letters of the first and last name, for example “%1”. “More” shows the next ones, “Again” listens once more."
+msgstr "Nicht dabei? Sag die Anfangsbuchstaben von Vor- und Nachname, zum Beispiel „%1“. „Weiter“ zeigt die nächsten, „Nochmal“ hört neu zu."
+
+#: kcm/ui/VoicePage.qml:34
+#, kde-format
+msgctxt "@title:group"
+msgid "3. Only initials"
+msgstr "3. Nur Anfangsbuchstaben"
+
+#: kcm/ui/VoicePage.qml:35
+#, kde-format
+msgctxt "@info"
+msgid "Difficult names go by their initials as well. Say:"
+msgstr "Schwierige Namen gehen auch über die Anfangsbuchstaben. Sage:"
+
+#: kcm/ui/VoicePage.qml:37
+#, kde-format
+msgctxt "@info"
+msgid "With much noise a spelling alphabet is understood better (“Anton Berta”)."
+msgstr "Bei viel Lärm wird eine Buchstabiertafel besser verstanden („Anton Berta“)."
+
+#: kcm/ui/VoicePage.qml:39
+#, kde-format
+msgctxt "@title:group"
+msgid "4. Music"
+msgstr "4. Musik"
+
+#: kcm/ui/VoicePage.qml:40 kcm/ui/VoicePage.qml:45
+#, kde-format
+msgctxt "@info"
+msgid "Say:"
+msgstr "Sage:"
+
+#: kcm/ui/VoicePage.qml:42
+#, kde-format
+msgctxt "@info"
+msgid "In the car the results come as a numbered list. “Pause”, “next song” and “resume” work too."
+msgstr "Im Auto kommen die Treffer als Liste mit Nummern. „Pause“, „Nächstes Lied“ und „Musik weiter“ gehen auch."
+
+#: kcm/ui/VoicePage.qml:44
+#, kde-format
+msgctxt "@title:group"
+msgid "5. Dictate a message"
+msgstr "5. Nachricht diktieren"
+
+#: kcm/ui/VoicePage.qml:47
+#, kde-format
+msgctxt "@info"
+msgid "Choose the person, then speak the text. It is sent only after “Send”."
+msgstr "Wähle die Person, dann sprich den Text. Gesendet wird erst nach „Senden“."
+
+#: kcm/ui/VoicePage.qml:73
+#, kde-format
+msgctxt "@info"
+msgid "In the car, %1 would be called now."
+msgstr "Im Auto würde jetzt %1 angerufen."
+
+#: kcm/ui/VoicePage.qml:75
+#, kde-format
+msgctxt "@info"
+msgid "In the car, %1 would now get: “%2”"
+msgstr "Im Auto bekäme %1 jetzt: „%2“"
+
+#: kcm/ui/VoicePage.qml:77
+#, kde-format
+msgctxt "@info"
+msgid "In the car, the music application would look for “%1”."
+msgstr "Im Auto würde das Musikprogramm nach „%1“ suchen."
+
+#: kcm/ui/VoicePage.qml:79
+#, kde-format
+msgctxt "@info"
+msgid "In the car, this would control the music."
+msgstr "Im Auto würde das die Musik steuern."
+
+#: kcm/ui/VoicePage.qml:81
+#, kde-format
+msgctxt "@info"
+msgid "In the car, new messages would be read aloud."
+msgstr "Im Auto würden neue Nachrichten vorgelesen."
+
+#: kcm/ui/VoicePage.qml:90
+#, kde-format
+msgctxt "@info"
+msgid "Heard “%1”. It will be found as %2 from now on."
+msgstr "Gehört: „%1“. Das wird ab jetzt als %2 gefunden."
+
+#: kcm/ui/VoicePage.qml:91
+#, kde-format
+msgctxt "@info"
+msgid "Nothing was heard."
+msgstr "Es war nichts zu hören."
+
+#: kcm/ui/VoicePage.qml:102
+#, kde-format
+msgctxt "@info"
+msgid "Speech recognition is not installed. It comes with the keyboard Keyloom: package “keyloom-speech-de” for German, “keyloom-speech-en” for English."
+msgstr "Die Spracherkennung ist nicht installiert. Sie gehört zur Tastatur Keyloom: Paket „keyloom-speech-de“ für Deutsch, „keyloom-speech-en“ für Englisch."
+
+#: kcm/ui/VoicePage.qml:108
+#, kde-format
+msgctxt "@info"
+msgid "There are no contacts with a phone number yet; calling can be practised when there are."
+msgstr "Es gibt noch keine Kontakte mit Rufnummer; Anrufen lässt sich erst damit üben."
+
+#: kcm/ui/VoicePage.qml:116
+#, kde-format
+msgctxt "@title:group"
+msgid "That was all"
+msgstr "Das war alles"
+
+#: kcm/ui/VoicePage.qml:121
+#, kde-format
+msgctxt "@info"
+msgid "In the car, press the voice button on the steering wheel or the microphone on the display. “Help” shows the commands. It is louder there and the microphone is another one: expect a few more mistakes than here."
+msgstr "Drücke im Auto die Sprachtaste am Lenkrad oder das Mikrofon auf der Anzeige. „Hilfe“ zeigt die Befehle. Dort ist es lauter und das Mikrofon ein anderes: Rechne mit ein paar mehr Fehlern als hier."
+
+#: kcm/ui/VoicePage.qml:129
+#, kde-format
+msgctxt "@info a sentence to say"
+msgid "“%1”"
+msgstr "„%1“"
+
+#: kcm/ui/VoicePage.qml:143 qml/ReplySheet.qml:209
+#, kde-format
+msgctxt "@action:button"
+msgid "Speak"
+msgstr "Sprechen"
+
+#: kcm/ui/VoicePage.qml:162 kcm/ui/VoicePage.qml:318
+#, kde-format
+msgctxt "@info"
+msgid "Heard: “%1”"
+msgstr "Gehört: „%1“"
+
+#: kcm/ui/VoicePage.qml:163 qml/VoiceSheet.qml:89
+#, kde-format
+msgctxt "@info the microphone is open"
+msgid "Listening …"
+msgstr "Hört zu …"
+
+#: kcm/ui/VoicePage.qml:179 qml/ReplySheet.qml:202 qml/VoiceSheet.qml:222
+#, kde-format
+msgctxt "@action:button"
+msgid "Send"
+msgstr "Senden"
+
+#: kcm/ui/VoicePage.qml:184 qml/VoiceSheet.qml:235
+#, kde-format
+msgctxt "@action:button next page of a list"
+msgid "More"
+msgstr "Weiter"
+
+#: kcm/ui/VoicePage.qml:188 qml/VoiceSheet.qml:241
+#, kde-format
+msgctxt "@action:button speak anew"
+msgid "Again"
+msgstr "Nochmal"
+
+#: kcm/ui/VoicePage.qml:192 qml/ReplySheet.qml:220
+#, kde-format
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: kcm/ui/VoicePage.qml:212
+#, kde-format
+msgctxt "@action:button previous step"
+msgid "Back"
+msgstr "Zurück"
+
+#: kcm/ui/VoicePage.qml:212
+#, kde-format
+msgctxt "@action:button"
+msgid "From the beginning"
+msgstr "Von vorn"
+
+#: kcm/ui/VoicePage.qml:219
+#, kde-format
+msgctxt "@action:button next step"
+msgid "Next"
+msgstr "Weiter"
+
+#: kcm/ui/VoicePage.qml:219
+#, kde-format
+msgctxt "@action:button"
+msgid "Skip"
+msgstr "Überspringen"
+
+#: kcm/ui/VoicePage.qml:231
+#, kde-format
+msgctxt "@title:group"
+msgid "Difficult names"
+msgstr "Schwierige Namen"
+
+#: kcm/ui/VoicePage.qml:236
+#, kde-format
+msgctxt "@info"
+msgid "Give a contact a name of its own for voice commands, or say its name once: the car then knows how it is heard. The car also learns when you choose somebody after an unclear sentence. All of this stays on the phone, as text."
+msgstr "Gib einem Kontakt einen eigenen Namen für die Sprachbefehle oder sprich seinen Namen einmal vor: Dann weiß das Auto, wie er sich anhört. Es lernt auch, wenn du nach einem unklaren Satz jemanden auswählst. Alles bleibt auf dem Telefon, als Text."
+
+#: kcm/ui/VoicePage.qml:250
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Another name, for example “Mum”"
+msgstr "Anderer Name, zum Beispiel „Mama“"
+
+#: kcm/ui/VoicePage.qml:256
+#, kde-format
+msgctxt "@action:button"
+msgid "Save"
+msgstr "Speichern"
+
+#: kcm/ui/VoicePage.qml:267
+#, kde-format
+msgctxt "@info"
+msgid "Say now: “%1”"
+msgstr "Sag jetzt: „%1“"
+
+#: kcm/ui/VoicePage.qml:268
+#, kde-format
+msgctxt "@action:button"
+msgid "Say the name once"
+msgstr "Namen einmal vorsprechen"
+
+#: kcm/ui/VoicePage.qml:298
+#, kde-format
+msgctxt "@info contact and its other name"
+msgid "%1, also “%2”"
+msgstr "%1, auch „%2“"
+
+#: kcm/ui/VoicePage.qml:303
+#, kde-format
+msgctxt "@action:button"
+msgid "Remove the other name"
+msgstr "Anderen Namen entfernen"
+
+#: kcm/ui/VoicePage.qml:322
+#, kde-format
+msgctxt "@action:button"
+msgid "Forget"
+msgstr "Vergessen"
+
+#: kcm/ui/VoicePage.qml:334
+#, kde-format
+msgctxt "@info"
+msgid "These contacts sound alike; tap one to give it another name:"
+msgstr "Diese Kontakte klingen ähnlich; tippe auf einen, um ihm einen anderen Namen zu geben:"
+
+#: qml/AppChooser.qml:20
+#, kde-format
+msgctxt "@info"
+msgid "What should this place open from now on? You can change it in the settings."
+msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
+
+#: qml/AppChooser.qml:65
+#, kde-format
 msgctxt "@info"
 msgid "%1 new"
 msgid_plural "%1 new"
 msgstr[0] "%1 neu"
 msgstr[1] "%1 neu"
 
-#: qml/NotificationsPage.qml
-msgctxt "@action:button put a notification aside"
-msgid "Hide"
-msgstr "Ausblenden"
+#: qml/AppsPage.qml:77 qml/TopBar.qml:25
+#, kde-format
+msgctxt "@title section"
+msgid "Phone"
+msgstr "Telefon"
 
-#: qml/ListRow.qml
-msgctxt "@action swipe a notification away"
-msgid "Hide"
-msgstr "Ausblenden"
+#: qml/AppsPage.qml:78 qml/HomePage.qml:181 qml/Main.qml:398
+#, kde-format
+msgctxt "@title section"
+msgid "Messages"
+msgstr "Nachrichten"
 
-#: qml/SettingsPage.qml
-msgctxt "@title size of the user interface on this car"
-msgid "Size on this display"
-msgstr "Größe auf diesem Display"
+#: qml/AppsPage.qml:79 qml/MediaPage.qml:26 qml/TopBar.qml:28
+#, kde-format
+msgctxt "@title section"
+msgid "Media"
+msgstr "Medien"
 
-#: qml/SettingsPage.qml
-msgctxt "@info size in percent"
-msgid "%1 %"
-msgstr "%1 %"
+#: qml/AppsPage.qml:80 qml/HomePage.qml:183 qml/TopBar.qml:30
+#, kde-format
+msgctxt "@title section"
+msgid "Settings"
+msgstr "Einstellungen"
 
-#: kcm/ui/main.qml
-msgctxt "@label size of the user interface on a car, %1 is its name"
-msgid "Size on %1:"
-msgstr "Größe auf %1:"
+#: qml/AppsPage.qml:98
+#, kde-format
+msgctxt "@title"
+msgid "Applications"
+msgstr "Anwendungen"
 
-#: kcm/ui/main.qml
-msgctxt "@info a car without a name"
-msgid "a car"
-msgstr "einem Auto"
-
-#: kcm/ui/main.qml
-msgctxt "@title:group"
-msgid "Connection to the car"
-msgstr "Verbindung zum Auto"
-
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "Without a cable:"
-msgstr "Ohne Kabel:"
-
-#: kcm/ui/main.qml
-msgctxt "@option:check"
-msgid "Connect over the Wi-Fi of the car"
-msgstr "Über das WLAN des Autos verbinden"
-
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "When a cable is plugged in:"
-msgstr "Wenn ein Kabel steckt:"
-
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox cable"
-msgid "Use the cable"
-msgstr "Das Kabel benutzen"
-
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox cable"
-msgid "Stay wireless, only charge"
-msgstr "Kabellos bleiben, nur laden"
-
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "Switch on for the car:"
-msgstr "Fürs Auto einschalten:"
-
-#: kcm/ui/main.qml
-msgctxt "@option:check"
-msgid "Wi-Fi, when the car connects without a cable"
-msgstr "WLAN, wenn das Auto sich ohne Kabel verbindet"
-
-#: kcm/ui/main.qml
-msgctxt "@option:check"
-msgid "Bluetooth, when the car is connected by cable"
-msgstr "Bluetooth, wenn das Auto per Kabel verbunden ist"
-
-#: kcm/ui/main.qml
+#: qml/AppsPage.qml:120
+#, kde-format
 msgctxt "@info"
-msgid "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth."
-msgstr "Was fürs Auto eingeschaltet wurde, wird nach dem Ende der Verbindung wieder ausgeschaltet. Telefonate im Auto brauchen Bluetooth."
+msgid "Needs another version"
+msgstr "Braucht eine andere Version"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox read aloud"
-msgid "Automatic"
-msgstr "Automatisch"
+#: qml/AppsPage.qml:130
+#, kde-format
+msgctxt "@title"
+msgid "Applications on the phone (projected)"
+msgstr "Apps des Telefons (projiziert)"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox read aloud"
-msgid "Ask"
-msgstr "Nachfragen"
+#: qml/CallBanner.qml:71
+#, kde-format
+msgctxt "@info call state"
+msgid "Incoming call"
+msgstr "Eingehender Anruf"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox read aloud"
-msgid "Never"
-msgstr "Nie"
+#: qml/CallBanner.qml:73
+#, kde-format
+msgctxt "@info call state with duration"
+msgid "Call %1"
+msgstr "Gespräch %1"
 
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "Colours in the car:"
-msgstr "Farben im Auto:"
+#: qml/CallBanner.qml:75
+#, kde-format
+msgctxt "@info call state"
+msgid "On hold"
+msgstr "Gehalten"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox theme"
-msgid "Follow the car"
-msgstr "Wie das Auto"
+#: qml/CallBanner.qml:77
+#, kde-format
+msgctxt "@info call state"
+msgid "Calling…"
+msgstr "Wählt …"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox theme"
-msgid "Day"
-msgstr "Tag"
-
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox theme"
-msgid "Night"
-msgstr "Nacht"
-
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "Language in the car:"
-msgstr "Sprache im Auto:"
-
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox language"
-msgid "Language of the phone"
-msgstr "Sprache des Telefons"
-
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "Read messages aloud:"
-msgstr "Nachrichten vorlesen:"
-
-#: kcm/ui/main.qml
+#: qml/CallBanner.qml:89
+#, kde-format
 msgctxt "@info"
-msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
-msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, wird in den Benachrichtigungseinstellungen festgelegt, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
+msgid "Audio through the phone"
+msgstr "Ton über das Telefon"
 
-#: qml/HomePage.qml qml/MediaPlayer.qml
+#: qml/CallBanner.qml:99
+#, kde-format
+msgctxt "@action:button"
+msgid "Decline"
+msgstr "Ablehnen"
+
+#: qml/CallBanner.qml:106
+#, kde-format
+msgctxt "@action:button"
+msgid "Answer"
+msgstr "Annehmen"
+
+#: qml/CallBanner.qml:113
+#, kde-format
+msgctxt "@action:button"
+msgid "Hang up"
+msgstr "Auflegen"
+
+#: qml/CarAppPage.qml:112
+#, kde-format
+msgctxt "@info"
+msgid "Continue on the phone"
+msgstr "Am Telefon fortsetzen"
+
+#: qml/HomePage.qml:24 src/core/messengers.cpp:21
+#, kde-format
+msgctxt "@title messenger"
+msgid "SMS"
+msgstr "SMS"
+
+#: qml/HomePage.qml:63 qml/MediaPlayer.qml:40
+#, kde-format
 msgctxt "@title %1 is an application"
 msgid "Starting %1"
 msgstr "%1 wird gestartet"
 
-#: qml/HomePage.qml
+#: qml/HomePage.qml:64
+#, kde-format
+msgctxt "@title"
+msgid "Now playing"
+msgstr "Läuft gerade"
+
+#: qml/HomePage.qml:65
+#, kde-format
+msgctxt "@title"
+msgid "Now playing · %1"
+msgstr "Läuft gerade · %1"
+
+#: qml/HomePage.qml:65
+#, kde-format
 msgctxt "@title"
 msgid "Played last · %1"
 msgstr "Zuletzt gehört · %1"
 
-#: qml/Main.qml
+#: qml/HomePage.qml:76 qml/MediaPlayer.qml:30
+#, kde-format
+msgctxt "@info"
+msgid "Nothing is playing"
+msgstr "Es läuft nichts"
+
+#: qml/HomePage.qml:103
+#, kde-format
+msgctxt "@action:button"
+msgid "Media"
+msgstr "Medien"
+
+#: qml/HomePage.qml:115
+#, kde-format
+msgctxt "@title"
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: qml/HomePage.qml:161
+#, kde-format
+msgctxt "@info"
+msgid "No new notifications"
+msgstr "Keine neuen Benachrichtigungen"
+
+#: qml/HomePage.qml:170
+#, kde-format
+msgctxt "@title"
+msgid "Frequent"
+msgstr "Häufig"
+
+#: qml/HomePage.qml:170
+#, kde-format
+msgctxt "@title"
+msgid "Shortcuts"
+msgstr "Schnellzugriff"
+
+#: qml/HomePage.qml:180
+#, kde-format
+msgctxt "@action"
+msgid "Keypad"
+msgstr "Tastenfeld"
+
+#: qml/HomePage.qml:182 qml/TopBar.qml:29
+#, kde-format
+msgctxt "@title section"
+msgid "Apps"
+msgstr "Apps"
+
+#: qml/ListRow.qml:88
+#, kde-format
+msgctxt "@action swipe a notification away"
+msgid "Hide"
+msgstr "Ausblenden"
+
+#: qml/Main.qml:209
+#, kde-format
 msgctxt "@info"
 msgid "Could not be started."
 msgstr "Ließ sich nicht starten."
 
-#: kcm/ui/main.qml
+#: qml/Main.qml:263
+#, kde-format
+msgctxt "@info"
+msgid "Wants to show something. Tap to open."
+msgstr "Möchte etwas zeigen. Zum Öffnen tippen."
+
+#: qml/MediaPage.qml:127
+#, kde-format
+msgctxt "@title"
+msgid "Sources"
+msgstr "Quellen"
+
+#: qml/MediaPage.qml:143
+#, kde-format
+msgctxt "@info player state"
+msgid "Playing"
+msgstr "Spielt"
+
+#: qml/MediaPage.qml:152
+#, kde-format
+msgctxt "@info"
+msgid "Start music, a podcast or the radio on the phone; it appears here."
+msgstr "Musik, Podcast oder Radio am Telefon starten; die Quelle erscheint hier."
+
+#: qml/MessagesPage.qml:78
+#, kde-format
+msgctxt "@info"
+msgid "The SMS service of the phone is not running."
+msgstr "Der SMS-Dienst des Telefons läuft nicht."
+
+#: qml/MessagesPage.qml:88
+#, kde-format
+msgctxt "@info"
+msgid "No messages"
+msgstr "Keine Nachrichten"
+
+#: qml/MessagesPage.qml:180 qml/NotificationsPage.qml:154
+#, kde-format
+msgctxt "@action:button"
+msgid "Reply"
+msgstr "Antworten"
+
+#: qml/MessagesPage.qml:186
+#, kde-format
+msgctxt "@action:button"
+msgid "Call"
+msgstr "Anrufen"
+
+#: qml/MessagesPage.qml:197
+#, kde-format
+msgctxt "@action:button"
+msgid "Mark read"
+msgstr "Gelesen"
+
+#: qml/MessagesPage.qml:207
+#, kde-format
+msgctxt "@info"
+msgid "No conversation chosen"
+msgstr "Keine Unterhaltung gewählt"
+
+#: qml/NotificationsPage.qml:85
+#, kde-format
+msgctxt "@info"
+msgid "No notifications"
+msgstr "Keine Benachrichtigungen"
+
+#: qml/NotificationsPage.qml:159
+#, kde-format
+msgctxt "@action:button put a notification aside"
+msgid "Hide"
+msgstr "Ausblenden"
+
+#: qml/NotificationsPage.qml:173
+#, kde-format
+msgctxt "@info"
+msgid "No notification chosen"
+msgstr "Keine Benachrichtigung gewählt"
+
+#: qml/PhonePage.qml:44
+#, kde-format
+msgctxt "@title tab"
+msgid "Recents"
+msgstr "Verlauf"
+
+#: qml/PhonePage.qml:45
+#, kde-format
+msgctxt "@title tab"
+msgid "Frequent"
+msgstr "Häufig"
+
+#: qml/PhonePage.qml:46
+#, kde-format
+msgctxt "@title tab"
+msgid "Contacts"
+msgstr "Kontakte"
+
+#: qml/PhonePage.qml:47
+#, kde-format
+msgctxt "@title tab"
+msgid "Keypad"
+msgstr "Tastenfeld"
+
+#: qml/PhonePage.qml:82
+#, kde-format
+msgctxt "@info"
+msgid "No recent calls"
+msgstr "Keine Anrufe"
+
+#: qml/PhonePage.qml:137
+#, kde-format
+msgctxt "@info"
+msgid "Contacts you call often appear here"
+msgstr "Häufig angerufene Kontakte erscheinen hier"
+
+#: qml/PhonePage.qml:170
+#, kde-format
+msgctxt "@info"
+msgid "%1 number"
+msgid_plural "%1 numbers"
+msgstr[0] "%1 Nummer"
+msgstr[1] "%1 Nummern"
+
+#: qml/PhonePage.qml:180
+#, kde-format
+msgctxt "@info"
+msgid "No contacts"
+msgstr "Keine Kontakte"
+
+#: qml/PhonePage.qml:266
+#, kde-format
+msgctxt "@info"
+msgid "Choose a contact"
+msgstr "Kontakt wählen"
+
+#: qml/ReplySheet.qml:34 src/core/voice.cpp:632
+#, kde-format
+msgctxt "@title"
+msgid "Send to %1?"
+msgstr "An %1 senden?"
+
+#: qml/ReplySheet.qml:37
+#, kde-format
+msgctxt "@title"
+msgid "Reply to %1"
+msgstr "Antwort an %1"
+
+#: qml/ReplySheet.qml:155
+#, kde-format
+msgctxt "@info"
+msgid "Typing is not possible while driving."
+msgstr "Während der Fahrt ist Tippen nicht möglich."
+
+#: qml/ReplySheet.qml:215
+#, kde-format
+msgctxt "@action:button"
+msgid "Keyboard"
+msgstr "Tastatur"
+
+#: qml/SafeMode.qml:42
+#, kde-format
+msgctxt "@title safe mode of the car user interface"
+msgid "The car display had a problem"
+msgstr "Die Fahrzeuganzeige hatte ein Problem"
+
+#: qml/SafeMode.qml:53
+#, kde-format
+msgctxt "@info safe mode of the car user interface"
+msgid "It stopped unexpectedly several times. For now it shows no messages, calls or media; sound keeps playing. It tries again by itself."
+msgstr "Sie wurde mehrmals unerwartet beendet und zeigt vorerst keine Nachrichten, Anrufe oder Medien; der Ton läuft weiter. Sie versucht es von selbst erneut."
+
+#: qml/SafeMode.qml:64
+#, kde-format
+msgctxt "@action:button safe mode of the car user interface"
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#: qml/SettingsPage.qml:14
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Everything"
+msgstr "Alles"
+
+#: qml/SettingsPage.qml:15 qml/SettingsPage.qml:21
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Sender"
+msgstr "Absender"
+
+#: qml/SettingsPage.qml:16 qml/SettingsPage.qml:22
+#, kde-format
+msgctxt "@option car visibility"
+msgid "App only"
+msgstr "Nur App"
+
+#: qml/SettingsPage.qml:17 qml/SettingsPage.qml:23
+#, kde-format
+msgctxt "@option car visibility"
+msgid "Nothing"
+msgstr "Nichts"
+
+#: qml/SettingsPage.qml:20
+#, kde-format
+msgctxt "@option car visibility of an application"
+msgid "As for all"
+msgstr "Wie alle"
+
+#: qml/SettingsPage.qml:26
+#, kde-format
+msgctxt "@option read aloud"
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: qml/SettingsPage.qml:27
+#, kde-format
+msgctxt "@option read aloud"
+msgid "Ask"
+msgstr "Nachfragen"
+
+#: qml/SettingsPage.qml:28
+#, kde-format
+msgctxt "@option read aloud"
+msgid "Never"
+msgstr "Nie"
+
+#: qml/SettingsPage.qml:49
+#, kde-format
+msgctxt "@info"
+msgid "Settings can only become stricter in the car; relax them in the settings of the phone."
+msgstr "Im Auto lassen sich Einstellungen nur verschärfen; lockern geht in den Einstellungen des Telefons."
+
+#: qml/SettingsPage.qml:70
+#, kde-format
+msgctxt "@title"
+msgid "Appearance"
+msgstr "Darstellung"
+
+#: qml/SettingsPage.qml:74
+#, kde-format
+msgctxt "@option theme"
+msgid "Car"
+msgstr "Fahrzeug"
+
+#: qml/SettingsPage.qml:75
+#, kde-format
+msgctxt "@option theme"
+msgid "Day"
+msgstr "Tag"
+
+#: qml/SettingsPage.qml:76
+#, kde-format
+msgctxt "@option theme"
+msgid "Night"
+msgstr "Nacht"
+
+#: qml/SettingsPage.qml:83
+#, kde-format
+msgctxt "@title size of the user interface on this car"
+msgid "Size on this display"
+msgstr "Größe auf diesem Display"
+
+#: qml/SettingsPage.qml:105
+#, kde-format
+msgctxt "@title"
+msgid "Language"
+msgstr "Sprache"
+
+#: qml/SettingsPage.qml:109
+#, kde-format
+msgctxt "@option language"
+msgid "Phone"
+msgstr "Telefon"
+
+#: qml/SettingsPage.qml:118
+#, kde-format
+msgctxt "@title"
+msgid "Messages place opens"
+msgstr "Nachrichten-Platz öffnet"
+
+#: qml/SettingsPage.qml:130
+#, kde-format
+msgctxt "@title"
+msgid "Do not disturb"
+msgstr "Nicht stören"
+
+#: qml/SettingsPage.qml:134
+#, kde-format
+msgctxt "@option do not disturb"
+msgid "Off"
+msgstr "Aus"
+
+#: qml/SettingsPage.qml:135
+#, kde-format
+msgctxt "@option do not disturb"
+msgid "On"
+msgstr "An"
+
+#: qml/SettingsPage.qml:142
+#, kde-format
+msgctxt "@info"
+msgid "The same switch as on the phone: no messages, no calls, no contacts on the start screen, no notification sounds."
+msgstr "Derselbe Schalter wie am Telefon: keine Nachrichten, keine Anrufe, keine Kontakte auf der Startseite, keine Hinweistöne."
+
+#: qml/SettingsPage.qml:154
+#, kde-format
+msgctxt "@title"
+msgid "Privacy in the car"
+msgstr "Privatsphäre im Auto"
+
+#: qml/SettingsPage.qml:174
+#, kde-format
+msgctxt "@label car visibility"
+msgid "All applications"
+msgstr "Alle Anwendungen"
+
+#: qml/SettingsPage.qml:184
+#, kde-format
 msgctxt "@label"
-msgid "Media in the car opens:"
-msgstr "Medien öffnet im Auto:"
+msgid "Read messages aloud"
+msgstr "Nachrichten vorlesen"
 
-#: kcm/ui/main.qml
-msgctxt "@item:inlistbox music application"
-msgid "Ask in the car"
-msgstr "Im Auto fragen"
+#: qml/SettingsPage.qml:215
+#, kde-format
+msgctxt "@info"
+msgid "What the car display shows of notifications, messages and calls; the same settings as in the notification settings of the phone. Only what is shown is read aloud. In the car settings can only become stricter."
+msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt; dieselben Einstellungen wie bei den Benachrichtigungen am Telefon. Vorgelesen wird nur, was angezeigt wird. Im Auto lassen sich Einstellungen nur verschärfen."
 
-#: kcm/ui/main.qml
-msgctxt "@label"
-msgid "When the car connects:"
-msgstr "Beim Einsteigen:"
+#: qml/TemplateList.qml:94
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Search"
+msgstr "Suchen"
 
-#: kcm/ui/main.qml
-msgctxt "@option:check"
-msgid "Go on with what played last"
-msgstr "Weiterspielen, was zuletzt lief"
+#: qml/TemplateList.qml:185
+#, kde-format
+msgctxt "@info"
+msgid "%1 entry hidden by the visibility setting"
+msgid_plural "%1 entries hidden by the visibility setting"
+msgstr[0] "%1 Eintrag durch die Sichtbarkeitseinstellung verborgen"
+msgstr[1] "%1 Einträge durch die Sichtbarkeitseinstellung verborgen"
+
+#: qml/TemplateList.qml:247 src/core/host.cpp:386 src/core/host.cpp:411
+#, kde-format
+msgctxt "@info"
+msgid "Content hidden"
+msgstr "Inhalt ausgeblendet"
+
+#: qml/TemplateList.qml:248
+#, kde-format
+msgctxt "@info"
+msgid "Nothing here"
+msgstr "Nichts vorhanden"
+
+#: qml/TemplateList.qml:276
+#, kde-format
+msgctxt "@info"
+msgid "Nothing chosen"
+msgstr "Nichts ausgewählt"
+
+#: qml/TemplateView.qml:118
+#, kde-format
+msgctxt "@action:button"
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#: qml/TemplateView.qml:151
+#, kde-format
+msgctxt "@info"
+msgid "Updating…"
+msgstr "Wird aktualisiert …"
+
+#: qml/TemplateView.qml:151
+#, kde-format
+msgctxt "@info"
+msgid "Not up to date"
+msgstr "Nicht aktuell"
+
+#: qml/TopBar.qml:26
+#, kde-format
+msgctxt "@title section"
+msgid "SMS"
+msgstr "SMS"
+
+#: qml/TopBar.qml:27
+#, kde-format
+msgctxt "@title section"
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+#: qml/VoiceSheet.qml:229
+#, kde-format
+msgctxt "@action:button end of dictation"
+msgid "Done"
+msgstr "Fertig"
+
+#: src/core/applist.cpp:50
+#, kde-format
+msgctxt "@label privacy setting of the built-in function"
+msgid "Phone calls"
+msgstr "Anrufe"
+
+#: src/core/applist.cpp:52
+#, kde-format
+msgctxt "@label privacy setting of the built-in function"
+msgid "SMS"
+msgstr "SMS"
+
+#: src/core/carapps.cpp:400
+#, kde-format
+msgctxt "@info"
+msgid "%1 needs another version of linauto."
+msgstr "%1 braucht eine andere Version von linauto."
+
+#: src/core/carapps.cpp:447
+#, kde-format
+msgctxt "@info"
+msgid "Not available"
+msgstr "Nicht verfügbar"
+
+#: src/core/carapps.cpp:449
+#, kde-format
+msgctxt "@info"
+msgid "Not available right now"
+msgstr "Gerade nicht verfügbar"
+
+#: src/core/carapps.cpp:451
+#, kde-format
+msgctxt "@info"
+msgid "Not allowed"
+msgstr "Nicht erlaubt"
+
+#: src/core/carapps.cpp:453
+#, kde-format
+msgctxt "@info"
+msgid "%1 did not understand the request."
+msgstr "%1 hat die Anfrage nicht verstanden."
+
+#: src/core/carapps.cpp:455
+#, kde-format
+msgctxt "@info"
+msgid "%1 does not answer."
+msgstr "%1 antwortet nicht."
+
+#: src/core/carapps.cpp:457
+#, kde-format
+msgctxt "@info"
+msgid "%1 is busy."
+msgstr "%1 ist beschäftigt."
+
+#: src/core/carapps.cpp:460
+#, kde-format
+msgctxt "@info"
+msgid "%1 could not be started."
+msgstr "%1 konnte nicht gestartet werden."
+
+#: src/core/carapps.cpp:462
+#, kde-format
+msgctxt "@info"
+msgid "%1 stopped."
+msgstr "%1 wurde beendet."
+
+#: src/core/carapps.cpp:463
+#, kde-format
+msgctxt "@info"
+msgid "Error in %1."
+msgstr "Fehler in %1."
+
+#: src/core/cartemplate.cpp:220
+#, kde-format
+msgctxt "@info content of an application hidden in the car"
+msgid "Content hidden"
+msgstr "Inhalt verborgen"
+
+#: src/core/cartemplate.cpp:320
+#, kde-format
+msgctxt "@info"
+msgid "The visibility setting of this application hides it in the car."
+msgstr "Die Sichtbarkeitseinstellung dieser Anwendung verbirgt sie im Auto."
+
+#: src/core/cartemplate.cpp:490
+#, kde-format
+msgctxt "@title"
+msgid "Nothing to show"
+msgstr "Nichts anzuzeigen"
+
+#: src/core/cartemplate.cpp:504
+#, kde-format
+msgctxt "@title"
+msgid "Not supported"
+msgstr "Nicht unterstützt"
+
+#: src/core/cartemplate.cpp:504
+#, kde-format
+msgctxt "@info"
+msgid "This screen of the application cannot be shown in the car."
+msgstr "Diese Ansicht der Anwendung lässt sich im Auto nicht zeigen."
+
+#: src/core/carvoice.cpp:66 src/core/carvoice.cpp:132 src/core/carvoice.cpp:137
+#: src/core/voice.cpp:231
+#, kde-format
+msgctxt "@title"
+msgid "Voice commands"
+msgstr "Sprachbefehle"
+
+#: src/core/carvoice.cpp:66
+#, kde-format
+msgctxt "@info"
+msgid "The call could not be made."
+msgstr "Der Anruf kam nicht zustande."
+
+#: src/core/carvoice.cpp:132
+#, kde-format
+msgctxt "@info"
+msgid "Not during a call."
+msgstr "Nicht während eines Anrufs."
+
+#: src/core/carvoice.cpp:138
+#, kde-format
+msgctxt "@info"
+msgid "Switched off in the settings on the phone."
+msgstr "In den Einstellungen am Telefon ausgeschaltet."
+
+#: src/core/carvoice.cpp:139
+#, kde-format
+msgctxt "@info"
+msgid "Speech recognition is not installed on the phone."
+msgstr "Die Spracherkennung ist auf dem Telefon nicht installiert."
+
+#: src/core/carvoice.cpp:140
+#, kde-format
+msgctxt "@info"
+msgid "The car does not allow voice input now."
+msgstr "Das Auto erlaubt gerade keine Spracheingabe."
+
+#: src/core/carvoice.cpp:199
+#, kde-format
+msgctxt "@info"
+msgid "The message is being sent."
+msgstr "Die Nachricht wird gesendet."
+
+#: src/core/carvoice.cpp:246
+#, kde-format
+msgctxt "@info"
+msgid "Nothing can be read aloud"
+msgstr "Vorlesen geht nicht"
+
+#: src/core/carvoice.cpp:247
+#, kde-format
+msgctxt "@info"
+msgid "Switched off in the settings."
+msgstr "In den Einstellungen ausgeschaltet."
+
+#: src/core/carvoice.cpp:247
+#, kde-format
+msgctxt "@info"
+msgid "There is no voice on the phone for it."
+msgstr "Auf dem Telefon ist keine Stimme dafür installiert."
+
+#: src/core/carvoice.cpp:252
+#, kde-format
+msgctxt "@info"
+msgid "No new messages"
+msgstr "Keine neuen Nachrichten"
+
+#: src/core/carvoice.cpp:275
+#, kde-format
+msgctxt "@info"
+msgid "There is no music application to search in"
+msgstr "Es gibt kein Musikprogramm zum Suchen"
+
+#: src/core/carvoice.cpp:293
+#, kde-format
+msgctxt "@info"
+msgid "Searching is not possible."
+msgstr "Suchen ist nicht möglich."
+
+#: src/core/carvoice.cpp:334
+#, kde-format
+msgctxt "@title results of a search"
+msgid "Results for “%1”"
+msgstr "Treffer für „%1“"
+
+#: src/core/host.cpp:89
+#, kde-format
+msgctxt "@title group SMS"
+msgid "Group message"
+msgstr "Gruppennachricht"
+
+#: src/core/host.cpp:91 src/core/host.cpp:381
+#, kde-format
+msgctxt "@title SMS without sender"
+msgid "SMS"
+msgstr "SMS"
+
+#: src/core/host.cpp:95 src/core/host.cpp:352 src/core/host.cpp:411
+#, kde-format
+msgctxt "@info"
+msgid "New message"
+msgstr "Neue Nachricht"
+
+#: src/core/host.cpp:249
+#, kde-format
+msgctxt "@info time of a message or call"
+msgid "yesterday"
+msgstr "gestern"
+
+#: src/core/host.cpp:270
+#, kde-format
+msgctxt "@info phone number type"
+msgid "Mobile"
+msgstr "Mobil"
+
+#: src/core/host.cpp:272
+#, kde-format
+msgctxt "@info phone number type"
+msgid "Work"
+msgstr "Arbeit"
+
+#: src/core/host.cpp:274
+#, kde-format
+msgctxt "@info phone number type"
+msgid "Home"
+msgstr "Privat"
+
+#: src/core/host.cpp:352 src/core/host.cpp:356
+#, kde-format
+msgctxt "@info"
+msgid "New notification"
+msgstr "Neue Mitteilung"
+
+#: src/core/host.cpp:385
+#, kde-format
+msgctxt "@info"
+msgid "%1 new message"
+msgid_plural "%1 new messages"
+msgstr[0] "%1 neue Nachricht"
+msgstr[1] "%1 neue Nachrichten"
+
+#: src/core/host.cpp:409
+#, kde-format
+msgctxt "@info own message in a preview"
+msgid "You: %1"
+msgstr "Du: %1"
+
+#: src/core/host.cpp:491
+#, kde-format
+msgctxt "@info call"
+msgid "missed"
+msgstr "verpasst"
+
+#: src/core/host.cpp:491
+#, kde-format
+msgctxt "@info call"
+msgid "incoming"
+msgstr "eingehend"
+
+#: src/core/host.cpp:491
+#, kde-format
+msgctxt "@info call"
+msgid "outgoing"
+msgstr "ausgehend"
+
+#: src/core/host.cpp:539
+#, kde-format
+msgctxt "@info MMS attachment"
+msgid "[Attachment]"
+msgstr "[Anhang]"
+
+#: src/core/host.cpp:564
+#, kde-format
+msgctxt "@title call without caller"
+msgid "Call"
+msgstr "Anruf"
+
+#: src/core/host.cpp:571
+#, kde-format
+msgctxt "@title caller without number"
+msgid "Unknown caller"
+msgstr "Unbekannter Anrufer"
+
+#: src/core/settings.cpp:94
+#, kde-format
+msgctxt "@info quick reply"
+msgid "I am driving, I will get back to you later."
+msgstr "Ich fahre gerade und melde mich später."
+
+#: src/core/settings.cpp:95
+#, kde-format
+msgctxt "@info quick reply"
+msgid "On my way."
+msgstr "Bin unterwegs."
+
+#: src/core/settings.cpp:96
+#, kde-format
+msgctxt "@info quick reply"
+msgid "Yes"
+msgstr "Ja"
+
+#: src/core/settings.cpp:97
+#, kde-format
+msgctxt "@info quick reply"
+msgid "No"
+msgstr "Nein"
+
+#: src/core/voicecommands.cpp:374
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Call: choose the person from the list by number"
+msgstr "Anrufen: Person per Nummer wählen"
+
+#: src/core/voicecommands.cpp:375
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Call by the initials of the first and last name"
+msgstr "Anrufen über die Anfangsbuchstaben"
+
+#: src/core/voicecommands.cpp:376
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Dictate an SMS"
+msgstr "Eine SMS diktieren"
+
+#: src/core/voicecommands.cpp:377
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Read new messages aloud"
+msgstr "Neue Nachrichten vorlesen"
+
+#: src/core/voicecommands.cpp:378
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Search in the music application"
+msgstr "Im Musikprogramm suchen"
+
+#: src/core/voicecommands.cpp:379
+#, kde-format
+msgctxt "@info what a voice command does"
+msgid "Control the music"
+msgstr "Musik steuern"
+
+#: src/core/voice.cpp:209
+#, kde-format
+msgctxt "@title voice command"
+msgid "What shall I do?"
+msgstr "Was soll ich tun?"
+
+#: src/core/voice.cpp:322
+#, kde-format
+msgctxt "@info"
+msgid "The microphone is in use"
+msgstr "Das Mikrofon ist belegt"
+
+#: src/core/voice.cpp:322
+#, kde-format
+msgctxt "@info"
+msgid "Speech recognition does not work"
+msgstr "Die Spracherkennung funktioniert nicht"
+
+#: src/core/voice.cpp:327
+#, kde-format
+msgctxt "@info"
+msgid "Nothing was heard"
+msgstr "Es war nichts zu hören"
+
+#: src/core/voice.cpp:389
+#, kde-format
+msgctxt "@title"
+msgid "Not understood"
+msgstr "Nicht verstanden"
+
+#: src/core/voice.cpp:416
+#, kde-format
+msgctxt "@title"
+msgid "Call this number?"
+msgstr "Diese Nummer anrufen?"
+
+#: src/core/voice.cpp:419
+#, kde-format
+msgctxt "@title voice command without a name"
+msgid "Call whom?"
+msgstr "Wen anrufen?"
+
+#: src/core/voice.cpp:419
+#, kde-format
+msgctxt "@title voice command without a name"
+msgid "Message to whom?"
+msgstr "Nachricht an wen?"
+
+#: src/core/voice.cpp:427
+#, kde-format
+msgctxt "@title"
+msgid "Searching for “%1”"
+msgstr "Suche „%1“"
+
+#: src/core/voice.cpp:439
+#, kde-format
+msgctxt "@info"
+msgid "There are no contacts"
+msgstr "Es gibt keine Kontakte"
+
+#: src/core/voice.cpp:476
+#, kde-format
+msgctxt "@title a list of contacts follows"
+msgid "Did you mean:"
+msgstr "Meintest du:"
+
+#: src/core/voice.cpp:476
+#, kde-format
+msgctxt "@title a list of contacts follows"
+msgid "Message to:"
+msgstr "Nachricht an:"
+
+#: src/core/voice.cpp:476
+#, kde-format
+msgctxt "@title a list of contacts follows"
+msgid "Call:"
+msgstr "Anrufen:"
+
+#: src/core/voice.cpp:485
+#, kde-format
+msgctxt "@info"
+msgid "Nothing found"
+msgstr "Nichts gefunden"
+
+#: src/core/voice.cpp:602 src/core/voice.cpp:619
+#, kde-format
+msgctxt "@title"
+msgid "Message to %1"
+msgstr "Nachricht an %1"

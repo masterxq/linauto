@@ -1,0 +1,5 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(textfrontendtest textfrontendtest.cpp)
+target_link_libraries(textfrontendtest PRIVATE linauto-textfrontend Qt6::Test)
+target_compile_definitions(textfrontendtest PRIVATE LINAUTO_LEXICON="${CMAKE_CURRENT_SOURCE_DIR}/../data/lexicon.tsv")
+add_test(NAME textfrontendtest COMMAND textfrontendtest)

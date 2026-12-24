@@ -85,6 +85,10 @@ public:
     QVariantMap call() const { return m_call; }
     bool canReplyToNotifications() const { return m_notifications->canReply(); }
 
+    /// Contacts with a number, by name, as the property "contacts": id,
+    /// title, letter, photo, initials, colour, numbers (number, label).
+    static QVariantList contactList(const QList<Contact> &data);
+
     /// Photo of a contact for the image provider.
     QImage photo(const QString &id) const;
 
@@ -139,7 +143,7 @@ Q_SIGNALS:
     /// The visibility settings or "do not disturb" changed.
     void visibilityChanged();
     /// A short notice for the car display: title, text, icon, kind ("sms",
-    /// "notification"), key or id.
+    /// "notification"), key or id, message (from a person).
     void banner(const QVariantMap &banner);
 
 private:

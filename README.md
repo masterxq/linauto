@@ -40,6 +40,7 @@ sections 15 and 16 of the GPL (`LICENSE`).
 | `crates/linauto-ident` | Creates the certificate and key that identify the phone |
 | `crates/linauto-capture` | Recording of car connections (`[capture]` in both configurations) and the tool `linauto-capture` that prints a recording (`dump`) or condenses it (`summary`) |
 | `ui/` | `linauto-ui`, the car user interface (Qt Quick, KDE Frameworks), its data sources, the settings module "Car" for Plasma, and `linauto-app-check` |
+| `speech/` | Speech output: service `org.linauto.Speech1` that speaks with voices installed on the phone |
 | `car/` | `liblinauto-car`, the application side of `org.linauto.CarApp1` for Qt applications, and the example application `linauto-car-demo` |
 | `data/dbus/` | D-Bus descriptions of `org.linauto.CarApp1` and `org.linauto.Host1` |
 
@@ -78,7 +79,10 @@ texts), notifications of applications, media (MPRIS players) and settings (colou
 following the car's night mode or fixed, language, "do not disturb",
 reading aloud, what the car display shows). What the car display shows of
 notifications, messages and calls is part of Plasma's notification settings
-(globally and per application, as for the lock screen). Applications show
+(globally and per application, as for the lock screen). With the packages
+for speech installed it takes voice commands and dictation in German and
+English and reads messages aloud, all on the phone; a page in the settings
+module "Car" practises the commands. Applications show
 their own screens in the car through `org.linauto.CarApp1`: they describe
 lists, grids, panes, conversations and search as data, and `linauto-ui`
 draws them (developer documentation: [docs/car-apps/](docs/car-apps/README.md)).

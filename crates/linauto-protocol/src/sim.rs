@@ -62,7 +62,7 @@ impl HeadUnitConfig {
             video_modes: vec![SimVideoMode { resolution: 1, frame_rate: ids::frame_rate::FPS_30, margins: (0, 0), density: 140 }],
             video_max_unacked: 1,
             touchscreen: (800, 480),
-            keycodes: vec![3, 4, 19, 20, 21, 22, 23, 85, 87, 88, 65536],
+            keycodes: vec![3, 4, 19, 20, 21, 22, 23, 84, 85, 87, 88, 65536],
             sensors: vec![sensor_type::DRIVING_STATUS, sensor_type::NIGHT_MODE, sensor_type::LOCATION],
             microphone: Some((16000, 1)),
             version: (1, 6),

@@ -310,6 +310,53 @@ history. The levels are those of the lock screen:
   `~/.config/linauto/uirc`, also in the settings module "Car" and the car settings). It never changes by
   itself. Beside a messenger the top bar offers the others with the number of what waits there.
 
+## Voice
+
+```mermaid
+flowchart LR
+    car["Car<br/>voice button, microphone"]
+    subgraph ui["linauto-ui"]
+        carvoice["CarVoice<br/>music, calls, reading aloud"]
+        voice["Voice<br/>steps of a voice command"]
+        commands["VoiceCommands<br/>fixed sentences"]
+        names["NameIndex, VoiceMemory<br/>which contact was meant"]
+    end
+    rec["io.github.masterxq.Speech<br/>recogniser of Keyloom"]
+    say["org.linauto.Speech<br/>speech output, voices"]
+
+    car -- "Car1.Key" --> carvoice
+    car -- "linauto.microphone" --> rec
+    carvoice --> voice
+    voice --> commands
+    voice --> names
+    voice -- "Start, Cancel" --> rec
+    rec -- "Partial, Final, Finished" --> voice
+    voice -- "Speak, Chime" --> say
+    say -- "linauto.guidance" --> car
+```
+
+- **On the phone.** Speech is recognised and spoken by two services on the phone; neither uses the
+  network and neither records. Both are started by D-Bus when they are needed and end by themselves
+  when they are not. Without the recogniser there is no microphone button, without speech output
+  everything is only shown.
+- **Only on request.** There is no wake word. The microphone is open after the voice button of the car
+  or the microphone on the display was pressed, until the sentence ends. Voice input is blocked during
+  calls and while the car forbids it (restriction 4).
+- **Fixed commands.** `VoiceCommands` knows a small set of sentences in German and English (call,
+  message, read aloud, play, pause, next, previous, resume, help). What is not one of them is answered
+  with "not understood", never with a guess.
+- **Names.** A recogniser writes unusual names as other words. `NameIndex` therefore compares letters
+  and sounds, knows spelled initials ("A B", "Anton Berta") and always gives a numbered list; a number,
+  a name of the list, more letters or a tap choose. `VoiceMemory` (`~/.local/share/linauto/names.json`,
+  readable by the user only) keeps other names given to contacts and how a contact was heard before.
+- **Nothing leaves without a choice.** A call needs the choice from the list, a message is sent only
+  after "Send", spoken or tapped.
+- **Reading aloud** speaks only what the car display may show of a message ("Visibility in the car").
+- **Practising.** The settings module "Car" has a page that goes through the commands with the same
+  classes; there nothing is called, sent or played.
+- **Music** goes to the application of the music place: it is asked through its search screen
+  ([car-apps/interface.md](car-apps/interface.md), `search_path`), its results become the numbered list.
+
 ## Interfaces
 
 | Interface | Owner | Purpose |
@@ -318,3 +365,5 @@ history. The levels are those of the lock screen:
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
 | `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |
 | `org.linauto.CarApp1` (bus name of the desktop entry) | applications | templates of screens for the car ([car-apps/interface.md](car-apps/interface.md)) |
+| `org.linauto.Speech1` (`org.linauto.Speech`) | linauto speech output | `Speak`, `Chime`, `Stop`, `Languages`, signal `Finished` |
+| `io.github.masterxq.Speech1` (`io.github.masterxq.Speech`) | Keyloom (keyboard) | `Start`, `Stop`, `Cancel`, `Languages`, signals `StateChanged`, `Level`, `Partial`, `Final`, `Finished` |

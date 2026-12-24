@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+
+# The voices are no part of the source tree: tools/voices/build-voices.sh
+# downloads them, pinned by SHA-256.
+%:
+	dh $@
+
+override_dh_auto_build:
+	sh tools/voices/build-voices.sh debian/voices debian/voices-download
+
+override_dh_auto_install:
+	for l in de en; do \
+		install -d debian/linauto-voice-$$l/usr/share/linauto/voices/$$l debian/linauto-voice-$$l/usr/share/doc/linauto-voice-$$l && \
+		install -m 644 debian/voices/$$l/voice.onnx debian/voices/$$l/voice.onnx.json debian/linauto-voice-$$l/usr/share/linauto/voices/$$l/ && \
+		install -m 644 debian/voices/$$l/MODEL_CARD debian/linauto-voice-$$l/usr/share/doc/linauto-voice-$$l/ || exit 1; \
+	done
+
+execute_after_dh_auto_clean:
+	rm -rf debian/voices debian/voices-download

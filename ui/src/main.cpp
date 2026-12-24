@@ -5,6 +5,7 @@
 #include "appmodel.h"
 #include "callhistory.h"
 #include "car.h"
+#include "carvoice.h"
 #include "carapps.h"
 #include "contacts.h"
 #include "host.h"
@@ -18,7 +19,10 @@
 #include "settings.h"
 #include "shellcheck.h"
 #include "sms.h"
+#include "speechinput.h"
+#include "speechoutput.h"
 #include "telephony.h"
+#include "voice.h"
 
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
@@ -276,6 +280,15 @@ int main(int argc, char **argv)
     smsBuiltIn();
     Messengers messengers(&host, &session, &carApps, &apps, &settings);
     MusicApps musicApps(&carApps, &media, &settings);
+    // Microphone and speech of the car; without a car (simulator) the
+    // names may be others.
+    SpeechInput speechInput;
+    speechInput.setSource(qEnvironmentVariable("LINAUTO_UI_MICROPHONE", QStringLiteral("linauto.microphone")));
+    SpeechOutput speechOutput;
+    speechOutput.setSink(qEnvironmentVariable("LINAUTO_UI_SPEAKER", QStringLiteral("linauto.guidance")));
+    VoiceMemory voiceMemory;
+    Voice voice(&speechInput, &speechOutput, &voiceMemory);
+    CarVoice carVoice(&voice, &speechOutput, &host, &session, &media, &carApps, &musicApps, &settings);
     HostInterface hostInterface(&host, &session, &carApps);
     hostInterface.registerOn(QDBusConnection::sessionBus());
 
@@ -296,6 +309,8 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("privacy"), &privacy);
     ctx->setContextProperty(QStringLiteral("media"), &media);
     ctx->setContextProperty(QStringLiteral("host"), &host);
+    ctx->setContextProperty(QStringLiteral("voice"), &voice);
+    ctx->setContextProperty(QStringLiteral("carVoice"), &carVoice);
     ctx->setContextProperty(QStringLiteral("hostInterface"), &hostInterface);
     engine.load(QUrl(QStringLiteral("qrc:/linauto/Main.qml")));
     if (engine.rootObjects().isEmpty())

@@ -9,3 +9,8 @@ machine on every push to main and on request.
 Without a build profile the packages contain the tuxling extensions
 (compositor feature "tuxling", shell option TUXLING); the build profile
 pkg.linauto.generic leaves them out.
+
+`debian/build.sh --voices [OUT]` builds the voices of linauto-speech from
+tools/voices (source package linauto-voices, packages
+linauto-voice-<language>). GitHub Actions does it only when tools/voices
+changes (.github/workflows/voices.yml).

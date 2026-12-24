@@ -26,7 +26,7 @@
 
     <!-- First call after activation and after every Goodbye. host: api,
          host_version, locale, templates, features, limits, display.
-         Returns app: api, root, features, mpris.
+         Returns app: api, root, features, search_path, mpris.
          Time limit 10 s including D-Bus activation. -->
     <method name="Hello">
       <arg name="host" type="a{sv}" direction="in"/>

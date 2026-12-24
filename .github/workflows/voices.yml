@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The voices of linauto-speech (source package linauto-voices, packages
+# linauto-voice-<language>), built by debian/build.sh --voices when a push
+# to main changes tools/voices and on request (Actions, "Run workflow").
+# Their version follows the last commit that changed tools/voices: a build
+# on request without such a change makes the same version, which the
+# registry already has. A build of main is published to the APT registry
+# codeberg.org/tuxling (suite testing) by the reusable workflow of
+# masterxq/pocket-debs, which also removes the previous version there. Needs
+# the secret CODEBERG_TOKEN.
+name: voices
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/voices/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voices-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: build
+        run: |
+          debian/build.sh --voices "$RUNNER_TEMP/deb"
+          cat "$RUNNER_TEMP/deb/VERSION" >> "$GITHUB_OUTPUT"
+          { echo '```'; cat "$RUNNER_TEMP/deb/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linauto-voices_${{ steps.build.outputs.version }}_all
+          path: ${{ runner.temp }}/deb/
+          if-no-files-found: error
+
+  registry:
+    needs: deb
+    if: ${{ github.ref == 'refs/heads/main' }}
+    uses: masterxq/pocket-debs/.github/workflows/registry.yml@main
+    with:
+      artefakte: 'linauto-voices_*'
+    secrets:
+      CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}

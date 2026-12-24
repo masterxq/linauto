@@ -36,6 +36,17 @@ KCM.SimpleKCM {
             currentIndex: count > 0 ? indexOfValue(kcm.settings.readAloud) : -1
             onActivated: kcm.settings.setReadAloud(currentValue)
         }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "Voice in the car:")
+            text: i18ndc("linauto", "@option:check", "Voice commands and dictation")
+            checked: kcm.settings.voice
+            onToggled: kcm.settings.voice = checked
+        }
+        QQC2.Button {
+            text: i18ndc("linauto", "@action:button", "Practise voice commands …")
+            icon.name: "audio-input-microphone"
+            onClicked: kcm.openVoice()
+        }
         QQC2.ComboBox {
             // With one messenger there is nothing to choose.
             visible: kcm.messengers.length > 1

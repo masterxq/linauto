@@ -1,0 +1,28 @@
+Source: linauto-voices
+Section: sound
+Priority: optional
+Maintainer: masterxq <masterxq@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Build-Depends-Indep: ca-certificates,
+                     curl
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/masterxq/linauto
+
+Package: linauto-voice-de
+Architecture: all
+Depends: ${misc:Depends}
+Enhances: linauto-speech
+Description: German voice for the speech output of linauto
+ The male voice "thorsten" (medium quality) of the Piper voices, trained on
+ the recordings of the Thorsten-Voice project. linauto-speech uses it to
+ read German messages aloud in the car, without network access.
+
+Package: linauto-voice-en
+Architecture: all
+Depends: ${misc:Depends}
+Enhances: linauto-speech
+Description: English voice for the speech output of linauto
+ The male American voice "joe" (medium quality) of the Piper voices.
+ linauto-speech uses it to read English messages aloud in the car, without
+ network access.

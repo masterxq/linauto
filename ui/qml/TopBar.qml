@@ -135,6 +135,7 @@ Item {
                 }
             }
         }
+        VoiceButton {}
         // What is playing, unless the page shows it.
         Rectangle {
             visible: media.available && bar.section !== "home" && !(bar.page && bar.page.showsPlayer === true)

@@ -74,6 +74,24 @@ Rectangle {
                 elide: Text.ElideRight
             }
         }
+        // Messages are read by themselves (setting "automatic"), here, or
+        // not at all.
+        Rectangle {
+            visible: carVoice.canRead && settings.readAloud === 1 && (toast.banner.kind === "sms" || toast.banner.message === true)
+            implicitWidth: Theme.px(68)
+            implicitHeight: Theme.px(68)
+            radius: Theme.px(18)
+            color: readTap.pressed ? Theme.chip : Theme.surface2
+            CarIcon { anchors.centerIn: parent; source: "audio-volume-high"; size: 36 }
+            TapHandler {
+                id: readTap
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: {
+                    carVoice.readBanner(toast.banner);
+                    toast.visible = false;
+                }
+            }
+        }
         Rectangle {
             implicitWidth: Theme.px(68)
             implicitHeight: Theme.px(68)

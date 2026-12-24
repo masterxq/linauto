@@ -3,7 +3,6 @@
 //! thread.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 use anyhow::Result;
@@ -17,6 +16,7 @@ use tokio::sync::mpsc;
 
 pub use crate::audio_api::{AudioEvent, SinkSpec};
 use crate::defaultsink::DefaultSink;
+use crate::micbuffer::MicBuffer;
 
 enum Command {
     MicData(Vec<u8>),
@@ -206,9 +206,9 @@ fn run(
         keep.push((stream, listener));
     }
 
-    let mic_buf: Rc<RefCell<VecDeque<u8>>> = Rc::new(RefCell::new(VecDeque::new()));
+    let mic_buf = mic.map(|f| Rc::new(RefCell::new(MicBuffer::new(f.rate, f.channels))));
     let mut mic_keep = None;
-    if let Some(f) = mic {
+    if let (Some(f), Some(mic_buf)) = (mic, &mic_buf) {
         let props = pw::properties::properties! {
             *pw::keys::MEDIA_TYPE => "Audio",
             *pw::keys::MEDIA_CLASS => "Audio/Source",
@@ -218,15 +218,16 @@ fn run(
         };
         let stream = StreamBox::new(&core, "linauto.microphone", props)?;
         let buf = mic_buf.clone();
+        let started = mic_buf.clone();
         let ev = events.clone();
         let frame = (f.channels as usize) * 2;
-        let max_buffered = (f.rate as usize) * frame / 2;
         let listener = stream
             .add_local_listener_with_user_data(())
             .state_changed(move |_, _, old, new| {
                 log::debug!("microphone: {old:?} -> {new:?}");
                 match new {
                     StreamState::Streaming => {
+                        started.borrow_mut().clear();
                         let _ = ev.send(AudioEvent::MicWanted(true));
                     }
                     StreamState::Paused | StreamState::Unconnected if matches!(old, StreamState::Streaming) => {
@@ -237,20 +238,15 @@ fn run(
             })
             .process(move |stream, _| {
                 let Some(mut buffer) = stream.dequeue_buffer() else { return };
+                // Not the whole buffer: it holds several times what is taken
+                // now, and the rest would be silence within a word.
+                let requested = buffer.requested() as usize * frame;
                 let datas = buffer.datas_mut();
                 let Some(d) = datas.first_mut() else { return };
-                let mut q = buf.borrow_mut();
-                // Keep the latency bounded if the reader is slower than the car.
-                while q.len() > max_buffered {
-                    q.drain(..frame);
-                }
                 let n = if let Some(out) = d.data() {
-                    let n = out.len() / frame * frame;
-                    let avail = q.len().min(n);
-                    for (o, b) in out.iter_mut().zip(q.drain(..avail)) {
-                        *o = b;
-                    }
-                    out[avail..n].fill(0);
+                    let whole = out.len() / frame * frame;
+                    let n = if requested == 0 { whole } else { requested.min(whole) };
+                    buf.borrow_mut().pull(&mut out[..n]);
                     n
                 } else {
                     0
@@ -269,9 +265,12 @@ fn run(
     }
 
     let ml = mainloop.clone();
-    let buf = mic_buf.clone();
     let _attached = rx.attach(mainloop.loop_(), move |cmd| match cmd {
-        Command::MicData(d) => buf.borrow_mut().extend(d),
+        Command::MicData(d) => {
+            if let Some(b) = &mic_buf {
+                b.borrow_mut().push(d);
+            }
+        }
         Command::Quit => ml.quit(),
     });
     let _ = ready.send(Ok(()));

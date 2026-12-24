@@ -17,6 +17,8 @@ mod config;
 mod defaultsink;
 mod dnd;
 mod media;
+#[cfg(feature = "pipewire")]
+mod micbuffer;
 mod mpris;
 mod ping;
 mod router;

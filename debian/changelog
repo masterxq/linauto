@@ -6,6 +6,7 @@ linauto (0.11.0) unstable; urgency=medium
   * Reading aloud: new package linauto-speech, with the voices in
     linauto-voice-de and linauto-voice-en. Everything works on the phone
     without network access.
+  * The microphone of the car no longer has gaps.
 
  -- masterxq <masterxq@users.noreply.github.com>  Thu, 24 Dec 2026 18:00:00 +0100
 

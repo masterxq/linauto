@@ -34,7 +34,7 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "ma
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
 smithay = { version = "0.7", default-features = false }
 openh264 = "0.9"
-pipewire = "0.10"
+pipewire = { version = "0.10", features = ["v0_3_49"] }
 linauto-protocol = { path = "crates/linauto-protocol" }
 linauto-ipc = { path = "crates/linauto-ipc" }
 linauto-encode = { path = "crates/linauto-encode" }

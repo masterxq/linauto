@@ -27,7 +27,7 @@ Item {
                          icon: n.appIcon, badge: n.appName });
         for (const r of host.recentCalls.slice(0, 1))
             if (r.missed && r.number + r.time !== page.callAside)
-                items.push({ kind: "call", number: r.number, simId: r.simId, sim: r.sim, title: r.title, text: r.kind, time: r.time, missed: r.missed, unread: 0,
+                items.push({ kind: "call", number: r.number, simId: r.simId, sim: r.sim, title: r.title, text: r.kind, textIcon: r.kindIcon, time: r.time, missed: r.missed, unread: 0,
                              photo: r.photo, initials: r.initials, colour: r.colour });
         return items;
     }
@@ -126,6 +126,8 @@ Item {
                     separator: index > 0
                     title: modelData.title
                     subtitle: modelData.text
+                    subtitleIcon: modelData.textIcon || ""
+                    alertIcon: !!modelData.missed
                     italic: !!modelData.hidden
                     meta: modelData.time
                     count: modelData.unread

@@ -1,3 +1,10 @@
+linauto (0.12.1) unstable; urgency=medium
+
+  * Call list: icons for incoming, outgoing and missed calls; outgoing calls
+    nobody answered are marked as not reached.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Fri, 25 Dec 2026 01:55:00 +0100
+
 linauto (0.12.0) unstable; urgency=medium
 
   * Phones with several SIMs: a call back goes through the SIM of the call, a

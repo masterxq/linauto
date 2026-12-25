@@ -60,6 +60,7 @@ CallRecord DialerCallHistory::fromDBus(const QVariant &entry)
         r.sim = fields.at(3).toString();
     }
     r.missed = r.incoming && r.duration <= 0;
+    r.unanswered = !r.incoming && r.duration <= 0;
     return r;
 }
 

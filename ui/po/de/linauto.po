@@ -1362,6 +1362,12 @@ msgctxt "@info call"
 msgid "outgoing"
 msgstr "ausgehend"
 
+#: src/core/host.cpp:503
+#, kde-format
+msgctxt "@info outgoing call"
+msgid "not reached"
+msgstr "nicht erreicht"
+
 #: src/core/host.cpp:550
 #, kde-format
 msgctxt "@info MMS attachment"

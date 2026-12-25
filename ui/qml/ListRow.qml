@@ -9,6 +9,9 @@ Item {
     id: row
     property string title
     property string subtitle
+    // Icon before the second line; alertIcon: in the colour of a failure.
+    property string subtitleIcon
+    property bool alertIcon: false
     property string meta
     property int count: 0
     property bool selected: false
@@ -161,6 +164,12 @@ Item {
                 Layout.fillWidth: true
                 visible: row.subtitle !== "" || row.count > 0
                 spacing: Theme.px(10)
+                CarIcon {
+                    visible: row.subtitleIcon !== ""
+                    source: row.subtitleIcon
+                    size: 30
+                    color: row.alertIcon ? Theme.bad : Theme.text
+                }
                 Text {
                     Layout.fillWidth: true
                     text: row.subtitle

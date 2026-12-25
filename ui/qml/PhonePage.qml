@@ -66,6 +66,8 @@ Item {
                     separator: index > 0
                     title: modelData.title
                     subtitle: modelData.kind
+                    subtitleIcon: modelData.kindIcon
+                    alertIcon: modelData.missed || modelData.unanswered
                     alert: modelData.missed
                     meta: modelData.time
                     avatar.photo: modelData.photo

@@ -499,7 +499,12 @@ void Host::rebuildCalls()
             m.insert(QStringLiteral("simId"), r.sim);
             m.insert(QStringLiteral("sim"), shownSim(r.sim));
             m.insert(QStringLiteral("incoming"), r.incoming);
-            m.insert(QStringLiteral("kind"), r.missed ? i18nc("@info call", "missed") : r.incoming ? i18nc("@info call", "incoming") : i18nc("@info call", "outgoing"));
+            m.insert(QStringLiteral("unanswered"), r.unanswered);
+            m.insert(QStringLiteral("kind"), r.missed ? i18nc("@info call", "missed")
+                                             : r.incoming ? i18nc("@info call", "incoming")
+                                             : r.unanswered ? i18nc("@info outgoing call", "not reached")
+                                                            : i18nc("@info call", "outgoing"));
+            m.insert(QStringLiteral("kindIcon"), r.missed ? QStringLiteral("call-missed") : r.incoming ? QStringLiteral("call-incoming") : QStringLiteral("call-outgoing"));
             m_recentCalls << m;
         }
         const Person p = person(r.number);

@@ -52,6 +52,7 @@ private Q_SLOTS:
         QCOMPARE(r.number, QStringLiteral("+4915100000001"));
         QVERIFY(r.incoming);
         QVERIFY(r.missed);
+        QVERIFY(!r.unanswered);
         QCOMPARE(r.sim, QStringLiteral("8900"));
         // Fields as in the interface description
         const QVariantList fields{QStringLiteral("1"), QStringLiteral("tel"), QString(), QStringLiteral("8901"), QStringLiteral("0301234567"),
@@ -62,6 +63,13 @@ private Q_SLOTS:
         QVERIFY(!r.missed);
         QCOMPARE(r.duration, 75);
         QCOMPARE(r.sim, QStringLiteral("8901"));
+        QVERIFY(!r.unanswered);
+        // Outgoing without a conversation: not reached, not missed
+        QVariantMap failed = dict;
+        failed.insert(QStringLiteral("direction"), 2);
+        r = DialerCallHistory::fromDBus(QVariantList{failed});
+        QVERIFY(r.unanswered);
+        QVERIFY(!r.missed);
     }
 
     void replySims()

@@ -13,6 +13,8 @@ struct CallRecord {
     int duration = 0;
     /// SIM of the call (ICCID), empty if not known.
     QString sim;
+    /// Outgoing, and nobody answered (busy, refused, no answer, failed).
+    bool unanswered = false;
 };
 
 /// Source of the call history, kept by its owner (the telephony service of

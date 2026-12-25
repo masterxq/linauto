@@ -8,6 +8,7 @@ Item {
     id: page
     signal chosen(string id)
     property string title
+    property string note: i18nc("@info", "What should this place open from now on? You can change it in the settings.")
     // Maps of id, kind, name, icon and unread.
     property var model: []
 
@@ -17,7 +18,7 @@ Item {
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            text: i18nc("@info", "What should this place open from now on? You can change it in the settings.")
+            text: page.note
             color: Theme.muted
             font.pixelSize: Theme.px(28)
             wrapMode: Text.Wrap

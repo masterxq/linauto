@@ -203,6 +203,9 @@ fn main() -> Result<()> {
                     let ok = state.activate_app(&app);
                     let _ = reply.send(ok);
                 }
+                carbus::Command::Diagnostics(reply) => {
+                    let _ = reply.send(state.render.details());
+                }
             }
         }
     })

@@ -511,6 +511,8 @@ pub struct SensorBatch {
     pub location: Vec<LocationSample>,
     #[prost(message, repeated, tag = "3")]
     pub speed: Vec<SpeedSample>,
+    #[prost(message, repeated, tag = "6")]
+    pub fuel: Vec<FuelSample>,
     #[prost(message, repeated, tag = "7")]
     pub parking_brake: Vec<BoolSample>,
     #[prost(message, repeated, tag = "8")]
@@ -541,6 +543,19 @@ pub struct LocationSample {
 pub struct SpeedSample {
     #[prost(int32, required, tag = "1")]
     pub speed_e3: i32,
+}
+
+/// Fuel level, or the charge of an electric car.
+#[derive(Clone, PartialEq, Message)]
+pub struct FuelSample {
+    /// Percent.
+    #[prost(int32, optional, tag = "1")]
+    pub level: Option<i32>,
+    /// Kilometres.
+    #[prost(int32, optional, tag = "2")]
+    pub range: Option<i32>,
+    #[prost(bool, optional, tag = "3")]
+    pub low: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Message)]

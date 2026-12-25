@@ -75,6 +75,7 @@ public:
     int delayMs = 0;
     bool hang = false;
     QVariantMap lastHello;
+    QStringList accounts;
     QStringList closed;
     int goodbyes = 0;
     QString imageMode = QStringLiteral("png");
@@ -85,7 +86,7 @@ protected:
         lastHello = host;
         return CarAppService::hello(host);
     }
-    QVariantMap screen(const QString &path, const QVariantMap &) override
+    QVariantMap screen(const QString &path, const QVariantMap &context) override
     {
         ++screens;
         if (hang) {
@@ -109,6 +110,13 @@ protected:
         else {
             fail(Error::NotFound, QStringLiteral("no such screen"));
             return {};
+        }
+        if (path == QLatin1String("/") && !accounts.isEmpty()) {
+            const QString wanted = context.value(QStringLiteral("account")).toString();
+            QList<Account> list{Account(QString(), QStringLiteral("All"))};
+            for (const QString &a : std::as_const(accounts))
+                list << Account(a, a.toUpper()).count(2);
+            t = ListTemplate(QStringLiteral("Mail")).accounts(list, accounts.contains(wanted) ? wanted : QString());
         }
         if (delayMs > 0) {
             const Deferred d = defer();
@@ -356,8 +364,6 @@ private Q_SLOTS:
         // A chosen messenger that is gone: ask again.
         m_settings->setMessenger(QStringLiteral("org.linauto.Gone"));
         QCOMPARE(messengers.standard(), QString());
-        // The settings list them without a car.
-        QCOMPARE(Messengers::installed().size(), 2);
         m_settings->setMessenger(QString());
     }
 
@@ -405,6 +411,32 @@ private Q_SLOTS:
         QCOMPARE(rows.size(), 2);
         QCOMPARE(rows.first().toMap().value(QStringLiteral("text")).toStringList(), QStringList{QStringLiteral("secret text")});
         QVERIFY(rows.first().toMap().value(QStringLiteral("image")).toMap().value(QStringLiteral("source")).toString().startsWith(AppId + QStringLiteral("/1/")));
+        m_apps->close(s);
+    }
+
+    void accounts()
+    {
+        const auto shown = [](CarScreen *s) { return s->content().value(QStringLiteral("accounts")).toMap(); };
+        // One account: nothing to choose.
+        m_app->accounts = QStringList{QStringLiteral("work")};
+        CarScreen *s = openRoot();
+        QVERIFY(shown(s).isEmpty());
+        m_app->accounts << QStringLiteral("home");
+        s->refresh();
+        QTRY_COMPARE(shown(s).value(QStringLiteral("entries")).toList().size(), 3);
+        QCOMPARE(shown(s).value(QStringLiteral("current")).toString(), QString());
+        s->chooseAccount(QStringLiteral("home"));
+        QTRY_COMPARE(shown(s).value(QStringLiteral("current")).toString(), QStringLiteral("home"));
+        // Kept for the next time.
+        m_apps->close(s);
+        s = openRoot();
+        QTRY_COMPARE(shown(s).value(QStringLiteral("current")).toString(), QStringLiteral("home"));
+        // An account that is gone: all of them again.
+        m_app->accounts = QStringList{QStringLiteral("work"), QStringLiteral("club")};
+        s->refresh();
+        QTRY_COMPARE(shown(s).value(QStringLiteral("current")).toString(), QString());
+        m_app->accounts.clear();
+        s->chooseAccount(QString());
         m_apps->close(s);
     }
 

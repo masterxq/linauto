@@ -105,25 +105,12 @@ Item {
                             isMask: tab.symbolic
                             color: tab.shown ? Theme.accentText : Theme.text
                         }
-                        Rectangle {
-                            visible: (tab.modelData.unread || 0) > 0
+                        UnreadBadge {
+                            count: tab.modelData.unread || 0
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.topMargin: -Theme.px(8)
                             anchors.rightMargin: -Theme.px(6)
-                            height: Theme.px(30)
-                            width: Math.max(height, tabCount.implicitWidth + Theme.px(16))
-                            radius: height / 2
-                            color: Theme.bad
-                            Text {
-                                id: tabCount
-                                textFormat: Text.PlainText
-                                anchors.centerIn: parent
-                                text: tab.modelData.unread > 99 ? "99+" : (tab.modelData.unread || 0)
-                                color: "white"
-                                font.pixelSize: Theme.px(20)
-                                font.weight: Font.Bold
-                            }
                         }
                         TapHandler {
                             id: tabTap

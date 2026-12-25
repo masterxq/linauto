@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "messengers.h"
 #include "musicapps.h"
 #include "settings.h"
 #include "voicepractice.h"
@@ -8,15 +7,13 @@
 #include <KQuickConfigModule>
 
 /// Settings module: what exists only in the car (colours, language,
-/// reading aloud, voice commands, the messenger of the messages place,
+/// reading aloud, voice commands,
 /// the music). What the car display shows is part of the notification
 /// settings. Changes apply at once, the car user interface follows them.
 class LinautoKcm : public KQuickConfigModule
 {
     Q_OBJECT
     Q_PROPERTY(Settings *settings READ settings CONSTANT)
-    /// The messengers installed for the car: id, name, icon.
-    Q_PROPERTY(QVariantList messengers READ messengers CONSTANT)
     /// The music applications installed for the car: id, name, icon.
     Q_PROPERTY(QVariantList musicApps READ musicApps CONSTANT)
     /// The voice commands to practise; made when their page opens.
@@ -31,7 +28,6 @@ public:
     }
 
     Settings *settings() const { return m_settings; }
-    QVariantList messengers() const { return Messengers::installed(); }
     QVariantList musicApps() const { return MusicApps::installed(); }
 
     VoicePractice *practice() const { return m_practice; }

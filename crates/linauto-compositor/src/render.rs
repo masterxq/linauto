@@ -594,6 +594,41 @@ impl Renderer {
         Ok(out)
     }
 
+    /// Technical details for the page of the settings that shows them.
+    pub fn details(&self) -> crate::carbus::Details {
+        let mut m = crate::carbus::Details::new();
+        let mut put = |k: &str, v: zbus::Variant<'_>| {
+            if let Ok(v) = v.try_to_owned() {
+                m.insert(k.to_string(), v);
+            }
+        };
+        let ms = |t: &StepTime| if t.count == 0 { 0.0 } else { t.wall.as_secs_f64() * 1e3 / t.count as f64 };
+        let s = &self.stats;
+        put("Pictures", s.pictures.into());
+        put("Direct", s.direct.into());
+        put("Dropped", s.dropped.into());
+        put("Errors", s.errors.into());
+        put("Restarts", s.restarts.into());
+        put("StepsDown", s.steps_down.into());
+        // Means per picture since the car connected.
+        put("RenderMs", ms(&s.render).into());
+        put("ConvertMs", ms(&s.convert).into());
+        put("EncodeMs", ms(&s.encode).into());
+        put("Gpu", self.gpu.is_some().into());
+        if let Some(t) = &self.target {
+            put("DirectNow", t.direct.is_some().into());
+            put("HardwareEncoder", t.pipeline.hardware_encoder().into());
+            put("Pipeline", t.pipeline.description().into());
+            let conversion = match t.pipeline.conversion() {
+                Conversion::Cpu => "cpu",
+                Conversion::Gpu => "gpu",
+                Conversion::Device => "device",
+            };
+            put("Conversion", conversion.into());
+        }
+        m
+    }
+
     /// Logs the mean times per picture of the last period.
     fn log_times(&mut self) {
         let el = self.times_since.elapsed();

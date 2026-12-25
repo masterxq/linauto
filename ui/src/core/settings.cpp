@@ -125,6 +125,21 @@ void Settings::setMusicApp(const QString &id)
     Q_EMIT changed();
 }
 
+QString Settings::account(const QString &appId) const
+{
+    return m_config->group(QStringLiteral("Accounts")).readEntry(appId, QString());
+}
+
+void Settings::setAccount(const QString &appId, const QString &account)
+{
+    KConfigGroup g = m_config->group(QStringLiteral("Accounts"));
+    if (account.isEmpty())
+        g.deleteEntry(appId);
+    else
+        g.writeEntry(appId, account);
+    m_config->sync();
+}
+
 bool Settings::resumeMusic() const
 {
     return m_config->group(QStringLiteral("Media")).readEntry("ResumeInCar", false);

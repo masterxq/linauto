@@ -1,3 +1,18 @@
+linauto (0.13.0) unstable; urgency=medium
+
+  * Start page: tile with clock, day/night, battery and reception of the
+    phone, charge and range of the car if it reports them; battery and
+    reception also in the side bar, one reception per SIM (at most two).
+  * Lists of applications can offer their accounts to choose from
+    (liblinauto-car: ListTemplate::accounts); the choice is remembered.
+  * Long lists show letters to jump to (ListTemplate::paged with an index).
+  * The messages place opens the application used last; its setting is gone.
+  * Technical details in the settings: the way of the picture, connection, car.
+  * After an update the services start anew by themselves, but never while a
+    car is connected; the USB service no longer cuts the connection.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Fri, 25 Dec 2026 02:41:30 +0100
+
 linauto (0.12.1) unstable; urgency=medium
 
   * Call list: icons for incoming, outgoing and missed calls; outgoing calls

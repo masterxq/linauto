@@ -36,75 +36,87 @@ Item {
         anchors.fill: parent
         spacing: Theme.px(24)
 
-        Card {
-            id: mediaCard
+        // What is playing, and below it the state of phone and car.
+        ColumnLayout {
             Layout.preferredWidth: Theme.px(page.wide ? 700 : 480)
             Layout.fillWidth: host.doNotDisturb
             Layout.fillHeight: true
-            RowLayout {
-                anchors.fill: parent
-                spacing: Theme.px(30)
-                Cover {
-                    Layout.alignment: Qt.AlignVCenter
-                    visible: page.wide
-                    source: media.artUrl
-                    size: page.wide ? 260 : 200
-                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.px(8)
-                    RowLayout {
-                        spacing: Theme.px(12)
-                        CarIcon { source: "view-media-track"; size: 28; color: Theme.muted }
+            spacing: Theme.px(24)
+            Card {
+                id: mediaCard
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
+                padding: 22
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: Theme.px(26)
+                    Cover {
+                        Layout.alignment: Qt.AlignVCenter
+                        visible: page.wide
+                        source: media.artUrl
+                        size: 210
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.px(8)
+                        RowLayout {
+                            spacing: Theme.px(12)
+                            CarIcon { source: "view-media-track"; size: 28; color: Theme.muted }
+                            Text {
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                text: media.starting ? i18nc("@title %1 is an application", "Starting %1", media.identity)
+                                      : !media.available ? i18nc("@title", "Now playing")
+                                      : media.playing ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Played last · %1", media.identity)
+                                color: Theme.muted
+                                font.pixelSize: Theme.px(26)
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                        }
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: media.starting ? i18nc("@title %1 is an application", "Starting %1", media.identity)
-                                  : !media.available ? i18nc("@title", "Now playing")
-                                  : media.playing ? i18nc("@title", "Now playing · %1", media.identity) : i18nc("@title", "Played last · %1", media.identity)
-                            color: Theme.muted
-                            font.pixelSize: Theme.px(26)
-                            font.weight: Font.DemiBold
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
+                            text: media.available ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
+                            color: Theme.text
+                            font.pixelSize: Theme.px(36)
+                            font.weight: Font.Bold
+                                                    maximumLineCount: 1
                             elide: Text.ElideRight
                         }
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        Layout.fillWidth: true
-                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("media") }
-                        text: media.available ? (media.title || media.identity) : i18nc("@info", "Nothing is playing")
-                        color: Theme.text
-                        font.pixelSize: Theme.px(36)
-                        font.weight: Font.Bold
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: [media.artist, media.album].filter(s => s).join(" · ")
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(25)
-                        elide: Text.ElideRight
-                    }
-                    Item { Layout.fillHeight: true }
-                    RowLayout {
-                        spacing: Theme.px(18)
-                        visible: media.available
-                        CarButton { round: true; icon: "media-skip-backward"; enabled: media.canPrevious; onClicked: media.previous() }
-                        CarButton { round: true; style: "primary"; icon: media.playing || media.starting ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
-                        CarButton { round: true; icon: "media-skip-forward"; enabled: media.canNext; onClicked: media.next() }
-                    }
-                    CarButton {
-                        visible: !media.available
-                        text: i18nc("@action:button", "Media")
-                        icon: "view-media-track"
-                        onClicked: page.showSection("media")
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            text: [media.artist, media.album].filter(s => s).join(" · ")
+                            color: Theme.muted
+                            font.pixelSize: Theme.px(25)
+                            elide: Text.ElideRight
+                        }
+                        Item { Layout.fillHeight: true }
+                        RowLayout {
+                            spacing: Theme.px(18)
+                            visible: media.available
+                            CarButton { round: true; size: 88; icon: "media-skip-backward"; enabled: media.canPrevious; onClicked: media.previous() }
+                            CarButton { round: true; size: 88; style: "primary"; icon: media.playing || media.starting ? "media-playback-pause" : "media-playback-start"; onClicked: media.playPause() }
+                            CarButton { round: true; size: 88; icon: "media-skip-forward"; enabled: media.canNext; onClicked: media.next() }
+                        }
+                        CarButton {
+                            visible: !media.available
+                            text: i18nc("@action:button", "Media")
+                            icon: "view-media-track"
+                            onClicked: page.showSection("media")
+                        }
                     }
                 }
+            }
+            InfoCard {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
             }
         }
 

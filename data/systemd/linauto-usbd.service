@@ -6,6 +6,9 @@ ExecStart=/usr/sbin/linauto-usbd
 ExecStopPost=/usr/sbin/linauto-usbd --cleanup
 Restart=on-failure
 RestartSec=2
+# A new version is installed; asked for while no car is connected.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 RuntimeDirectory=linauto
 # recordings ([capture] in usbd.toml)
 LogsDirectory=linauto

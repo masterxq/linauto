@@ -28,6 +28,15 @@ Item {
         { value: 2, text: i18nc("@option read aloud", "Never") }
     ]
     property string notice: ""
+    // The technical details are shown.
+    property bool details: false
+    readonly property string title: details ? i18nc("@title", "Technical Details") : i18nc("@title section", "Settings")
+    function back() {
+        const was = details;
+        details = false;
+        return was;
+    }
+    onVisibleChanged: if (!visible) details = false
 
     function lockedFor(key, options) {
         const locked = [];
@@ -50,8 +59,15 @@ Item {
         noticeTimer.restart();
     }
 
+    Loader {
+        anchors.fill: parent
+        active: page.details
+        sourceComponent: DiagnosticsPage {}
+    }
+
     RowLayout {
         anchors.fill: parent
+        visible: !page.details
         spacing: Theme.px(24)
 
         Card {
@@ -71,7 +87,7 @@ Item {
                     Segmented {
                         current: settings.theme
                         options: [
-                            { value: 0, text: i18nc("@option theme", "Car") },
+                            { value: 0, text: i18nc("@option day or night colours", "Automatic") },
                             { value: 1, text: i18nc("@option theme", "Day") },
                             { value: 2, text: i18nc("@option theme", "Night") }
                         ]
@@ -112,21 +128,6 @@ Item {
                         ]
                         onChosen: value => settings.language = value
                     }
-                    Text {
-                        Layout.topMargin: Theme.px(16)
-                        visible: messengerChoice.visible
-                        text: i18nc("@title", "Messages place opens")
-                        color: Theme.muted
-                        font.pixelSize: Theme.px(26)
-                        font.weight: Font.DemiBold
-                    }
-                    Segmented {
-                        id: messengerChoice
-                        visible: messengers.list.length > 1
-                        current: messengers.standard
-                        options: messengers.list.map(m => ({ value: m.id, text: m.name }))
-                        onChosen: value => messengers.choose(value)
-                    }
                     Text { Layout.topMargin: Theme.px(16); text: i18nc("@title", "Do not disturb"); color: Theme.muted; font.pixelSize: Theme.px(26); font.weight: Font.DemiBold }
                     Segmented {
                         current: session.doNotDisturb
@@ -143,6 +144,12 @@ Item {
                         color: Theme.muted
                         font.pixelSize: Theme.px(21)
                         wrapMode: Text.Wrap
+                    }
+                    CarButton {
+                        Layout.topMargin: Theme.px(16)
+                        icon: "view-statistics"
+                        text: i18nc("@action:button", "Technical Details")
+                        onClicked: page.details = true
                     }
                 }
             }

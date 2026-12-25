@@ -502,6 +502,12 @@ impl HeadUnit {
         self.send(CH_SENSORS, sensor::BATCH, &b)
     }
 
+    /// Charge or fuel level in percent and range in kilometres.
+    pub fn send_fuel(&mut self, level: i32, range: i32) -> Result<(), Error> {
+        let b = SensorBatch { fuel: vec![FuelSample { level: Some(level), range: Some(range), low: None }], ..Default::default() };
+        self.send(CH_SENSORS, sensor::BATCH, &b)
+    }
+
     pub fn send_position(&mut self, latitude_e7: i32, longitude_e7: i32) -> Result<(), Error> {
         let sample = LocationSample { latitude_e7, longitude_e7, accuracy_e3: None, altitude_e2: None, speed_e3: None, bearing_e6: None };
         self.send(CH_SENSORS, sensor::BATCH, &SensorBatch { location: vec![sample], ..Default::default() })

@@ -525,11 +525,11 @@ void CarScreen::fetch()
                 return;
             }
             self->setPath(self->m_client->root());
-            self->m_client->call(QStringLiteral("GetScreen"), {self->m_path, self->m_apps->context()}, CarApps::CallTimeout, onReply);
+            self->m_client->call(QStringLiteral("GetScreen"), {self->m_path, self->m_apps->contextFor(self->appId())}, CarApps::CallTimeout, onReply);
         });
         return;
     }
-    m_client->call(QStringLiteral("GetScreen"), {m_path, m_apps->context()}, CarApps::CallTimeout, onReply);
+    m_client->call(QStringLiteral("GetScreen"), {m_path, m_apps->contextFor(appId())}, CarApps::CallTimeout, onReply);
 }
 
 void CarScreen::apply(const QVariant &raw)
@@ -537,6 +537,8 @@ void CarScreen::apply(const QVariant &raw)
     m_raw = DBusTypes::plain(raw);
     m_extraRows.clear();
     m_extraHidden = 0;
+    m_items.clear();
+    m_wantedPages.clear();
     m_error.clear();
     m_stale = false;
     if (m_client)
@@ -575,6 +577,16 @@ void CarScreen::recheck()
     Q_EMIT contentChanged();
 }
 
+void CarScreen::chooseAccount(const QString &id)
+{
+    if (!m_client || m_content.value(QStringLiteral("accounts")).toMap().value(QStringLiteral("current")).toString() == id)
+        return;
+    m_apps->setAccount(appId(), id);
+    // Templates of the other account must not show up again.
+    m_client->forgetCache();
+    refresh();
+}
+
 void CarScreen::loadMore()
 {
     if (!m_client || m_loadingMore)
@@ -610,6 +622,55 @@ void CarScreen::loadMore()
                            Q_EMIT self->contentChanged();
                        }
                    });
+}
+
+QVariantMap CarScreen::item(int index)
+{
+    const auto it = m_items.constFind(index);
+    if (it != m_items.constEnd())
+        return *it;
+    const int page = index / m_apps->limits().rowsPerPage;
+    m_wantedPages.removeAll(page);
+    m_wantedPages << page;
+    // More than the display holds: passed by while scrolling.
+    while (m_wantedPages.size() > 3)
+        m_wantedPages.removeFirst();
+    QMetaObject::invokeMethod(this, &CarScreen::fetchItems, Qt::QueuedConnection);
+    return {};
+}
+
+void CarScreen::storeItems(int offset, const QVariantList &raw)
+{
+    for (int i = 0; i < raw.size(); ++i) {
+        // One by one: a hidden row keeps its place.
+        int hidden = 0;
+        const QVariantList row = CarTemplate::rows(QVariant(QVariantList{raw.at(i)}), m_apps->options(m_client->info()), &hidden);
+        m_items.insert(offset + i, row.isEmpty() ? QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("enabled"), false}} : row.first().toMap());
+    }
+}
+
+void CarScreen::fetchItems()
+{
+    if (!m_client || m_fetchingItems || m_wantedPages.isEmpty())
+        return;
+    const uint count = uint(m_apps->limits().rowsPerPage);
+    const int page = m_wantedPages.takeLast();
+    const uint offset = uint(page) * count;
+    m_fetchingItems = true;
+    const quint64 generation = m_generation;
+    QPointer<CarScreen> self(this);
+    const QString name = m_content.value(QStringLiteral("paged")).toMap().value(QStringLiteral("list")).toString();
+    m_client->call(QStringLiteral("GetItems"), {m_path, name, offset, count}, CarApps::CallTimeout, [self, generation, offset](const QDBusMessage &reply) {
+        if (!self)
+            return;
+        self->m_fetchingItems = false;
+        if (generation == self->m_generation && reply.type() != QDBusMessage::ErrorMessage) {
+            const QVariantList raw = DBusTypes::plain(reply.arguments().value(0)).toList();
+            self->storeItems(int(offset), raw);
+            Q_EMIT self->itemsChanged(int(offset), int(raw.size()));
+        }
+        self->fetchItems();
+    });
 }
 
 void CarScreen::activate(const QString &action, const QString &row, const QVariant &value)
@@ -1114,6 +1175,20 @@ QVariantMap CarApps::context() const
             {QStringLiteral("limits"), m_limits.map()},
             {QStringLiteral("width_class"), m_wide ? QStringLiteral("wide") : QStringLiteral("narrow")},
             {QStringLiteral("driver_side"), QStringLiteral("left")}};
+}
+
+QVariantMap CarApps::contextFor(const QString &appId) const
+{
+    QVariantMap c = context();
+    if (const QString account = m_settings ? m_settings->account(appId) : QString(); !account.isEmpty())
+        c.insert(QStringLiteral("account"), account);
+    return c;
+}
+
+void CarApps::setAccount(const QString &appId, const QString &account)
+{
+    if (m_settings)
+        m_settings->setAccount(appId, account);
 }
 
 QVariantMap CarApps::helloArgs() const

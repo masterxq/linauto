@@ -58,6 +58,8 @@ enum Action {
     Focus(i32),
     /// The car shows its own screen (true) or the projection again.
     Native(bool),
+    /// Charge or fuel level in percent and range in kilometres; the sensor is then offered.
+    Fuel(i32, i32),
     /// The driver speaks: a WAV or raw file, 16 kHz mono 16 bit, into the
     /// microphone, once it is open.
     Say(PathBuf),
@@ -82,6 +84,10 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         "position" => {
             let (lat, lon) = arg.split_once(',').context("position needs LATITUDE,LONGITUDE")?;
             Action::Position((lat.parse::<f64>()? * 1e7) as i32, (lon.parse::<f64>()? * 1e7) as i32)
+        }
+        "fuel" => {
+            let (level, range) = arg.split_once(',').context("fuel needs PERCENT,KM")?;
+            Action::Fuel(level.parse()?, range.parse()?)
         }
         "driving" => Action::Driving(arg.parse()?),
         "focus" => Action::Focus(arg.parse()?),
@@ -155,9 +161,9 @@ fn main() -> Result<()> {
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
-                     profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins, touch 1920x720,\n\
+                     profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
-                     actions: tap:X,Y key:CODE night:on|off position:LAT,LON driving:BITS focus:STATE native:on|off bye\n\
+                     actions: tap:X,Y key:CODE night:on|off position:LAT,LON fuel:PERCENT,KM driving:BITS focus:STATE native:on|off bye\n\
                      \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
@@ -226,6 +232,9 @@ fn main() -> Result<()> {
     hc.bluetooth = bluetooth.map(|a| (a, vec![ids::pairing_method::NUMERIC_COMPARISON, ids::pairing_method::PIN]));
     hc.bluetooth_paired = bt_paired;
     hc.night_silent = night_silent;
+    if script.iter().any(|(_, a)| matches!(a, Action::Fuel(..))) {
+        hc.sensors.push(ids::sensor_type::FUEL);
+    }
     let mut bt_auth_wanted = false;
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
@@ -347,6 +356,7 @@ fn main() -> Result<()> {
                 }
                 Action::Night(n) => hu.send_night_mode(n)?,
                 Action::Position(lat, lon) => hu.send_position(lat, lon)?,
+                Action::Fuel(p, km) => hu.send_fuel(p, km)?,
                 Action::Driving(d) => hu.send_driving_status(d)?,
                 Action::Focus(f) => hu.send_audio_focus(f)?,
                 Action::Native(n) => hu.send_video_focus(n)?,

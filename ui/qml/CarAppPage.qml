@@ -96,6 +96,8 @@ Item {
         appId = "";
     }
     function back() {
+        if (views.length > 0 && views[views.length - 1].back())
+            return true;
         if (stack.length > 1) {
             pop(1);
             return true;

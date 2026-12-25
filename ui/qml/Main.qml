@@ -341,7 +341,15 @@ Window {
                 page: win.pages[win.section].item
                 tabs: win.section === "media" ? musicApps.list : messengers.list
                 currentTab: win.section === "media" ? win.shownMusic : win.shownMessenger
-                onTabChosen: id => win.section === "media" ? mediaPage.item.choose(id) : win.openMessenger(id)
+                onTabChosen: id => {
+                    if (win.section === "media") {
+                        mediaPage.item.choose(id);
+                    } else {
+                        // The messages place opens the one chosen last.
+                        messengers.choose(id);
+                        win.openMessenger(id);
+                    }
+                }
                 onBack: win.back()
                 onOpenMedia: {
                     win.show("media");
@@ -396,6 +404,7 @@ Window {
                     active: visible
                     sourceComponent: AppChooser {
                         title: i18nc("@title section", "Messages")
+                        note: i18nc("@info", "This place opens the application you chose last.")
                         model: messengers.list
                         onChosen: id => {
                             messengers.choose(id);
@@ -488,7 +497,10 @@ Window {
     Loader {
         active: layerShell && car.activeApp !== ""
         sourceComponent: ProjectionRail {
-            onOpenMessenger: id => win.openMessenger(id)
+            onOpenMessenger: id => {
+                messengers.choose(id);
+                win.openMessenger(id);
+            }
         }
     }
 }

@@ -8,8 +8,8 @@
 #include <QObject>
 #include <QVariantMap>
 
-class Sims;
-struct Sim;
+#include "sims.h"
+
 
 /// Voice calls through ModemManager (system bus): the current call,
 /// dialling, answering and hanging up. Call audio is routed by the phone
@@ -84,6 +84,8 @@ private:
     bool m_active = false;
     QStringList m_modems;
     Sims *m_sims;
+    /// SIMs found by the current search, while their identifiers are read.
+    QList<Sim> m_reading;
     // Answers to an earlier search for modems are dropped.
     int m_search = 0;
     QHash<QString, Call> m_calls;

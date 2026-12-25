@@ -16,6 +16,19 @@ struct Sim {
     QString operatorName;
     /// The modem can make calls now.
     bool voice = false;
+    /// False for a modem without a SIM (emergency calls only).
+    bool card = false;
+    /// Reception as ModemManager reports it: MMModemState, percent and the
+    /// mask of MMModemAccessTechnology.
+    int state = 0;
+    int signal = 0;
+    uint technologies = 0;
+
+    bool registered() const { return state >= 8; }
+    /// The data connection goes through this SIM.
+    bool connected() const { return state == 11; }
+    /// Takes the reception from properties of the modem; true if it changed.
+    bool readReception(const QVariantMap &modem);
 };
 
 /// The SIMs in the phone and which of them a call or message goes through.
@@ -29,6 +42,7 @@ public:
     explicit Sims(QObject *parent = nullptr);
 
     void set(QList<Sim> sims);
+    void updateReception(const QString &modem, const QVariantMap &properties);
     const QList<Sim> &list() const { return m_sims; }
     bool several() const { return m_sims.size() > 1; }
     bool inserted(const QString &id) const;
@@ -52,6 +66,7 @@ public:
 Q_SIGNALS:
     /// The SIMs, their icons or the default SIM changed.
     void changed();
+    void receptionChanged();
 
 private:
     const Sim *defaultEntry() const;

@@ -33,8 +33,6 @@ public:
     Q_INVOKABLE bool launchApp(const QString &appId);
     /// The listed applications of the category "messaging": id, name, icon.
     QVariantList messaging() const;
-    /// All of them, whatever "do not disturb" says (for the settings).
-    static QVariantList installedMessaging();
 
 Q_SIGNALS:
     void countChanged();

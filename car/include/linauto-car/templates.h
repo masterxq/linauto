@@ -122,6 +122,23 @@ public:
     Section &add(const Row &row);
 };
 
+/// An account whose content a list can show. An empty id stands for all
+/// accounts together.
+class Account : public detail::Builder<Account>
+{
+public:
+    Account(const QString &id, const QString &title);
+    Account &icon(const QString &name) { return set(QStringLiteral("icon"), name); }
+    /// What is new in it.
+    Account &count(uint n) { return set(QStringLiteral("count"), n); }
+};
+
+/// A place to jump to in a long list: a letter and the first row with it.
+struct IndexEntry {
+    QString title;
+    uint offset = 0;
+};
+
 /// "list", also "media-browse" and the results of "search".
 class ListTemplate : public detail::Builder<ListTemplate>
 {
@@ -139,6 +156,13 @@ public:
     /// More rows than the template holds: the host fetches them with
     /// GetItems(path, list, offset, count). total 0: unknown.
     ListTemplate &paged(const QString &list, uint total = 0);
+    /// The same for long lists in the order of the index: the host shows
+    /// the letters, jumps to them and fetches only what is seen.
+    ListTemplate &paged(const QString &list, uint total, const QList<IndexEntry> &index);
+    /// The accounts to choose from and the one this list shows. The host
+    /// remembers the choice and sends it with every request (Context
+    /// "account"); with fewer than two accounts it shows nothing.
+    ListTemplate &accounts(const QList<Account> &accounts, const QString &current);
 
 protected:
     ListTemplate(const QString &type, const QString &title);

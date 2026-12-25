@@ -42,6 +42,7 @@ impl PhoneConfig {
                 sensor_type::SPEED,
                 sensor_type::GEAR,
                 sensor_type::PARKING_BRAKE,
+                sensor_type::FUEL,
             ],
             probe_sensors: Vec::new(),
         }
@@ -168,6 +169,8 @@ pub enum SensorEvent {
     Speed { speed_e3: i32 },
     Gear(i32),
     ParkingBrake(bool),
+    /// Fuel or charge in percent and the range in kilometres.
+    Fuel { level: Option<i32>, range: Option<i32> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -878,6 +881,9 @@ impl PhoneSession {
                 }
                 for g in b.gear {
                     ev.push(Event::Sensor(SensorEvent::Gear(g.value)));
+                }
+                for f in b.fuel {
+                    ev.push(Event::Sensor(SensorEvent::Fuel { level: f.level, range: f.range }));
                 }
                 for p in b.parking_brake {
                     ev.push(Event::Sensor(SensorEvent::ParkingBrake(p.value)));

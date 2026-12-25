@@ -57,6 +57,7 @@ Sent with every `GetScreen` and published as `org.linauto.Host1.Context`:
 | `limits` | a{sv} | as in Hello |
 | `width_class` | s | `wide` (main list and detail side by side) or `narrow` |
 | `driver_side` | s | `left` or `right` |
+| `account` | s | only in `GetScreen`: the account the user chose in this application ([templates.md](templates.md#accounts)); missing: all of them |
 
 Speed, gear and position are not passed to applications.
 

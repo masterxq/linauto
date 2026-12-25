@@ -8,10 +8,14 @@ use zbus::object_server::SignalEmitter;
 pub const BUS_NAME: &str = "org.linauto.Car";
 pub const OBJECT_PATH: &str = "/org/linauto/Car";
 
+/// Technical details of making the pictures, by name.
+pub type Details = std::collections::HashMap<String, zbus::OwnedVariant>;
+
 pub enum Command {
     ShowHome,
     Back,
     Activate(String, oneshot::Sender<bool>),
+    Diagnostics(oneshot::Sender<Details>),
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -87,6 +91,14 @@ impl CarIface {
             return false;
         }
         rx.await.unwrap_or(false)
+    }
+
+    /// Technical details of how the pictures are made, for display. The
+    /// entries are not a stable interface.
+    async fn diagnostics(&self) -> Details {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::Diagnostics(tx));
+        rx.await.unwrap_or_default()
     }
 
     #[zbus(property)]

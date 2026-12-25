@@ -289,6 +289,10 @@ impl Router {
         }
     }
 
+    pub fn mic_open(&self) -> bool {
+        self.mic_open
+    }
+
     pub fn mic_channel(&self) -> Option<u8> {
         self.mic_channel
     }

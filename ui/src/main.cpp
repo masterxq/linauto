@@ -8,6 +8,7 @@
 #include "carvoice.h"
 #include "carapps.h"
 #include "contacts.h"
+#include "diagnostics.h"
 #include "host.h"
 #include "hostinterface.h"
 #include "media.h"
@@ -22,6 +23,7 @@
 #include "speechinput.h"
 #include "speechoutput.h"
 #include "telephony.h"
+#include "vitals.h"
 #include "voice.h"
 
 #include <KLocalizedQmlContext>
@@ -292,6 +294,12 @@ int main(int argc, char **argv)
     HostInterface hostInterface(&host, &session, &carApps);
     hostInterface.registerOn(QDBusConnection::sessionBus());
 
+    Vitals vitals(&session, telephony.sims());
+    const auto follow = [&host, &vitals] { vitals.setActive(host.active()); };
+    QObject::connect(&host, &Host::activeChanged, &vitals, follow);
+    follow();
+    Diagnostics diagnostics(&session);
+
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);
     engine.addImageProvider(QStringLiteral("contact"), new ContactImages(&host));
@@ -311,6 +319,8 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("host"), &host);
     ctx->setContextProperty(QStringLiteral("voice"), &voice);
     ctx->setContextProperty(QStringLiteral("carVoice"), &carVoice);
+    ctx->setContextProperty(QStringLiteral("vitals"), &vitals);
+    ctx->setContextProperty(QStringLiteral("diagnostics"), &diagnostics);
     ctx->setContextProperty(QStringLiteral("hostInterface"), &hostInterface);
     engine.load(QUrl(QStringLiteral("qrc:/linauto/Main.qml")));
     if (engine.rootObjects().isEmpty())

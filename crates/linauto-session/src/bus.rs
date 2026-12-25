@@ -20,6 +20,10 @@ pub struct State {
     pub night_mode: bool,
     pub driving_status: i32,
     pub audio_focus: i32,
+    /// Charge or fuel level in percent, if the car reports it.
+    pub charge: Option<i32>,
+    /// Range in kilometres, if the car reports it.
+    pub range: Option<i32>,
     /// "Do not disturb" of the phone is on: no messages, calls, contacts
     /// or notification sounds in the car.
     pub do_not_disturb: bool,
@@ -54,6 +58,7 @@ struct SessionIface {
     state: State,
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
     settings: watch::Sender<u64>,
+    details: crate::details::Shared,
 }
 
 #[interface(name = "org.linauto.Session1")]
@@ -95,6 +100,25 @@ impl SessionIface {
         self.state.driving_status
     }
 
+    /// Charge or fuel level of the car in percent, -1 if it does not
+    /// report it.
+    #[zbus(property)]
+    fn charge(&self) -> i32 {
+        self.state.charge.unwrap_or(-1)
+    }
+
+    /// Range of the car in kilometres, -1 if it does not report it.
+    #[zbus(property)]
+    fn range(&self) -> i32 {
+        self.state.range.unwrap_or(-1)
+    }
+
+    /// Technical details of the connection for display, empty without a
+    /// car. The entries are not a stable interface.
+    fn diagnostics(&self) -> std::collections::HashMap<String, zbus::OwnedVariant> {
+        self.details.lock().unwrap().as_ref().map(|d| d.map()).unwrap_or_default()
+    }
+
     /// "Do not disturb" of the phone; the car shows no messages, calls or
     /// contacts and plays no notification sounds while it is on.
     #[zbus(property)]
@@ -118,8 +142,9 @@ pub async fn serve(
     mut state: watch::Receiver<State>,
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
     settings: watch::Sender<u64>,
+    details: crate::details::Shared,
 ) -> Result<Connection> {
-    let iface = SessionIface { state: state.borrow().clone(), requests, settings };
+    let iface = SessionIface { state: state.borrow().clone(), requests, settings, details };
     let conn = zbus::connection::Builder::session().name(BUS_NAME).serve_at(OBJECT_PATH, iface).build().await?;
     let c = conn.clone();
     tokio::spawn(async move {
@@ -146,6 +171,12 @@ pub async fn serve(
             }
             if old.driving_status != new.driving_status {
                 let _ = i.driving_status_changed(e).await;
+            }
+            if old.charge != new.charge {
+                let _ = i.charge_changed(e).await;
+            }
+            if old.range != new.range {
+                let _ = i.range_changed(e).await;
             }
             if old.do_not_disturb != new.do_not_disturb {
                 let _ = i.do_not_disturb_changed(e).await;

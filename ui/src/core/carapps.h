@@ -88,6 +88,7 @@ public:
     /// Raw template cached for a path (shown at once when opened again).
     QVariant cached(const QString &path) const { return m_cache.value(path); }
     void cache(const QString &path, const QVariant &raw);
+    void forgetCache() { m_cache.clear(); m_cacheOrder.clear(); }
     /// Automatic refreshes are held back while the application does not
     /// answer.
     bool acceptsRefresh() const { return m_state != Unresponsive && m_state != Failed; }
@@ -182,8 +183,13 @@ public:
     /// An action of the template; row: the row it belongs to.
     Q_INVOKABLE void activate(const QString &action, const QString &row = {}, const QVariant &value = {});
     Q_INVOKABLE void submitText(const QString &field, const QString &text);
+    /// Shows the list for another of its accounts; kept for the next time.
+    Q_INVOKABLE void chooseAccount(const QString &id);
     /// Next page of a paged list.
     Q_INVOKABLE void loadMore();
+    /// Row of a list with an index, empty while it is fetched
+    /// (itemsChanged follows).
+    Q_INVOKABLE QVariantMap item(int index);
 
     /// The application changed this screen.
     void invalidate();
@@ -200,8 +206,12 @@ Q_SIGNALS:
     /// The checked result of an action (CarTemplate::result) or a toast
     /// with an error.
     void result(const QVariantMap &result);
+    /// Rows of a list with an index arrived.
+    void itemsChanged(int first, int count);
 
 private:
+    void fetchItems();
+    void storeItems(int offset, const QVariantList &raw);
     void fetch();
     void apply(const QVariant &raw);
     void handleResult(const QVariant &raw);
@@ -214,6 +224,11 @@ private:
     QVariant m_raw;
     QVariantList m_extraRows;
     int m_extraHidden = 0;
+    // List with an index: the rows by position, the pages wanted, the
+    // newest last, and whether one is being fetched.
+    QHash<int, QVariantMap> m_items;
+    QList<int> m_wantedPages;
+    bool m_fetchingItems = false;
     QVariantMap m_content;
     bool m_loading = false;
     bool m_slow = false;
@@ -289,6 +304,9 @@ public:
     int count() const { return m_shown.size(); }
 
     QVariantMap context() const;
+    /// The context for one application: with the account chosen in it.
+    QVariantMap contextFor(const QString &appId) const;
+    void setAccount(const QString &appId, const QString &account);
     QVariantMap helloArgs() const;
     QString frontApp() const { return m_frontApp; }
     void setFrontApp(const QString &appId);

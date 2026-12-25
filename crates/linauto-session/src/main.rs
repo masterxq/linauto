@@ -13,6 +13,7 @@ mod bluetooth;
 mod bus;
 mod capture;
 mod config;
+mod details;
 #[cfg(feature = "pipewire")]
 mod defaultsink;
 mod daylight;
@@ -33,6 +34,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use linauto_ipc::update;
 use linauto_ipc::{ToCompositor, ToSession, TouchAction};
 use linauto_protocol::ids::{self, keycode, touch_action, video_focus};
 use linauto_protocol::phone::{Event, InputEvent, PhoneConfig, PhoneSession, SensorEvent, VideoModeInfo};
@@ -91,7 +93,7 @@ fn main() -> ExitCode {
         ensure_identity(&cfg)?;
         run(cfg, opts).await
     }) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             log::error!("{e:#}");
             ExitCode::FAILURE
@@ -341,6 +343,9 @@ struct Shared {
     /// The car asked for the cable but did not come over it: it is left
     /// on Wi-Fi until the cable is unplugged.
     cable_failed: bool,
+    /// Technical details of the connection for the user interface.
+    details: details::Shared,
+    drive: details::Drive,
 }
 
 impl Shared {
@@ -355,11 +360,12 @@ impl Shared {
     }
 }
 
-async fn run(cfg: Config, opts: Options) -> Result<()> {
+async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     let (state_tx, state_rx) = watch::channel(bus::State::default());
     let (req_tx, req_rx) = mpsc::unbounded_channel();
     let (settings_tx, settings_rx) = watch::channel(0u64);
-    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx).await {
+    let details = details::Shared::default();
+    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx, details.clone()).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::warn!("session bus not available: {e}");
@@ -382,7 +388,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default() };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -392,7 +398,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
                 sh.unlocked_once = true;
             }
             let (rd, wr) = transport::tcp(address).await?;
-            session(&cfg, &opts, &mut sh, rd, wr, None, None, false, format!("transport tcp {address}")).await
+            session(&cfg, &opts, &mut sh, rd, wr, None, None, false, format!("transport tcp {address}")).await.map(|_| ExitCode::SUCCESS)
         }
         Transport::TcpListen { address } => listen_service(&cfg, &opts, &mut sh, *address).await,
         Transport::Usb { socket } => {
@@ -405,7 +411,7 @@ async fn run(cfg: Config, opts: Options) -> Result<()> {
 /// Serves cars that a relay connects to a loopback address, one after the
 /// other. Other addresses are refused: the relay is a program on this
 /// device, and the port would accept anybody on the network.
-async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: std::net::SocketAddr) -> Result<()> {
+async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: std::net::SocketAddr) -> Result<ExitCode> {
     anyhow::ensure!(address.ip().is_loopback(), "tcp-listen: {address} is not a loopback address");
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -414,8 +420,9 @@ async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: 
     loop {
         let (s, peer) = tokio::select! {
             r = listener.accept() => r?,
-            _ = sigterm.recv() => return Ok(()),
-            _ = sigint.recv() => return Ok(()),
+            _ = new_version() => return Ok(ExitCode::from(update::RESTART)),
+            _ = sigterm.recv() => return Ok(ExitCode::SUCCESS),
+            _ = sigint.recv() => return Ok(ExitCode::SUCCESS),
         };
         sh.note_lock_state();
         if !sh.gate_open(cfg) {
@@ -429,10 +436,19 @@ async fn listen_service(cfg: &Config, opts: &Options, sh: &mut Shared, address: 
             log::warn!("session ended: {e:#}");
         }
         if opts.duration.is_some() {
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         log::info!("waiting for a car on {address}");
     }
+}
+
+/// Returns when a new version of the program is installed. The service then
+/// ends and is started again; only waited for while no car is connected.
+async fn new_version() {
+    while !update::installed() {
+        tokio::time::sleep(update::EVERY).await;
+    }
+    log::info!("a new version is installed, restarting");
 }
 
 /// Next car that is connected over its Wi-Fi; never if that is off.
@@ -488,7 +504,7 @@ async fn usb_service(
     sh: &mut Shared,
     socket: &std::path::Path,
     mut wireless: Option<wireless::Wireless>,
-) -> Result<()> {
+) -> Result<ExitCode> {
     use linauto_ipc::usbd::{FromUsbd, ToUsbd};
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -505,16 +521,22 @@ async fn usb_service(
                     warned = true;
                 }
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(5)) => continue,
-                    offer = next_wireless(&mut wireless) => {
-                        wireless_session(cfg, opts, sh, offer, None).await;
-                        if opts.duration.is_some() {
-                            return Ok(());
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                        if update::installed() {
+                            log::info!("a new version is installed, restarting");
+                            return Ok(ExitCode::from(update::RESTART));
                         }
                         continue;
                     }
-                    _ = sigterm.recv() => return Ok(()),
-                    _ = sigint.recv() => return Ok(()),
+                    offer = next_wireless(&mut wireless) => {
+                        wireless_session(cfg, opts, sh, offer, None).await;
+                        if opts.duration.is_some() {
+                            return Ok(ExitCode::SUCCESS);
+                        }
+                        continue;
+                    }
+                    _ = sigterm.recv() => return Ok(ExitCode::SUCCESS),
+                    _ = sigint.recv() => return Ok(ExitCode::SUCCESS),
                 }
             }
         };
@@ -589,8 +611,8 @@ async fn usb_service(
                                 if wait && r.is_err() && !sh.car_discovered && opts.duration.is_none() {
                                     tokio::select! {
                                         _ = wait_detached(&usbd) => {}
-                                        _ = sigterm.recv() => return Ok(()),
-                                        _ = sigint.recv() => return Ok(()),
+                                        _ = sigterm.recv() => return Ok(ExitCode::SUCCESS),
+                                        _ = sigint.recv() => return Ok(ExitCode::SUCCESS),
                                     }
                                 }
                             }
@@ -600,7 +622,7 @@ async fn usb_service(
                         let _ = usbd.send(&ToUsbd::Ended);
                         cable_hold = Some(0);
                         if opts.duration.is_some() {
-                            return Ok(());
+                            return Ok(ExitCode::SUCCESS);
                         }
                     }
                     Some((FromUsbd::Detached | FromUsbd::Asked, _)) => {}
@@ -622,7 +644,7 @@ async fn usb_service(
                     }
                     wireless_session(cfg, opts, sh, offer, Some(&usbd)).await;
                     if opts.duration.is_some() {
-                        return Ok(());
+                        return Ok(ExitCode::SUCCESS);
                     }
                     if sh.to_cable {
                         if let Some(w) = &wireless {
@@ -661,6 +683,9 @@ async fn usb_service(
                         }
                     }
                 }
+                // Not while a cable used for the car is still plugged in:
+                // what is known about it would be lost.
+                _ = new_version(), if cable_hold.is_none() && !sh.cable_failed => return Ok(ExitCode::from(update::RESTART)),
                 _ = async { sh.lock.as_mut().unwrap().changed().await }, if sh.lock.is_some() => {
                     sh.note_lock_state();
                     let r = sh.gate_open(cfg);
@@ -669,8 +694,8 @@ async fn usb_service(
                         usbd.send(&ToUsbd::Ready(r))?;
                     }
                 }
-                _ = sigterm.recv() => return Ok(()),
-                _ = sigint.recv() => return Ok(()),
+                _ = sigterm.recv() => return Ok(ExitCode::SUCCESS),
+                _ = sigint.recv() => return Ok(ExitCode::SUCCESS),
             }
         }
     }
@@ -708,6 +733,9 @@ async fn session(
     let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, cable_watch, wait_for_car, cap.as_ref()).await;
     if let Some(c) = cap {
         capture::finish(&c, &r);
+    }
+    if sh.details.lock().unwrap().take().is_some() {
+        sh.drive.ended(Instant::now());
     }
     let dnd = *sh.dnd.borrow();
     sh.state_tx.send_modify(|s| *s = bus::State { do_not_disturb: dnd, ..bus::State::default() });
@@ -762,6 +790,7 @@ async fn session_inner(
     let mut inhibitor = None;
     let mut pinger: Option<ping::Pinger> = None;
     let mut daylight = daylight::Daylight::new(started);
+    let mut sent = 0u64;
 
     loop {
         if sh.car_spoke && inhibitor.is_none() {
@@ -884,6 +913,19 @@ async fn session_inner(
                 if let Some(p) = pinger.as_mut().filter(|_| closing_since.is_none()) {
                     p.tick(&mut phone)?;
                 }
+                if let Some(d) = sh.details.lock().unwrap().as_mut() {
+                    d.sent = sent;
+                    d.microphone_open = router.as_ref().is_some_and(|r| r.mic_open());
+                    d.night_source = daylight.source();
+                    if let Some(v) = video.as_ref() {
+                        d.pictures = v.stream.pictures;
+                        d.dropped = v.stream.dropped;
+                        d.in_flight = phone.media_unacked(v.stream.channel);
+                        d.picture = (v.mode.width, v.mode.height);
+                        d.visible = (v.mode.width - v.mode.width_margin, v.mode.height - v.mode.height_margin);
+                        d.fps = v.mode.fps.min(cfg.video.max_fps);
+                    }
+                }
                 if let Some(v) = video.as_mut() {
                     if v.source.is_none() && v.source_since.elapsed() >= SOURCE_RESTART {
                         v.source_since = Instant::now();
@@ -968,6 +1010,13 @@ async fn session_inner(
                         s.car_name = name.trim().to_string();
                         s.car_keys = keys;
                     });
+                    let transport = match (&cfg.transport, usbd.is_some(), sh.over_wifi) {
+                        (_, true, _) => "usb",
+                        (_, _, true) => "wifi",
+                        _ => "tcp",
+                    };
+                    let reconnects = sh.drive.connected(Instant::now());
+                    *sh.details.lock().unwrap() = Some(details::Details::new(transport, reconnects, &services));
 
                     if let (Some(vs), Some(c)) = (&services.video, cap) {
                         if cfg.capture.video_seconds > 0 {
@@ -1134,6 +1183,20 @@ async fn session_inner(
                             });
                         }
                     }
+                    SensorEvent::Fuel { level, range } => {
+                        // Each value counts until the car sends another one.
+                        let level = level.filter(|l| (0..=100).contains(l));
+                        let range = range.filter(|r| *r >= 0);
+                        state_tx.send_if_modified(|st| {
+                            let new = (level.or(st.charge), range.or(st.range));
+                            let changed = new != (st.charge, st.range);
+                            if st.charge.is_none() && st.range.is_none() && changed {
+                                log::info!("the car reports its charge or fuel: {level:?} percent, range {range:?} km");
+                            }
+                            (st.charge, st.range) = new;
+                            changed
+                        });
+                    }
                     other => log::debug!("sensor {other:?}"),
                 },
                 Event::PingAnswered { timestamp } => {
@@ -1176,7 +1239,7 @@ async fn session_inner(
                 }
             }
         }
-        flush(&mut phone, wr, cap).await?;
+        sent += flush(&mut phone, wr, cap).await?;
     }
 }
 
@@ -1191,7 +1254,7 @@ fn media_action(code: u32) -> Option<media::Action> {
     })
 }
 
-async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer, cap: Option<&linauto_capture::CarCapture>) -> Result<()> {
+async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer, cap: Option<&linauto_capture::CarCapture>) -> Result<u64> {
     let out = phone.take_output();
     if !out.is_empty() {
         if let Some(c) = cap {
@@ -1200,7 +1263,7 @@ async fn flush(phone: &mut PhoneSession, wr: &mut transport::Writer, cap: Option
         wr.write_all(&out).await.context("writing to car")?;
         wr.flush().await?;
     }
-    Ok(())
+    Ok(out.len() as u64)
 }
 
 fn forward_input(ev: InputEvent, touch: Option<(u32, u32)>, src: &video::VideoSource) {

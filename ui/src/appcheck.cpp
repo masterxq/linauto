@@ -154,6 +154,59 @@ public:
             out << "  note: image " << id << " is much larger than asked for (192 px)" << Qt::endl;
     }
 
+    /// Every account a list offers must be answered with its own list.
+    void checkAccounts(const QString &path, const QVariantMap &screen)
+    {
+        const QVariantMap accounts = DBusTypes::plain(screen.value(QStringLiteral("accounts"))).toMap();
+        const QVariantList entries = DBusTypes::plain(accounts.value(QStringLiteral("entries"))).toList();
+        if (entries.isEmpty())
+            return;
+        QSet<QString> ids;
+        bool address = false;
+        for (const QVariant &v : entries) {
+            const QVariantMap entry = DBusTypes::plain(v).toMap();
+            const QString id = entry.value(QStringLiteral("id")).toString();
+            address |= entry.value(QStringLiteral("title")).toString().contains(QLatin1Char('@'));
+            if (ids.contains(id))
+                problem(QStringLiteral("%1: two accounts with the id \"%2\"").arg(path, id));
+            ids.insert(id);
+            QVariantMap ctx = context();
+            ctx.insert(QStringLiteral("account"), id);
+            const QDBusMessage reply = call(QStringLiteral("GetScreen"), {path, ctx}, 5000);
+            if (reply.type() == QDBusMessage::ErrorMessage) {
+                problem(QStringLiteral("%1, account \"%2\": %3 %4").arg(path, id, reply.errorName(), reply.errorMessage()));
+                continue;
+            }
+            const QVariantMap answer = DBusTypes::plain(reply.arguments().value(0)).toMap();
+            const QString current = DBusTypes::plain(answer.value(QStringLiteral("accounts"))).toMap().value(QStringLiteral("current")).toString();
+            if (current != id)
+                problem(QStringLiteral("%1: asked for the account \"%2\", got \"%3\"").arg(path, id, current));
+        }
+        if (!ids.contains(accounts.value(QStringLiteral("current")).toString()))
+            problem(QStringLiteral("%1: the current account is not among the entries").arg(path));
+        out << "  " << entries.size() << " accounts to choose from" << Qt::endl;
+        if (address)
+            out << "  note: an account is named by its address; others see the display too" << Qt::endl;
+    }
+
+    /// The index of a long list: ascending, inside the list.
+    void checkIndex(const QString &path, const QVariantMap &paged)
+    {
+        const QVariantList index = DBusTypes::plain(paged.value(QStringLiteral("index"))).toList();
+        if (index.isEmpty())
+            return;
+        const uint count = paged.value(QStringLiteral("count")).toUInt();
+        qint64 last = -1;
+        for (const QVariant &v : index) {
+            const QVariantMap entry = DBusTypes::plain(v).toMap();
+            const qint64 offset = entry.value(QStringLiteral("offset")).toUInt();
+            if (offset <= last || (count && offset >= count))
+                problem(QStringLiteral("%1: index entry \"%2\" at %3 is out of order or behind the end").arg(path, entry.value(QStringLiteral("title")).toString()).arg(offset));
+            last = offset;
+        }
+        out << "  index with " << index.size() << " entries" << Qt::endl;
+    }
+
     void run()
     {
         auto bus = QDBusConnection::sessionBus();
@@ -240,7 +293,9 @@ public:
                     out << "  GetItems: " << rows.size() << " rows, " << ms << " ms" << Qt::endl;
                     report(iw);
                 }
+                checkIndex(path, paged);
             }
+            checkAccounts(path, m);
             for (const QString &p : std::as_const(paths))
                 if (!seen.contains(p) && !queue.contains(p))
                     queue << p;

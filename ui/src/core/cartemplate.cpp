@@ -13,7 +13,7 @@ namespace CarTemplate
 QVariantMap Limits::map() const
 {
     return {{QStringLiteral("list_rows"), rowsPerPage}, {QStringLiteral("rows"), rows},           {QStringLiteral("grid_items"), rows},
-            {QStringLiteral("actions"), rowActions},    {QStringLiteral("tabs"), tabs},           {QStringLiteral("pane_rows"), paneRows},
+            {QStringLiteral("actions"), rowActions},    {QStringLiteral("tabs"), tabs}, {QStringLiteral("accounts"), accounts},           {QStringLiteral("pane_rows"), paneRows},
             {QStringLiteral("messages"), messages},     {QStringLiteral("stack_depth"), stackDepth}};
 }
 
@@ -353,10 +353,56 @@ void lists(const QVariantMap &m, QVariantMap &out, const Context &c)
     out.insert(K("empty"), clean(m.value(K("empty")), c.o.limits.line, false, &c, K("empty text")));
     out.insert(K("actions"), actions(m.value(K("actions")), c.o.limits.headerActions, c, K("header")));
     out.insert(K("floating"), actions(m.value(K("floating")), c.o.limits.floatingActions, c, K("floating")));
+    // The accounts the list can show. Their names are content: without them
+    // there is nothing to choose.
+    const QVariantMap accounts = map(m.value(K("accounts")));
+    if (!accounts.isEmpty() && c.o.visibility < CarPrivacy::Application) {
+        QVariantList entries;
+        QString current;
+        int real = 0;
+        const QVariant wanted = accounts.value(K("current"));
+        for (const QVariant &e : list(accounts.value(K("entries")))) {
+            if (entries.size() >= c.o.limits.accounts) {
+                c.warn(QStringLiteral("more than %1 accounts").arg(c.o.limits.accounts));
+                break;
+            }
+            const QVariantMap a = map(e);
+            // An empty id is the entry for all accounts together.
+            const QString accountId = id(a.value(K("id")), c.o.limits.id);
+            const QString title = clean(a.value(K("title")), 60, false, &c, K("account title"));
+            if (title.isEmpty()) {
+                c.warn(QStringLiteral("account without title"));
+                continue;
+            }
+            real += accountId.isEmpty() ? 0 : 1;
+            if (entries.isEmpty() || accountId == wanted.toString())
+                current = accountId;
+            entries << QVariantMap{{K("id"), accountId}, {K("title"), title}, {K("icon"), icon(a.value(K("icon")))}, {K("count"), a.value(K("count")).toUInt()}};
+        }
+        // One account: nothing to choose.
+        if (real > 1)
+            out.insert(K("accounts"), QVariantMap{{K("entries"), entries}, {K("current"), current}});
+    }
     const QVariantMap paged = map(m.value(K("paged")));
     const QString pagedList = id(paged.value(K("list")), c.o.limits.id);
-    if (!pagedList.isEmpty())
-        out.insert(K("paged"), QVariantMap{{K("list"), pagedList}, {K("total"), qMin(paged.value(K("count")).toUInt(), uint(c.o.limits.rows))}, {K("loaded"), total + hidden}});
+    if (!pagedList.isEmpty()) {
+        // With an index the host jumps in the list and fetches what is
+        // shown; such lists may be long.
+        QVariantList index;
+        const uint count = qMin(paged.value(K("count")).toUInt(), uint(c.o.limits.indexedRows));
+        for (const QVariant &e : list(paged.value(K("index")))) {
+            const QVariantMap m = map(e);
+            const uint offset = m.value(K("offset")).toUInt();
+            const QString title = clean(m.value(K("title")), 3, false, &c, K("index title"));
+            if (index.size() >= c.o.limits.indexEntries)
+                break;
+            if (offset < count && !title.isEmpty())
+                index << QVariantMap{{K("title"), title}, {K("offset"), offset}};
+        }
+        if (sections.size() > 1)
+            index.clear();
+        out.insert(K("paged"), QVariantMap{{K("list"), pagedList}, {K("index"), index}, {K("total"), index.isEmpty() ? qMin(count, uint(c.o.limits.rows)) : count}, {K("loaded"), total + hidden}});
+    }
 }
 
 QVariantMap conversation(const QVariantMap &m, QVariantMap out, const Context &c)

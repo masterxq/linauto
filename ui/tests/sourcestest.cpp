@@ -2,7 +2,9 @@
 #include "callhistory.h"
 #include "contacts.h"
 #include "phonenumber.h"
+#include "sims.h"
 #include "sms.h"
+#include "vitals.h"
 
 #include <QTest>
 
@@ -70,6 +72,48 @@ private Q_SLOTS:
         r = DialerCallHistory::fromDBus(QVariantList{failed});
         QVERIFY(r.unanswered);
         QVERIFY(!r.missed);
+    }
+
+    void receptionOfTheSims()
+    {
+        const auto sim = [](int slot, int state, int signal, uint technologies, bool card = true) {
+            Sim s;
+            s.modem = QStringLiteral("/modem/%1").arg(slot);
+            s.slot = slot;
+            s.card = card;
+            s.state = state;
+            s.signal = signal;
+            s.technologies = technologies;
+            return s;
+        };
+        constexpr uint Lte = 1u << 14, Nr = 1u << 15;
+        Sims sims;
+        // No SIM; a modem for emergency calls alone is none.
+        QVERIFY(Vitals::shownSims(sims).isEmpty());
+        sims.set({sim(1, 8, 70, Lte, false)});
+        QVERIFY(Vitals::shownSims(sims).isEmpty());
+        // One SIM
+        sims.set({sim(1, 11, 70, Lte)});
+        QVariantList shown = Vitals::shownSims(sims);
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.first().toMap().value(QStringLiteral("signal")).toInt(), 70);
+        QCOMPARE(shown.first().toMap().value(QStringLiteral("network")).toString(), QStringLiteral("4G"));
+        // Two in the order of the slots; only the data connection is named.
+        sims.set({sim(2, 11, 60, Lte | Nr), sim(1, 8, 80, Lte)});
+        shown = Vitals::shownSims(sims);
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(shown.first().toMap().value(QStringLiteral("signal")).toInt(), 80);
+        QCOMPARE(shown.first().toMap().value(QStringLiteral("network")).toString(), QString());
+        QCOMPARE(shown.last().toMap().value(QStringLiteral("network")).toString(), QStringLiteral("5G"));
+        // Without a network there is no reception.
+        sims.updateReception(QStringLiteral("/modem/1"), {{QStringLiteral("State"), 6}});
+        QCOMPARE(Vitals::shownSims(sims).first().toMap().value(QStringLiteral("signal")).toInt(), 0);
+        // More than two are not supported.
+        sims.set({sim(1, 8, 10, Lte), sim(2, 8, 20, Lte), sim(3, 8, 30, Lte)});
+        QCOMPARE(Vitals::shownSims(sims).size(), 2);
+        QCOMPARE(Vitals::networkName(1u << 9), QStringLiteral("3G"));
+        QCOMPARE(Vitals::networkName(1u << 4), QStringLiteral("2G"));
+        QCOMPARE(Vitals::networkName(0), QString());
     }
 
     void replySims()

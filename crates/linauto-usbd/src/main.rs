@@ -25,6 +25,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use linauto_ipc::update;
 use linauto_ipc::usbd::{self as proto, CarStrings, FromUsbd, ToUsbd};
 
 use config::{Config, Mode};
@@ -102,14 +103,14 @@ fn main() -> ExitCode {
     let r = parse_args().and_then(|(path, cleanup)| {
         let cfg = Config::load(path.as_deref())?;
         if cleanup {
-            cleanup_all(&cfg)
+            cleanup_all(&cfg).map(|_| ExitCode::SUCCESS)
         } else {
             start_capture(&cfg);
-            run(cfg)
+            return run(cfg);
         }
     });
     match r {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             log::error!("{e:#}");
             ExitCode::FAILURE
@@ -572,10 +573,10 @@ impl Service {
     }
 }
 
-fn run(cfg: Config) -> Result<()> {
+fn run(cfg: Config) -> Result<ExitCode> {
     if cfg.mode == Mode::Off {
         log::info!("disabled in the configuration");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     block_signals();
     let (tx, rx) = mpsc::channel();
@@ -595,7 +596,7 @@ fn run(cfg: Config) -> Result<()> {
             announced = true;
         }
         match rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(Event::Shutdown) => return Ok(()),
+            Ok(Event::Shutdown) => return Ok(ExitCode::SUCCESS),
             _ => continue,
         }
     };
@@ -608,7 +609,8 @@ fn run(cfg: Config) -> Result<()> {
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
     // The product name the normal gadget had before it was given ours.
     let mut system_product: Option<String> = None;
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<ExitCode> {
+        let mut code = ExitCode::SUCCESS;
         // Accessory gadget, ready but unbound.
         let accessory = Gadget::new(&cfg.accessory_gadget);
         let serial = if cfg.accessory.serial.is_empty() { gadget::serial(&system).unwrap_or_default() } else { cfg.accessory.serial.clone() };
@@ -694,9 +696,17 @@ fn run(cfg: Config) -> Result<()> {
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
                 },
-                None => match rx.recv() {
+                None => match rx.recv_timeout(update::EVERY) {
                     Ok(ev) => ev,
-                    Err(_) => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if svc.phase == Phase::Normal && update::installed() {
+                            log::info!("a new version is installed, restarting");
+                            code = ExitCode::from(update::RESTART);
+                            break;
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
                 },
             };
             let r = svc.handle(ev);
@@ -721,7 +731,7 @@ fn run(cfg: Config) -> Result<()> {
                 let _ = gadget::set_product(&system, p);
             }
         }
-        Ok(())
+        Ok(code)
     })();
     stop.stop();
     for t in threads {
@@ -732,5 +742,5 @@ fn run(cfg: Config) -> Result<()> {
     if let Err(e) = &result {
         log::error!("{e:#}");
     }
-    result.and(c)
+    c.and(result)
 }

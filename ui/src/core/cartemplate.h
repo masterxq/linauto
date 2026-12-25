@@ -22,6 +22,9 @@ struct Limits {
     int rowsPerPage = 50;
     /// Rows a list holds in total, including fetched pages.
     int rows = 1000;
+    /// Rows of a list with an index, and entries of the index.
+    int indexedRows = 100000;
+    int indexEntries = 40;
     int sections = 20;
     int rowActions = 2;
     int headerActions = 2;
@@ -29,6 +32,7 @@ struct Limits {
     int buttons = 2;
     int conversationActions = 4;
     int tabs = 4;
+    int accounts = 30;
     int paneRows = 8;
     int messages = 50;
     int stackDepth = 5;

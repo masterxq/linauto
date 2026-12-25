@@ -123,11 +123,6 @@ QVariantList AppModel::messaging() const
     return messagingOf(m_apps);
 }
 
-QVariantList AppModel::installedMessaging()
-{
-    return messagingOf(scan());
-}
-
 bool AppModel::launchApp(const QString &appId)
 {
     for (int i = 0; i < m_apps.size(); ++i) {

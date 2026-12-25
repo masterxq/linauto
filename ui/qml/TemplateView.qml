@@ -32,6 +32,10 @@ Item {
         function onResult(r) { tv.result(tv.screen, r) }
     }
 
+    // True if something open on the screen was closed.
+    function back() {
+        return !!(body.item && body.item.back && body.item.back());
+    }
     function tapRow(row) {
         if (!row.enabled)
             return;
@@ -44,6 +48,7 @@ Item {
     }
 
     Loader {
+        id: body
         anchors.fill: parent
         active: tv.hasContent
         sourceComponent: {

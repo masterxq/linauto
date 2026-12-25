@@ -7,6 +7,9 @@ After=graphical-session.target
 ExecStart=/usr/bin/linauto-session
 Restart=on-failure
 RestartSec=5
+# A new version is installed; asked for while no car is connected.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 
 [Install]
 WantedBy=graphical-session.target

@@ -22,6 +22,10 @@ class SessionState : public QObject
     Q_PROPERTY(int drivingStatus READ drivingStatus NOTIFY changed)
     /// True while the car restricts interaction (any driving status bit).
     Q_PROPERTY(bool restricted READ restricted NOTIFY changed)
+    /// Charge or fuel level (percent) and range (km) the car reports, -1
+    /// if it does not.
+    Q_PROPERTY(int charge READ charge NOTIFY changed)
+    Q_PROPERTY(int range READ range NOTIFY changed)
     /// "Do not disturb" of the phone, as the session reports it.
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY changed)
 
@@ -35,6 +39,8 @@ public:
     bool nightMode() const { return m_nightMode; }
     int drivingStatus() const { return m_drivingStatus; }
     bool restricted() const { return m_drivingStatus != 0; }
+    int charge() const { return m_charge; }
+    int range() const { return m_range; }
     bool doNotDisturb() const { return m_doNotDisturb; }
 
     Q_INVOKABLE void disconnectCar();
@@ -63,5 +69,7 @@ private:
     int m_density = 0;
     bool m_nightMode = false;
     int m_drivingStatus = 0;
+    int m_charge = -1;
+    int m_range = -1;
     bool m_doNotDisturb = false;
 };

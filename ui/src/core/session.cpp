@@ -70,6 +70,10 @@ void SessionState::apply(const QVariantMap &p)
         m_nightMode = p.value(QStringLiteral("NightMode")).toBool();
     if (p.contains(QStringLiteral("DrivingStatus")))
         m_drivingStatus = p.value(QStringLiteral("DrivingStatus")).toInt();
+    if (p.contains(QStringLiteral("Charge")))
+        m_charge = p.value(QStringLiteral("Charge")).toInt();
+    if (p.contains(QStringLiteral("Range")))
+        m_range = p.value(QStringLiteral("Range")).toInt();
     if (p.contains(QStringLiteral("DoNotDisturb")))
         m_doNotDisturb = p.value(QStringLiteral("DoNotDisturb")).toBool();
     Q_EMIT changed();

@@ -9,6 +9,8 @@ Rectangle {
     // A messenger is shown (the SMS section, the chooser, or an application
     // of the category "messaging").
     property bool messengerShown: false
+    /// The clock as shown.
+    readonly property string time: clock.text
     signal chosen(string name)
     width: Theme.px(120)
     color: Theme.rail
@@ -33,25 +35,12 @@ Rectangle {
             isMask: button.mask
             color: button.on ? Theme.accentText : Theme.railText
         }
-        Rectangle {
-            visible: button.badge > 0
+        UnreadBadge {
+            count: button.badge
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: Theme.px(8)
             anchors.rightMargin: Theme.px(8)
-            height: Theme.px(30)
-            width: Math.max(height, badgeText.implicitWidth + Theme.px(16))
-            radius: height / 2
-            color: Theme.bad
-            Text {
-                textFormat: Text.PlainText
-                id: badgeText
-                anchors.centerIn: parent
-                text: button.badge > 99 ? "99+" : button.badge
-                color: "white"
-                font.pixelSize: Theme.px(20)
-                font.weight: Font.Bold
-            }
         }
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -82,6 +71,14 @@ Rectangle {
         RailButton { name: "media"; icon: "view-media-track" }
         RailButton { name: "apps"; icon: "view-list-icons" }
         Item { Layout.fillHeight: true }
+        // Battery and reception of the phone, as high as each other.
+        Row {
+            Layout.alignment: Qt.AlignHCenter
+            visible: rail.height > Theme.px(680)
+            spacing: Theme.px(9)
+            PhoneBattery { visible: vitals.battery >= 0; size: 25; level: vitals.battery; charging: vitals.charging }
+            Reception { size: 25; color: Theme.railText }
+        }
         Text {
             textFormat: Text.PlainText
             id: clock

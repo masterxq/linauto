@@ -35,6 +35,9 @@ Item {
                     return true;
         return false;
     }
+    // A list with an index: the rows are fetched by position as they come
+    // into view, and letters jump in it.
+    readonly property bool indexed: !!(c.paged && c.paged.index && c.paged.index.length > 0)
     readonly property bool split: !grid && hasPreview && width > Theme.px(1300)
     property string selectedId: ""
     property string previewPath: ""
@@ -65,6 +68,21 @@ Item {
         if (c.paged && !c.paged.end)
             view.screen.loadMore();
     }
+    readonly property var accounts: c.accounts ? c.accounts.entries : []
+    property bool choosing: false
+    function choose(id) {
+        choosing = false;
+        closePreview();
+        selectedId = "";
+        view.screen.chooseAccount(id);
+    }
+    // Back closes the open choice first.
+    function back() {
+        const open = choosing;
+        choosing = false;
+        return open;
+    }
+    onAccountsChanged: if (accounts.length === 0) choosing = false
     onSplitChanged: if (!split) { closePreview(); selectedId = ""; }
     Component.onDestruction: closePreview()
     Connections {
@@ -106,6 +124,17 @@ Item {
             }
         }
 
+        AccountBar {
+            Layout.fillWidth: true
+            visible: list.accounts.length > 0
+            // Its number would stick out from behind the open choice.
+            opacity: list.choosing ? 0 : 1
+            accounts: list.accounts
+            current: list.c.accounts ? list.c.accounts.current : ""
+            onChosen: id => list.choose(id)
+            onOpened: list.choosing = true
+        }
+
         // Header actions, unless the container shows them.
         RowLayout {
             Layout.alignment: Qt.AlignRight
@@ -138,9 +167,9 @@ Item {
                 ListView {
                     id: rows
                     anchors.fill: parent
-                    visible: !list.grid
+                    visible: !list.grid && !list.indexed
                     clip: true
-                    model: list.grid ? [] : list.entries
+                    model: list.grid || list.indexed ? [] : list.entries
                     onAtYEndChanged: if (atYEnd && count > 0) list.more()
                     delegate: Item {
                         id: entry
@@ -194,7 +223,7 @@ Item {
                 Flickable {
                     id: tiles
                     anchors.fill: parent
-                    visible: list.grid
+                    visible: list.grid && !list.indexed
                     clip: true
                     contentHeight: tileColumn.implicitHeight
                     onAtYEndChanged: if (atYEnd && list.rowCount > 0) list.more()
@@ -204,7 +233,7 @@ Item {
                         width: tiles.width
                         spacing: Theme.px(14)
                         Repeater {
-                            model: list.grid ? list.sections : []
+                            model: list.grid && !list.indexed ? list.sections : []
                             delegate: ColumnLayout {
                                 id: section
                                 required property var modelData
@@ -240,9 +269,65 @@ Item {
                     }
                 }
 
+                RowLayout {
+                    anchors.fill: parent
+                    visible: list.indexed
+                    spacing: Theme.px(16)
+                    GridView {
+                        id: long
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        readonly property int columns: list.grid ? Math.max(2, Math.floor(width / Theme.px(260))) : 1
+                        cellWidth: Math.floor(width / columns)
+                        cellHeight: list.grid ? Theme.px(316) : Theme.px(104)
+                        cacheBuffer: height
+                        reuseItems: true
+                        model: list.indexed ? list.c.paged.total : 0
+                        delegate: Item {
+                            id: cell
+                            required property int index
+                            property var rowData: ({})
+                            function load() { rowData = list.view.screen.item(index) }
+                            onIndexChanged: load()
+                            Component.onCompleted: load()
+                            Connections {
+                                target: list.view.screen
+                                function onItemsChanged(first, count) {
+                                    if (cell.index >= first && cell.index < first + count)
+                                        cell.load();
+                                }
+                            }
+                            width: GridView.view.cellWidth
+                            height: GridView.view.cellHeight
+                            TemplateTile {
+                                visible: list.grid
+                                anchors.fill: parent
+                                anchors.margins: Theme.px(8)
+                                rowData: cell.rowData
+                                onTapped: if (cell.rowData.id) list.tap(cell.rowData)
+                            }
+                            TemplateRow {
+                                visible: !list.grid
+                                anchors.fill: parent
+                                rowData: cell.rowData
+                                separator: cell.index > 0
+                                onTapped: if (cell.rowData.id) list.tap(cell.rowData)
+                                onAction: a => list.view.action(list.view.screen, a, cell.rowData.id)
+                            }
+                        }
+                    }
+                    LetterBar {
+                        Layout.fillHeight: true
+                        letters: list.indexed ? list.c.paged.index : []
+                        first: Math.max(0, long.indexAt(long.width / long.columns / 2, long.contentY + long.cellHeight * 0.6))
+                        onJump: offset => long.positionViewAtIndex(offset, GridView.Beginning)
+                    }
+                }
+
                 EmptyNote {
                     anchors.centerIn: parent
-                    visible: list.rowCount === 0
+                    visible: list.rowCount === 0 && !list.indexed
                     icon: (list.c.hidden || 0) > 0 ? "view-hidden" : (list.search ? "search" : "view-list-details")
                     text: (list.c.hidden || 0) > 0 ? i18nc("@info", "Content hidden")
                                                    : (list.c.empty || (list.search && !list.c.query ? "" : i18nc("@info", "Nothing here")))
@@ -277,6 +362,16 @@ Item {
                 }
             }
         }
+    }
+
+    AccountList {
+        anchors.fill: parent
+        z: 10
+        visible: list.choosing
+        accounts: list.accounts
+        current: list.c.accounts ? list.c.accounts.current : ""
+        onChosen: id => list.choose(id)
+        onClosed: list.choosing = false
     }
 
     // Floating actions

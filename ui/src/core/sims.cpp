@@ -3,8 +3,10 @@
 #include "simidentities.h"
 
 #include <KLocalizedString>
+#include <QDBusArgument>
 #include <algorithm>
 #include <limits>
+#include <tuple>
 
 Sims::Sims(QObject *parent)
     : QObject(parent)
@@ -19,6 +21,38 @@ void Sims::set(QList<Sim> sims)
     std::stable_sort(sims.begin(), sims.end(), [&order](const Sim &a, const Sim &b) { return order(a) < order(b); });
     m_sims = sims;
     Q_EMIT changed();
+}
+
+bool Sim::readReception(const QVariantMap &p)
+{
+    const auto before = std::tuple(state, signal, technologies);
+    if (p.contains(QStringLiteral("State")))
+        state = p.value(QStringLiteral("State")).toInt();
+    if (p.contains(QStringLiteral("AccessTechnologies")))
+        technologies = p.value(QStringLiteral("AccessTechnologies")).toUInt();
+    if (p.contains(QStringLiteral("SignalQuality"))) {
+        // (percent, recently taken)
+        const QVariant v = p.value(QStringLiteral("SignalQuality"));
+        uint percent = 0;
+        if (v.canConvert<QDBusArgument>()) {
+            const auto arg = v.value<QDBusArgument>();
+            bool recent = false;
+            arg.beginStructure();
+            arg >> percent >> recent;
+            arg.endStructure();
+        } else {
+            percent = v.toUInt();
+        }
+        signal = int(qMin(percent, 100u));
+    }
+    return before != std::tuple(state, signal, technologies);
+}
+
+void Sims::updateReception(const QString &modem, const QVariantMap &properties)
+{
+    for (Sim &s : m_sims)
+        if (s.modem == modem && s.readReception(properties))
+            Q_EMIT receptionChanged();
 }
 
 const Sim *Sims::find(const QString &id) const

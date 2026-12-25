@@ -45,10 +45,6 @@ public:
     /// The entry of id, empty if it is not offered.
     Q_INVOKABLE QVariantMap entry(const QString &id) const;
 
-    /// The messengers installed on the phone, for the settings: id, name,
-    /// icon. Does not need a car.
-    static QVariantList installed();
-
 Q_SIGNALS:
     void changed();
 

@@ -64,6 +64,10 @@ public:
     void setMessenger(const QString &id);
     QString musicApp() const;
     void setMusicApp(const QString &id);
+    /// The account an application showed last in the car; empty: all of them
+    /// or none chosen.
+    QString account(const QString &appId) const;
+    void setAccount(const QString &appId, const QString &account);
     bool resumeMusic() const;
     void setResumeMusic(bool on);
     bool voice() const;

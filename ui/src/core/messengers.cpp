@@ -115,33 +115,3 @@ QVariantMap Messengers::entry(const QString &id) const
             return e.toMap();
     return {};
 }
-
-QVariantList Messengers::installed()
-{
-    QVariantList list;
-    QStringList seen;
-    bool smsBuiltIn = true;
-    for (const CarAppInfo &info : CarAppInfo::scan()) {
-        if (!info.compatible)
-            continue;
-        // The SMS application with screens of its own replaces the
-        // built-in SMS section.
-        if (info.id == CarPrivacy::SmsApp)
-            smsBuiltIn = false;
-        if (!info.messaging())
-            continue;
-        seen << info.id;
-        list << item(info.id, QStringLiteral("template"), info.name, info.icon);
-    }
-    for (const QVariant &a : AppModel::installedMessaging()) {
-        QVariantMap e = a.toMap();
-        if (seen.contains(e.value(QStringLiteral("id")).toString()))
-            continue;
-        e.insert(QStringLiteral("kind"), QStringLiteral("projection"));
-        list << e;
-    }
-    if (smsBuiltIn)
-        list << smsItem();
-    sortByName(list);
-    return list;
-}

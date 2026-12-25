@@ -39,3 +39,9 @@ AppImage 1.0 AppImage.qml
 CarKeyboard 1.0 CarKeyboard.qml
 VoiceSheet 1.0 VoiceSheet.qml
 VoiceButton 1.0 VoiceButton.qml
+InfoCard 1.0 InfoCard.qml
+LetterBar 1.0 LetterBar.qml
+UnreadBadge 1.0 UnreadBadge.qml
+DiagnosticsPage 1.0 DiagnosticsPage.qml
+Reception 1.0 Reception.qml
+PhoneBattery 1.0 PhoneBattery.qml

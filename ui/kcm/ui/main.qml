@@ -48,17 +48,6 @@ KCM.SimpleKCM {
             onClicked: kcm.openVoice()
         }
         QQC2.ComboBox {
-            // With one messenger there is nothing to choose.
-            visible: kcm.messengers.length > 1
-            Kirigami.FormData.label: i18ndc("linauto", "@label", "Messages place in the car opens:")
-            textRole: "name"
-            valueRole: "id"
-            model: kcm.messengers
-            displayText: currentIndex < 0 ? i18ndc("linauto", "@item:inlistbox messenger", "Ask in the car") : currentText
-            currentIndex: count > 0 ? indexOfValue(kcm.settings.messenger) : -1
-            onActivated: kcm.settings.messenger = currentValue
-        }
-        QQC2.ComboBox {
             visible: kcm.musicApps.length > 1
             Kirigami.FormData.label: i18ndc("linauto", "@label", "Media in the car opens:")
             textRole: "name"

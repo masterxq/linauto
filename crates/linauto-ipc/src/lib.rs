@@ -4,6 +4,7 @@
 //! Each message is `u32 length (LE) | u8 type | payload`, where length
 //! counts type and payload. Integers are little endian.
 
+pub mod update;
 pub mod usbd;
 
 /// The name of this device on the network; cars are told the same name on

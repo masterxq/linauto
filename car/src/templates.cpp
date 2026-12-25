@@ -131,6 +131,28 @@ ListTemplate &ListTemplate::paged(const QString &list, uint total)
     return set(QStringLiteral("paged"), QVariantMap{{QStringLiteral("list"), list}, {QStringLiteral("count"), total}});
 }
 
+ListTemplate &ListTemplate::paged(const QString &list, uint total, const QList<IndexEntry> &index)
+{
+    QVariantList entries;
+    for (const IndexEntry &e : index)
+        entries << QVariantMap{{K_title, e.title}, {QStringLiteral("offset"), e.offset}};
+    return set(QStringLiteral("paged"), QVariantMap{{QStringLiteral("list"), list}, {QStringLiteral("count"), total}, {QStringLiteral("index"), entries}});
+}
+
+ListTemplate &ListTemplate::accounts(const QList<Account> &accounts, const QString &current)
+{
+    QVariantList entries;
+    for (const Account &a : accounts)
+        entries << a.map();
+    return set(QStringLiteral("accounts"), QVariantMap{{QStringLiteral("entries"), entries}, {QStringLiteral("current"), current}});
+}
+
+Account::Account(const QString &id, const QString &title)
+{
+    m.insert(QStringLiteral("id"), id);
+    m.insert(K_title, title);
+}
+
 MediaBrowseTemplate::MediaBrowseTemplate(const QString &title, bool grid)
     : ListTemplate(QStringLiteral("media-browse"), title)
 {

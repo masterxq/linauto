@@ -14,6 +14,7 @@ Limits of version 1.0 (also in `limits` of Hello):
 | sections | 20 |
 | actions per row / in the header / floating / buttons of pane and message / of a conversation | 2 / 2 / 2 / 2 / 4 |
 | tabs | 4 |
+| accounts | 30 |
 | pane rows | 8 |
 | messages of a conversation | the newest 50 |
 | stack depth | 5 (a push beyond replaces the top screen) |
@@ -33,9 +34,22 @@ Rows in sections, as a list (or, for media, a grid).
 | `floating` | actions | up to 2 buttons over the list |
 | `empty` | s | text while there are no rows |
 | `paged` | `{list: s, count: u}` | more rows than the template holds: the host calls `GetItems(path, list, offset, 50)` while the user scrolls (`count` 0: unknown; fewer rows than asked end the list) |
+| `paged.index` | `[{title: s, offset: u}]` | for long sorted lists: letters and the first row with each. The host shows the letters, jumps to them and fetches only the rows that are seen, by position; needs `count` and rows without sections, up to 100000 rows and 40 entries |
+| `accounts` | `{entries, current}` | accounts to choose from, see below |
 
 On wide displays rows with `preview` show the screen of that path beside the list (main list and detail,
 e.g. chats and the chosen chat); on narrow displays tapping such a row opens the path.
+
+### Accounts
+
+A list that holds the content of several accounts (mailboxes, servers) offers them in `accounts`:
+`entries` (`[{id: s, title: s, icon: s, count: u}]`, `count`: what is new) and `current`, the id of the one
+shown. An entry with an empty id, the first one, stands for all accounts together. The host draws the choice:
+side by side while they fit, else as a button that opens a list; with fewer than two accounts it draws nothing.
+It remembers the choice and sends it as `account` in the context of every `GetScreen`; the path stays the same.
+An application that does not know the account (any more) shows all of them and says so in `current`.
+`GetItems` has no context: put the account into the name of a paged list. Use the name the user gave the
+account rather than an address, others see the display too.
 
 ## media-browse
 

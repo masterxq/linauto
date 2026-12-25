@@ -46,16 +46,27 @@ fn is_night(latitude_e7: i32, longitude_e7: i32, now: SystemTime) -> Option<bool
 pub struct Daylight {
     next: Instant,
     reported: bool,
+    /// The sun was asked.
+    asked: bool,
 }
 
 impl Daylight {
     pub fn new(now: Instant) -> Self {
-        Self { next: now + GRACE, reported: false }
+        Self { next: now + GRACE, reported: false, asked: false }
     }
 
     /// The car reported the night mode; true for the first time.
     pub fn report(&mut self) -> bool {
         !std::mem::replace(&mut self.reported, true)
+    }
+
+    /// Who says whether it is night: "car", "sun" or nobody yet.
+    pub fn source(&self) -> &'static str {
+        match (self.reported, self.asked) {
+            (true, _) => "car",
+            (_, true) => "sun",
+            _ => "",
+        }
     }
 
     /// Night by a position of the car, if it is time to ask.
@@ -65,6 +76,7 @@ impl Daylight {
         }
         let night = is_night(latitude_e7, longitude_e7, clock)?;
         self.next = now + EVERY;
+        self.asked = true;
         Some(night)
     }
 }

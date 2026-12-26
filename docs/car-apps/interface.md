@@ -30,7 +30,7 @@ The host sends:
 | `host_version` | s | version of linauto-ui |
 | `locale` | s | BCP 47 language of the car user interface; the application translates its texts itself |
 | `templates` | as | template types the host draws |
-| `features` | as | `paging`, `keyboard` (text input while the car allows it) |
+| `features` | as | `paging`, `keyboard` (text input while the car allows it), `completions` ([completions](templates.md#completions) while typing) |
 | `limits` | a{sv} | `list_rows` (rows per page), `rows`, `grid_items`, `actions` (per row), `tabs`, `pane_rows`, `messages`, `stack_depth` |
 | `display` | a{sv} | `width_dp`, `height_dp`, `density`, `wide` (b) |
 

@@ -573,6 +573,15 @@ void CarScreen::recheck()
         content.insert(QStringLiteral("sections"), sections);
         content.insert(QStringLiteral("hidden"), content.value(QStringLiteral("hidden")).toInt() + m_extraHidden);
     }
+    if (content.contains(QStringLiteral("completions"))) {
+        // Another answer for the same text does not move what is shown.
+        const QVariantMap before = m_content.value(QStringLiteral("completions")).toMap();
+        QVariantMap c = content.value(QStringLiteral("completions")).toMap();
+        const bool same = before.value(QStringLiteral("for")) == c.value(QStringLiteral("for")) && before.value(QStringLiteral("field")) == c.value(QStringLiteral("field"));
+        c.insert(QStringLiteral("places"), CarTemplate::places(same ? before.value(QStringLiteral("places")).toList() : QVariantList(),
+                                                               c.take(QStringLiteral("entries")).toList(), m_apps->limits().completionPlaces));
+        content.insert(QStringLiteral("completions"), c);
+    }
     m_content = content;
     Q_EMIT contentChanged();
 }
@@ -1218,7 +1227,7 @@ QVariantMap CarApps::helloArgs() const
             {QStringLiteral("host_version"), QCoreApplication::applicationVersion()},
             {QStringLiteral("locale"), QLocale().bcp47Name()},
             {QStringLiteral("templates"), CarTemplate::supportedTypes()},
-            {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard")}},
+            {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard"), QStringLiteral("completions")}},
             {QStringLiteral("limits"), m_limits.map()},
             {QStringLiteral("display"),
              QVariantMap{{QStringLiteral("width_dp"), m_width}, {QStringLiteral("height_dp"), m_height}, {QStringLiteral("density"), m_density}, {QStringLiteral("wide"), m_wide}}}};

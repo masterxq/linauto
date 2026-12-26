@@ -57,6 +57,7 @@ car->invalidate({QStringLiteral("/"), QStringLiteral("/chat/") + id});
 | `ListTemplate`, `MediaBrowseTemplate`, `SearchTemplate`, `GridTemplate`, `PaneTemplate`, `MessageTemplate`, `TabsTemplate`, `ConversationTemplate`, `MapTemplate` | templates ([templates.md](templates.md)) |
 | `Account`, `IndexEntry` | the accounts a list lets the driver choose from (`ListTemplate::accounts`; the choice comes back as `account` in the context of `screen()`), a letter to jump to in a long list (`ListTemplate::paged`) |
 | `Row`, `Section`, `Action`, `Image`, `Message`, `Privacy` | elements |
+| `completions()`, `Completion` | the value of the key `completions`: `search.set("completions", completions("typing", text, {{"Main Street", "Main Street ", "digits"}}))` ([templates.md](templates.md#completions)) |
 | `Result::push`, `replace`, `pop`, `invalidate`, `toast`, `input`, `call`, `openOnPhone`, `combine` | results |
 | `imageToFd()`, `bytesToFd()` | sealed memfds for `GetImage` |
 

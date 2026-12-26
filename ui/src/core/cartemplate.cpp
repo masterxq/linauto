@@ -7,6 +7,8 @@
 #include <KLocalizedString>
 #include <QUrl>
 
+#include <algorithm>
+
 namespace CarTemplate
 {
 
@@ -183,9 +185,40 @@ QVariantMap action(const QVariant &v, const Context &c)
         if (!field.isEmpty())
             out.insert(K("input"), QVariantMap{{K("field"), field},
                                                {K("prompt"), clean(input.value(K("prompt")), c.o.limits.title, false, &c, K("prompt"))},
-                                               {K("confirm"), input.value(K("confirm"), true).toBool()}});
+                                               {K("confirm"), input.value(K("confirm"), true).toBool()},
+                                               {K("typing"), id(input.value(K("typing")), c.o.limits.id)}});
     }
     return out;
+}
+
+/// Texts that can take the place of the typed one.
+QVariantMap completions(const QVariant &v, const Context &c)
+{
+    const QVariantMap m = map(v);
+    QVariantList entries;
+    QStringList seen;
+    for (const QVariant &e : list(m.value(K("entries")))) {
+        if (entries.size() >= c.o.limits.completions) {
+            c.warn(QStringLiteral("more than %1 completions").arg(c.o.limits.completions));
+            break;
+        }
+        const QVariantMap in = map(e);
+        // Goes into the field as it is, with a space at its end: whole or not at all.
+        const QString text = id(in.value(K("text")), c.o.limits.line);
+        const QString plain = clean(text, c.o.limits.line, false, nullptr, {});
+        if (plain.isEmpty() || plain != text.simplified() || seen.contains(text)) {
+            c.warn(QStringLiteral("completion without a usable text, or twice"));
+            continue;
+        }
+        seen << text;
+        const QString title = clean(in.value(K("title")), c.o.limits.title, false, &c, K("completion"));
+        const QString next = in.value(K("next")).toString();
+        entries << QVariantMap{{K("title"), title.isEmpty() ? plain : title},
+                               {K("text"), text},
+                               {K("next"), next == QLatin1String("digits") || next == QLatin1String("letters") ? next : QString()}};
+    }
+    // Only compared with the typed text, never shown.
+    return {{K("field"), id(m.value(K("field")), c.o.limits.id)}, {K("for"), m.value(K("for")).toString()}, {K("entries"), entries}};
 }
 
 QVariantList actions(const QVariant &v, int max, const Context &c, const QString &where)
@@ -470,12 +503,33 @@ QString id(const QVariant &v, int max)
     return s;
 }
 
+QVariantList places(const QVariantList &before, const QVariantList &entries, int count)
+{
+    QVariantList left = entries;
+    QVariantList out;
+    for (int i = 0; i < count; ++i) {
+        const QVariant text = before.value(i).toMap().value(K("text"));
+        const auto it = std::find_if(left.cbegin(), left.cend(), [&text](const QVariant &e) { return e.toMap().value(K("text")) == text; });
+        out << (it == left.cend() ? QVariant(QVariantMap()) : *it);
+        if (it != left.cend())
+            left.erase(it);
+    }
+    for (QVariant &place : out)
+        if (place.toMap().isEmpty() && !left.isEmpty())
+            place = left.takeFirst();
+    return out;
+}
+
 QVariantMap screen(const QVariant &raw, const Options &options, QStringList *warnings)
 {
     const Context c{options, warnings};
     const QVariantMap m = map(raw);
     QString type = m.value(K("type")).toString();
     QVariantMap out{{K("title"), clean(m.value(K("title")), options.limits.title, false, &c, K("title"))}};
+    if (m.contains(K("completions")))
+        out.insert(K("completions"), completions(m.value(K("completions")), c));
+    if (m.contains(K("completions")) && out.value(K("completions")).toMap().value(K("field")).toString().isEmpty())
+        c.warn(QStringLiteral("completions without field"));
     if (type == QLatin1String("list") || type == QLatin1String("grid") || type == QLatin1String("media-browse") || type == QLatin1String("search")) {
         QString layout = type == QLatin1String("grid") ? K("grid") : K("list");
         if (type == QLatin1String("media-browse"))
@@ -624,6 +678,7 @@ QVariantMap result(const QVariant &raw, const Options &options, QStringList *war
         out.insert(K("input"), QVariantMap{{K("field"), field},
                                            {K("prompt"), clean(input.value(K("prompt")), options.limits.title, false, &c, K("prompt"))},
                                            {K("confirm"), input.value(K("confirm"), true).toBool()},
+                                           {K("typing"), id(input.value(K("typing")), options.limits.id)},
                                            {K("suggestions"), suggestions}});
     }
     const QString call = clean(m.value(K("call")), 40, false, &c, K("call"));

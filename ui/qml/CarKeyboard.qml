@@ -9,8 +9,25 @@ ColumnLayout {
     property string text: ""
     property bool shift: false
     property bool symbols: false
+    // The page with the digits was opened by expect(), not by the user.
+    property bool expected: false
+    // Design pixels
+    property real keySize: 84
     readonly property bool german: settings.localeName.startsWith("de")
     signal done()
+    // What is probably typed next: "digits", "letters" or nothing.
+    function expect(next) {
+        shift = false;
+        if (next === "")
+            return;
+        expected = next === "digits" && (expected || !symbols);
+        symbols = next === "digits";
+    }
+    function clear() {
+        text = "";
+        if (expected)
+            expect("letters");
+    }
     spacing: Theme.px(10)
 
     readonly property var letters: german ? ["qwertzuiopü", "asdfghjklöä", "yxcvbnmß"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
@@ -25,7 +42,7 @@ ColumnLayout {
         signal pressed()
         Layout.fillWidth: true
         Layout.preferredWidth: weight * 100
-        implicitHeight: Theme.px(84)
+        implicitHeight: Theme.px(keyboard.keySize)
         radius: Theme.px(16)
         color: keyTap.pressed ? Theme.chip : Theme.surface2
         Text {
@@ -90,12 +107,20 @@ ColumnLayout {
         Key {
             label: keyboard.symbols ? "abc" : "?123"
             weight: 1.5
-            onPressed: keyboard.symbols = !keyboard.symbols
+            onPressed: {
+                keyboard.symbols = !keyboard.symbols;
+                keyboard.expected = false;
+            }
         }
         Key {
             label: " "
             weight: 6
-            onPressed: keyboard.text += " "
+            onPressed: {
+                keyboard.text += " ";
+                // The number is complete.
+                if (keyboard.expected)
+                    keyboard.expect("letters");
+            }
         }
         Key {
             icon: "dialog-ok"

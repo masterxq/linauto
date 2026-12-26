@@ -5,7 +5,8 @@ import QtQuick.Layouts
 // Text for a reply or an application: prepared texts and suggestions, the
 // keyboard while the car allows typing; then confirm (if asked) and send.
 // Targets: {kind: "sms", key, title}, {kind: "notification", id, title},
-// {kind: "carapp", screen, field, prompt, confirm, suggestions, reply}.
+// {kind: "carapp", screen, field, prompt, confirm, suggestions, reply, typing,
+// view}.
 Item {
     id: sheet
     property var target: ({})
@@ -28,12 +29,45 @@ Item {
                 list.push(s);
         return list;
     }
-    // The application follows the text while it is typed; its first rows are suggestions.
+    // The application follows the text while it is typed. The first rows of a
+    // search are suggestions, tapping one chooses it; completions only change the text.
     readonly property string follow: carApp && target.typing ? target.typing : ""
     property string followed: ""
+    readonly property bool searching: follow !== "" && !!target.screen && target.screen.type === "search"
+    // Once the application has completions, their row stays: nothing moves.
+    property bool completing: false
+    property var places: []
+    // They belong to the text as it is now.
+    property bool current: false
+    function complete() {
+        const all = opened && follow !== "" && target.screen ? target.screen.content.completions : undefined;
+        const c = all && all.field === follow ? all : undefined;
+        if (c)
+            completing = true;
+        current = !!c && c.for === keys.text;
+        if (current)
+            places = c.places;
+        else if (!c)
+            places = [];
+    }
+    function take(entry) {
+        keys.text = entry.text;
+        keys.expect(entry.next);
+        tell();
+    }
+    Connections {
+        target: sheet.carApp && sheet.target.screen ? sheet.target.screen : null
+        function onContentChanged() { sheet.complete() }
+    }
+
+    // Design pixels left for the keys. What does not fit is decided by the
+    // display, not by what is there to show: first smaller keys, then no rows.
+    readonly property real room: (height - Theme.px(100)) / Theme.u
+    readonly property real keyRoom: (room - 214) / 4
+    readonly property bool rowsFit: !completing || keyRoom - 26 >= 72
     readonly property var found: {
         const list = [];
-        if (follow === "" || followed === "" || !target.screen)
+        if (!searching || followed === "" || !target.screen)
             return list;
         for (const s of target.screen.content.sections || [])
             for (const r of s.rows || [])
@@ -44,12 +78,16 @@ Item {
     Timer {
         id: pause
         interval: 300
-        onTriggered: {
-            if (!sheet.typing || sheet.follow === "" || !sheet.target.screen || keys.text.trim() === sheet.followed)
-                return;
-            sheet.followed = keys.text.trim();
-            sheet.target.screen.typed(sheet.follow, sheet.followed);
-        }
+        onTriggered: sheet.tell()
+    }
+    function tell() {
+        pause.stop();
+        // A space at the end says that a word is complete.
+        const text = completing ? keys.text : keys.text.trim();
+        if (!typing || follow === "" || !target.screen || text === followed)
+            return;
+        followed = text;
+        target.screen.typed(follow, text);
     }
     function pick(row) {
         const view = target.view;
@@ -68,10 +106,13 @@ Item {
 
     function open() {
         chosen = "";
-        keys.text = "";
+        keys.clear();
         followed = "";
+        completing = false;
+        places = [];
         typing = carApp && choices.length === 0 && keyboardAllowed && !carVoice.available;
         opened = true;
+        complete();
     }
     function close() {
         opened = false;
@@ -154,7 +195,7 @@ Item {
             anchors.margins: Theme.px(30)
             anchors.leftMargin: Theme.px(36)
             anchors.rightMargin: Theme.px(36)
-            spacing: Theme.px(18)
+            spacing: Theme.px(sheet.typing && sheet.completing ? 12 : 18)
             Text {
                 Layout.fillWidth: true
                 visible: text !== "" && !(sheet.typing && sheet.follow !== "")
@@ -187,30 +228,46 @@ Item {
                 font.pixelSize: Theme.px(26)
                 wrapMode: Text.Wrap
             }
-            // What is typed
-            Rectangle {
+            // What is typed; with completions the buttons are beside it.
+            RowLayout {
                 Layout.fillWidth: true
                 visible: sheet.typing
-                implicitHeight: Theme.px(80)
-                radius: Theme.px(18)
-                color: Theme.surface2
-                Text {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.px(24)
-                    anchors.rightMargin: Theme.px(24)
-                    verticalAlignment: Text.AlignVCenter
-                    text: keys.text === "" && sheet.follow !== "" ? sheet.heading : keys.text + "|"
-                    textFormat: Text.PlainText
-                    color: keys.text === "" ? Theme.muted : Theme.text
-                    font.pixelSize: Theme.px(30)
-                    elide: Text.ElideLeft
+                spacing: Theme.px(12)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.px(80)
+                    radius: Theme.px(18)
+                    color: Theme.surface2
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.px(24)
+                        anchors.rightMargin: Theme.px(24)
+                        verticalAlignment: Text.AlignVCenter
+                        text: keys.text === "" && sheet.follow !== "" ? sheet.heading : keys.text + "|"
+                        textFormat: Text.PlainText
+                        color: keys.text === "" ? Theme.muted : Theme.text
+                        font.pixelSize: Theme.px(30)
+                        elide: Text.ElideLeft
+                    }
+                }
+                CarButton {
+                    visible: sheet.completing && carVoice.available
+                    size: 80
+                    icon: "audio-input-microphone"
+                    onClicked: sheet.dictate()
+                }
+                CarButton {
+                    visible: sheet.completing
+                    size: 80
+                    icon: "window-close"
+                    onClicked: sheet.back()
                 }
             }
             // Always as high, so that no key moves under the finger.
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.px(92)
-                visible: sheet.typing && sheet.follow !== ""
+                visible: sheet.typing && sheet.searching && sheet.rowsFit
                 spacing: Theme.px(12)
                 uniformCellSizes: true
                 Repeater {
@@ -224,9 +281,19 @@ Item {
                         Layout.fillHeight: true
                         radius: Theme.px(18)
                         color: !row ? "transparent" : suggestionTap.pressed ? Theme.chip : Theme.surface2
+                        CarIcon {
+                            id: suggestionIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.px(18)
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: sheet.completing && source !== ""
+                            source: suggestion.row && suggestion.row.icon || ""
+                            size: 36
+                            color: Theme.muted
+                        }
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: Theme.px(18)
+                            anchors.leftMargin: Theme.px(suggestionIcon.visible ? 66 : 18)
                             anchors.rightMargin: Theme.px(18)
                             spacing: 0
                             visible: suggestion.row !== null
@@ -237,8 +304,11 @@ Item {
                                 textFormat: Text.PlainText
                                 color: Theme.text
                                 font.pixelSize: Theme.px(28)
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: Theme.px(22)
                                 font.weight: Font.DemiBold
-                                elide: Text.ElideRight
+                                // Often the end tells them apart, as a number.
+                                elide: Text.ElideMiddle
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -260,12 +330,63 @@ Item {
                     }
                 }
             }
+            // Beside the keys, as they only type.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.px(80)
+                visible: sheet.typing && sheet.completing
+                spacing: Theme.px(12)
+                uniformCellSizes: true
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        id: completion
+                        required property int index
+                        readonly property var entry: sheet.places[index] || {}
+                        readonly property bool there: !!entry.text
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 100
+                        Layout.fillHeight: true
+                        radius: height / 2
+                        color: completionTap.pressed ? Theme.chip : "transparent"
+                        border.width: there ? Theme.px(3) : 0
+                        border.color: Theme.accent
+                        // Of the text before: stays until the answer, but cannot be taken.
+                        opacity: sheet.current ? 1 : 0.4
+                        Text {
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.px(22)
+                            anchors.rightMargin: Theme.px(22)
+                            text: completion.entry.title || ""
+                            textFormat: Text.PlainText
+                            color: Theme.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: Theme.px(30)
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Theme.px(23)
+                            elide: Text.ElideMiddle
+                        }
+                        TapHandler {
+                            id: completionTap
+                            enabled: completion.there && sheet.current
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: sheet.take(completion.entry)
+                        }
+                    }
+                }
+            }
             CarKeyboard {
                 id: keys
-                onTextChanged: if (sheet.follow !== "") pause.restart()
+                keySize: sheet.completing ? Math.max(48, Math.min(84, sheet.searching && sheet.rowsFit ? sheet.keyRoom - 26 : sheet.keyRoom)) : 84
+                onTextChanged: {
+                    if (sheet.follow !== "")
+                        pause.restart();
+                    sheet.complete();
+                }
                 Layout.fillWidth: true
                 visible: sheet.typing
-                onDone: sheet.choose(keys.text)
+                onDone: sheet.choose(keys.text.trim())
             }
             Text {
                 Layout.fillWidth: true
@@ -279,6 +400,7 @@ Item {
                 elide: Text.ElideRight
             }
             RowLayout {
+                visible: !(sheet.typing && sheet.completing)
                 spacing: Theme.px(16)
                 CarButton {
                     visible: sheet.chosen !== ""

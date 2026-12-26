@@ -68,6 +68,49 @@ template. Without the keyboard (the car forbids typing) the field offers nothing
 suggestions and can be tapped there. An empty text means that everything was deleted.
 `shortcuts`: up to 5 actions with icon and title below the field, for what is searched often.
 
+Whole words while typing: [completions](#completions).
+
+## completions
+
+Texts the driver can take over while typing instead of writing them out, in any template whose text input
+names a `typing` field: `search`, the `input` of an action and the `input` of a result. Taking one over only
+changes the text in the field. It chooses nothing, sends nothing off and leaves the input open. The host
+knows nothing about the words; which ones fit is up to the application.
+
+`completions` (a{sv}, a key of the template beside `type`):
+
+| Key | Type | |
+|---|---|---|
+| `field` | s | the `typing` field they are for |
+| `for` | s | the typed text these completions were made for, exactly as `SubmitText` brought it, spaces included |
+| `entries` | `[{title: s, text: s, next: s}]` | up to 6, the most important first; 3 are shown |
+
+An entry: `title` is the label (missing: `text`). `text` is the whole text of the field afterwards; it need not begin
+with what was typed ("lise 12" → "Lise-Meitner-Straße 12 ") and may end with a space; at most 300 characters,
+longer ones are dropped. `next` (optional) is a wish for the keyboard once the entry is taken: `digits` or
+`letters`. After `digits` the letters come back with the next space; the driver can switch at any time.
+
+How it goes:
+
+1. Send `completions` from the first template on, with empty `entries` if there is nothing yet. That keeps the
+   place for them, so that nothing moves later, and makes the host send spaces at the end of the text, which it
+   otherwise removes.
+2. After a pause in typing (300 ms) `SubmitText(path, typing, text)` comes. Answer with `invalidate` of the path;
+   the host then fetches the template at once.
+3. What is found later follows with `Invalidated` and a template with all completions known by now. For the same
+   `for`, an entry (known by its `text`) that is still in the list keeps its place, new ones fill the free places
+   in order.
+4. Entries can be taken only while `for` is the text in the field. While the driver types on, the old ones stay
+   where they are, pale, until the answer for the new text; without anything for it, answer with empty `entries`.
+5. When one is taken, `SubmitText` with the new text follows at once, without the pause.
+   The text sent off in the end has no spaces around it.
+
+The first three rows of a `search` are still shown, as suggestions that are chosen when tapped. On a display too low for
+everything they give way to the keys and the completions. While the car forbids typing there are none. With
+several inputs on a screen, give each its own `typing` name and send the completions of the one asked last.
+
+Hosts that know completions say so in the `features` of Hello; others ignore the key.
+
 ## grid
 
 Tiles in sections: `title`, `rows` or `sections` (tiles are rows; `image`, `title`, the first `text`
@@ -155,7 +198,7 @@ Tapping a row with `toggle` or `radio` calls `Activate(path, action, {row, value
 | `style` | s | `primary`, `normal`, `destructive` |
 | `kind` | s | `reply`, `call`, `navigate`, `play`, `mark-read`, `open-on-phone`: lets the host treat equal actions equally. `mark-read` on a conversation or message is not a button: the host activates it when it shows the content |
 | `enabled` | b | |
-| `input` | `{field, prompt, confirm}` | the host asks for text first and calls `SubmitText(path, field, text)` instead of `Activate`; `confirm` (default true) shows the text again with "Send" |
+| `input` | `{field, prompt, confirm, typing}` | the host asks for text first and calls `SubmitText(path, field, text)` instead of `Activate`; `confirm` (default true) shows the text again with "Send"; `typing` as in [search](#search) |
 
 ### Image
 
@@ -178,7 +221,7 @@ from offset 0, the size is known) is best; a file works the same; a pipe is read
 | `pop` | u | close screens (at most to the root) |
 | `invalidate` | as | fetch these paths again (empty list: all screens of the application) |
 | `toast` | s | a short notice |
-| `input` | `{field, prompt, confirm, suggestions}` | ask for text; `suggestions` (up to 6) are offered beside the prepared replies |
+| `input` | `{field, prompt, confirm, typing, suggestions}` | ask for text; `typing` as in [search](#search); `suggestions` (up to 6) are offered beside the prepared replies |
 | `call` | s | call this number with the phone function of the car |
 | `open-on-phone` | b | tell the user to continue on the phone |
 

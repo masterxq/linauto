@@ -86,6 +86,7 @@ public:
     QVariantMap view;
     int zoomed = 0;
     QStringList typed;
+    QVariantMap completions;
 
 protected:
     QVariantMap hello(const QVariantMap &host) override
@@ -125,6 +126,8 @@ protected:
                 list << Account(a, a.toUpper()).count(2);
             t = ListTemplate(QStringLiteral("Mail")).accounts(list, accounts.contains(wanted) ? wanted : QString());
         }
+        if (!completions.isEmpty())
+            t.insert(QStringLiteral("completions"), completions);
         if (delayMs > 0) {
             const Deferred d = defer();
             QTimer::singleShot(delayMs, this, [d, t] { d.reply(t); });
@@ -647,6 +650,65 @@ private Q_SLOTS:
         QTRY_COMPARE(m_app->typed, QStringList{QStringLiteral("he")});
         m_apps->close(s);
         QTRY_COMPARE(m_app->closed, QStringList{QStringLiteral("/")});
+    }
+
+    void completions()
+    {
+        const auto titles = [](CarScreen *s) {
+            QStringList out;
+            for (const QVariant &p : s->content().value(QStringLiteral("completions")).toMap().value(QStringLiteral("places")).toList())
+                out << p.toMap().value(QStringLiteral("title")).toString();
+            return out;
+        };
+        const auto offer = [this](const QString &typed, const QStringList &words) {
+            QList<Completion> list;
+            for (const QString &w : words)
+                list << Completion{w, w + QLatin1Char(' '), QStringLiteral("digits")};
+            m_app->completions = Linauto::completions(QStringLiteral("typing"), typed, list);
+        };
+        offer(QStringLiteral("a "), {QStringLiteral("one"), QStringLiteral("two")});
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(titles(s), QStringList({QStringLiteral("one"), QStringLiteral("two"), QString()}));
+        QVERIFY(m_app->lastHello.value(QStringLiteral("features")).toStringList().contains(QStringLiteral("completions")));
+        const QVariantMap c = s->content().value(QStringLiteral("completions")).toMap();
+        // Spaces at the end matter.
+        QCOMPARE(c.value(QStringLiteral("for")).toString(), QStringLiteral("a "));
+        QCOMPARE(c.value(QStringLiteral("places")).toList().first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("one "));
+        QCOMPARE(c.value(QStringLiteral("places")).toList().first().toMap().value(QStringLiteral("next")).toString(), QStringLiteral("digits"));
+        // A later answer for the same text: what is still there keeps its place.
+        offer(QStringLiteral("a "), {QStringLiteral("new"), QStringLiteral("two"), QStringLiteral("other"), QStringLiteral("one")});
+        s->refresh();
+        QTRY_COMPARE(titles(s), QStringList({QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("new")}));
+        offer(QStringLiteral("a "), {QStringLiteral("new"), QStringLiteral("two")});
+        s->refresh();
+        QTRY_COMPARE(titles(s), QStringList({QString(), QStringLiteral("two"), QStringLiteral("new")}));
+        // Another text: in the order of the application.
+        offer(QStringLiteral("ab"), {QStringLiteral("new"), QStringLiteral("two")});
+        s->refresh();
+        QTRY_COMPARE(titles(s), QStringList({QStringLiteral("new"), QStringLiteral("two"), QString()}));
+        m_app->completions.clear();
+        s->refresh();
+        QTRY_VERIFY(!s->content().contains(QStringLiteral("completions")));
+        m_apps->close(s);
+    }
+
+    void completionsChecked()
+    {
+        const auto entry = [](const QString &text) { return QVariant(QVariantMap{{QStringLiteral("text"), text}}); };
+        QVariantList entries{entry(QStringLiteral("fine ")), entry(QStringLiteral("fine ")), entry(QStringLiteral(" ")), entry(QStringLiteral("a\nb")),
+                             entry(QStringLiteral("a") + QChar(0x202E) + QStringLiteral("b")), entry(QString(301, QLatin1Char('x')))};
+        for (int i = 0; i < 10; ++i)
+            entries << entry(QString::number(i));
+        QStringList warnings;
+        const QVariantMap t = CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("list")},
+                                                              {QStringLiteral("completions"), QVariantMap{{QStringLiteral("field"), QStringLiteral("typing")}, {QStringLiteral("for"), QStringLiteral("x")}, {QStringLiteral("entries"), entries}}}},
+                                                  CarTemplate::Options(), &warnings);
+        const QVariantList out = t.value(QStringLiteral("completions")).toMap().value(QStringLiteral("entries")).toList();
+        QCOMPARE(out.size(), 6);
+        QCOMPARE(out.at(0).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("fine "));
+        QCOMPARE(out.at(0).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("fine"));
+        QCOMPARE(out.at(1).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("0"));
+        QCOMPARE(warnings.size(), 6);
     }
 
     void resolvesConversation()

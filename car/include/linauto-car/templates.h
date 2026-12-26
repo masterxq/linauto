@@ -47,6 +47,22 @@ struct Privacy {
     QVariantMap map() const;
 };
 
+/// A text that can take the place of the typed one.
+struct Completion {
+    /// What the button says.
+    QString title;
+    /// The whole text of the field afterwards; may end with a space.
+    QString text;
+    /// What is probably typed next: "digits", "letters" or nothing.
+    QString next;
+};
+
+/// The key "completions" of a template, for its set(): texts that can take
+/// the place of typed, the most important first. field and typed are what
+/// submitText() got while typing, unchanged; in another field or at another
+/// text they cannot be chosen.
+QVariantMap completions(const QString &field, const QString &typed, const QList<Completion> &entries);
+
 /// An image: fetched by the host through GetImage(id, size) and kept until
 /// rev changes; kind: "avatar", "cover", "photo" or "icon".
 class Image : public detail::Builder<Image>
@@ -75,7 +91,8 @@ public:
     Action &enabled(bool on) { return set(QStringLiteral("enabled"), on); }
     /// The host asks for text first and sends it with SubmitText(path,
     /// field, text) instead of calling Activate.
-    Action &input(const QString &field, const QString &prompt, bool confirm = true);
+    /// typing: as SearchTemplate::typing().
+    Action &input(const QString &field, const QString &prompt, bool confirm = true, const QString &typing = {});
 };
 
 /// A row of a list or a tile of a grid.
@@ -288,7 +305,7 @@ QVariantMap pop(uint screens = 1);
 QVariantMap invalidate(const QStringList &paths = {});
 QVariantMap toast(const QString &text);
 /// The host asks for text and calls SubmitText(path, field, text).
-QVariantMap input(const QString &field, const QString &prompt, bool confirm = true, const QStringList &suggestions = {});
+QVariantMap input(const QString &field, const QString &prompt, bool confirm = true, const QStringList &suggestions = {}, const QString &typing = {});
 /// The host calls the number with the phone function of the car.
 QVariantMap call(const QString &number);
 /// The host says to continue on the phone.

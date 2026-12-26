@@ -14,6 +14,7 @@
 #include <QDBusPendingCall>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QTimer>
 
 using namespace Linauto;
@@ -188,6 +189,21 @@ protected:
             m_query = text.left(40);
             return Result::invalidate({path});
         }
+        if (path.startsWith(QLatin1String("/chat/")) && field == QLatin1String("typing")) {
+            m_reply = text;
+            return Result::invalidate({path});
+        }
+        if (path == QLatin1String("/test/completions")) {
+            m_address = text;
+            m_townsKnown = false;
+            QTimer::singleShot(700, this, [this, path, text] {
+                if (m_address != text)
+                    return;
+                m_townsKnown = true;
+                invalidate({path});
+            });
+            return Result::invalidate({path});
+        }
         if (path.startsWith(QLatin1String("/chat/")) && field == QLatin1String("reply")) {
             Chat *c = find(path.mid(6));
             if (!c) {
@@ -310,11 +326,12 @@ private:
                            .kind(QStringLiteral("reply"))
                            .icon(QStringLiteral("mail-reply-sender"))
                            .style(QStringLiteral("primary"))
-                           .input(QStringLiteral("reply"), t("Reply to %1", "Antwort an %1").arg(c->name)));
+                           .input(QStringLiteral("reply"), t("Reply to %1", "Antwort an %1").arg(c->name), true, QStringLiteral("typing")));
         if (c->unread)
             conv.addAction(Action(QStringLiteral("mark-read"), t("Mark read", "Gelesen")).kind(QStringLiteral("mark-read")).icon(QStringLiteral("dialog-ok")));
         if (!c->group)
             conv.addAction(Action(QStringLiteral("call"), t("Call", "Anrufen")).kind(QStringLiteral("call")).icon(QStringLiteral("call-start")));
+        conv.set(QStringLiteral("completions"), words());
         return conv;
     }
 
@@ -338,6 +355,52 @@ private:
         QDBusConnection::sessionBus().asyncCall(notify);
     }
 
+    /// The last word of a reply.
+    QVariantMap words() const
+    {
+        const qsizetype start = m_reply.lastIndexOf(QLatin1Char(' ')) + 1;
+        const QString begun = m_reply.mid(start);
+        QList<Completion> list;
+        const QStringList known = t("tomorrow today traffic thanks later", "morgen Mittag heute danke später").split(QLatin1Char(' '));
+        for (const QString &word : known)
+            if (!begun.isEmpty() && word.startsWith(begun, Qt::CaseInsensitive))
+                list << Completion{word, m_reply.left(start) + word + QLatin1Char(' '), QString()};
+        return completions(QStringLiteral("typing"), m_reply, list);
+    }
+
+    /// Addresses: streets are known at once, towns come later, as from the network.
+    QVariantMap addresses()
+    {
+        static const QStringList streets{QStringLiteral("Lindenstraße"), QStringLiteral("Lise-Meitner-Straße"), QStringLiteral("Lilienweg"), QStringLiteral("Friedrich-Ebert-Straße")};
+        static const QStringList towns{QStringLiteral("Flensburg"), QStringLiteral("Frankfurt am Main"), QStringLiteral("Freiburg im Breisgau"), QStringLiteral("Lindau")};
+        SearchTemplate s(QStringLiteral("Search with completions"), QStringLiteral("text"));
+        s.query(m_address).hint(QStringLiteral("Address")).typing(QStringLiteral("typing"));
+        // Street, number and the start of the town.
+        static const QRegularExpression parts(QStringLiteral("^(\\D*?)(?:\\s+(\\d+\\w?))?(?:\\s+(\\D*))?$"));
+        const QRegularExpressionMatch match = parts.match(m_address);
+        const QString street = match.captured(1).trimmed();
+        const QString number = match.captured(2);
+        const QString town = match.captured(3);
+        QList<Completion> list;
+        if (!street.isEmpty()) {
+            for (const QString &name : streets) {
+                if (!name.startsWith(street, Qt::CaseInsensitive))
+                    continue;
+                if (name != street)
+                    list << Completion{name, name + QLatin1Char(' ') + (number.isEmpty() ? QString() : number + QLatin1Char(' ')),
+                                       number.isEmpty() ? QStringLiteral("digits") : QStringLiteral("letters")};
+                if (!number.isEmpty())
+                    s.add(Row(name, name + QLatin1Char(' ') + number).text(towns.first()).icon(QStringLiteral("mark-location")).action(QStringLiteral("play")));
+            }
+            if (m_townsKnown && !number.isEmpty() && !town.isEmpty())
+                for (const QString &name : towns)
+                    if (name != town.trimmed() && name.startsWith(town, Qt::CaseInsensitive))
+                        list << Completion{name, street + QLatin1Char(' ') + number + QLatin1Char(' ') + name + QLatin1Char(' '), QString()};
+        }
+        s.set(QStringLiteral("completions"), completions(QStringLiteral("typing"), m_address, list));
+        return s;
+    }
+
     QVariantMap test(const QString &path)
     {
         if (path == QLatin1String("/test"))
@@ -353,9 +416,12 @@ private:
                          .add(Row(QStringLiteral("flood"), QStringLiteral("Flood of invalidations")).action(QStringLiteral("flood")))
                          .add(Row(QStringLiteral("crash"), QStringLiteral("Crash the application")).action(QStringLiteral("crash"))))
                 .add(Section(QStringLiteral("Elements"))
+                         .add(Row(QStringLiteral("completions"), QStringLiteral("Search with completions")).push(QStringLiteral("/test/completions")))
                          .add(Row(QStringLiteral("toggle"), QStringLiteral("A switch")).toggle(m_toggle).action(QStringLiteral("toggle")))
                          .add(Row(QStringLiteral("long"), QStringLiteral("Long text")).push(QStringLiteral("/test/long")))
                          .add(Row(QStringLiteral("message"), QStringLiteral("Message")).push(QStringLiteral("/test/message"))));
+        if (path == QLatin1String("/test/completions"))
+            return addresses();
         if (path == QLatin1String("/test/slow")) {
             const Deferred reply = defer();
             QTimer::singleShot(2000, this, [reply] { reply.reply(MessageTemplate(QStringLiteral("Slow screen"), QStringLiteral("This answer took 2 s.")).icon(QStringLiteral("chronometer"))); });
@@ -402,6 +468,9 @@ private:
     QList<Chat> m_chats;
     QStringList m_episodes;
     QString m_query;
+    QString m_address;
+    QString m_reply;
+    bool m_townsKnown = false;
     QString m_locale;
     bool m_toggle = false;
     QTimer m_quit;

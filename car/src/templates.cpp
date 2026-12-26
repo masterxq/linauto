@@ -29,6 +29,18 @@ QVariantMap Privacy::map() const
     return m;
 }
 
+QVariantMap completions(const QString &field, const QString &typed, const QList<Completion> &entries)
+{
+    QVariantList list;
+    for (const Completion &c : entries) {
+        QVariantMap e{{K_title, c.title}, {QStringLiteral("text"), c.text}};
+        if (!c.next.isEmpty())
+            e.insert(QStringLiteral("next"), c.next);
+        list << e;
+    }
+    return {{QStringLiteral("field"), field}, {QStringLiteral("for"), typed}, {QStringLiteral("entries"), list}};
+}
+
 Image::Image(const QString &id, uint rev, const QString &kind)
 {
     m.insert(QStringLiteral("id"), id);
@@ -50,9 +62,12 @@ Action::Action(const QString &id, const QString &title)
     m.insert(K_title, title);
 }
 
-Action &Action::input(const QString &field, const QString &prompt, bool confirm)
+Action &Action::input(const QString &field, const QString &prompt, bool confirm, const QString &typing)
 {
-    return set(QStringLiteral("input"), QVariantMap{{QStringLiteral("field"), field}, {QStringLiteral("prompt"), prompt}, {QStringLiteral("confirm"), confirm}});
+    QVariantMap in{{QStringLiteral("field"), field}, {QStringLiteral("prompt"), prompt}, {QStringLiteral("confirm"), confirm}};
+    if (!typing.isEmpty())
+        in.insert(QStringLiteral("typing"), typing);
+    return set(QStringLiteral("input"), in);
 }
 
 Row::Row(const QString &id, const QString &title)
@@ -305,11 +320,13 @@ QVariantMap toast(const QString &text)
     return {{QStringLiteral("toast"), text}};
 }
 
-QVariantMap input(const QString &field, const QString &prompt, bool confirm, const QStringList &suggestions)
+QVariantMap input(const QString &field, const QString &prompt, bool confirm, const QStringList &suggestions, const QString &typing)
 {
     QVariantMap in{{QStringLiteral("field"), field}, {QStringLiteral("prompt"), prompt}, {QStringLiteral("confirm"), confirm}};
     if (!suggestions.isEmpty())
         in.insert(QStringLiteral("suggestions"), suggestions);
+    if (!typing.isEmpty())
+        in.insert(QStringLiteral("typing"), typing);
     return {{QStringLiteral("input"), in}};
 }
 

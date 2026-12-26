@@ -118,7 +118,8 @@ Item {
             page.notice(i18nc("@info", "Continue on the phone"));
         if (result.input)
             page.input({ kind: "carapp", screen: screen, field: result.input.field, prompt: result.input.prompt,
-                         confirm: result.input.confirm, suggestions: result.input.suggestions || [], reply: false });
+                         confirm: result.input.confirm, suggestions: result.input.suggestions || [], reply: false,
+                         typing: result.input.typing || "", view: topView });
         if (result.push && overMap && stack.length > 1 && screen === stack[0])
             pop(stack.length - 1); // a button of the map, not of what lies on it
         if (result.push)

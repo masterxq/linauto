@@ -764,8 +764,28 @@ private Q_SLOTS:
         }
     }
 
+    void leftAloneAfterAWhile()
+    {
+        CarApps::IdleGoodbye = 300;
+        const auto usual = qScopeGuard([] { CarApps::IdleGoodbye = 5 * 60 * 1000; });
+        m_session->simulate({{QStringLiteral("Connected"), false}});
+        m_session->simulate({{QStringLiteral("Connected"), true}});
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        // In front it stays,
+        m_apps->setFrontApp(AppId);
+        QTest::qWait(1000);
+        QCOMPARE(m_app->goodbyes, 0);
+        // behind something else not for long.
+        s->setShown(false);
+        m_apps->setFrontApp({});
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->goodbyes, 1, 2000);
+    }
+
     void mapOfTheNavigation()
     {
+        CarApps::IdleGoodbye = 300;
+        const auto usual = qScopeGuard([] { CarApps::IdleGoodbye = 5 * 60 * 1000; });
         FakeCar compositor;
         compositor.bus = m_appBus;
         QVERIFY(m_appBus.registerObject(QStringLiteral("/org/linauto/Car"), &compositor, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties));
@@ -787,8 +807,6 @@ private Q_SLOTS:
         Car car;
         CarMap map(&car, m_apps, m_settings);
         QCOMPARE(map.app(), QStringLiteral("org.linauto.Way"));
-        // It is not left alone after a while without calls.
-        QCOMPARE(m_apps->keptApp(), map.app());
         // Nothing starts before there is a place for the map.
         QTest::qWait(100);
         QCOMPARE(m_app->maps, 0);
@@ -811,6 +829,10 @@ private Q_SLOTS:
         map.place(QRect(), QRect(), false);
         QTRY_VERIFY(!compositor.shown);
         QCOMPARE(m_app->maps, 1);
+
+        // Unlike others it stays, on a page without the map as well.
+        QTest::qWait(1000);
+        QCOMPARE(m_app->goodbyes, 0);
 
         // The map ends: a new connection.
         map.place(QRect(100, 0, 700, 480), QRect(100, 0, 700, 480), false);

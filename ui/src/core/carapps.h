@@ -365,7 +365,8 @@ public:
     static constexpr int HelloTimeout = 10000;
     static constexpr int CallTimeout = 5000;
     static constexpr int SlowAfter = 1000;
-    static constexpr int IdleGoodbye = 5 * 60 * 1000;
+    /// Shorter in the tests.
+    static inline int IdleGoodbye = 5 * 60 * 1000;
 
 Q_SIGNALS:
     void countChanged();

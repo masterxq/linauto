@@ -46,11 +46,11 @@ Window {
     Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
 
     // The page that shows the map.
-    readonly property var mapHolder: car.activeApp !== "" || replySheet.opened ? null : section === "map" ? mapPage.item : section === "home" ? homePage.item : null
+    readonly property var mapHolder: car.activeApp !== "" ? null : section === "map" ? mapPage.item : section === "home" ? homePage.item : null
     Binding { target: mapSurface; property: "hole"; value: win.mapHolder && carMap.app !== "" ? win.mapHolder.hole : null }
     Binding { target: mapSurface; property: "free"; value: win.mapHolder && carMap.app !== "" ? win.mapHolder.free : null }
     // Under a sheet every touch belongs to the sheet.
-    Binding { target: mapSurface; property: "small"; value: win.section !== "map" || voice.mode !== "" }
+    Binding { target: mapSurface; property: "small"; value: win.section !== "map" || voice.mode !== "" || replySheet.opened }
 
     function show(name, from) {
         // The messages place: not a section of its own.

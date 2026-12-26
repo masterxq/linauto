@@ -17,8 +17,8 @@ use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
-use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
-use smithay::backend::renderer::element::{Element, Id, RenderElement, UnderlyingStorage};
+use smithay::backend::renderer::element::utils::{CropRenderElement, Relocate, RelocateRenderElement};
+use smithay::backend::renderer::element::{render_elements, Element, Id, Kind, RenderElement, UnderlyingStorage};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::CommitCounter;
@@ -27,8 +27,10 @@ use smithay::backend::renderer::{Bind, ExportMem, ImportAll, Renderer as Rendere
 use smithay::desktop::space::SpaceRenderElements;
 use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::pixman;
-use smithay::utils::{Physical, Rectangle, Transform};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
+use smithay::wayland::compositor::{with_states, RectangleKind, SurfaceAttributes};
 use smithay::wayland::dmabuf::get_dmabuf;
 
 use crate::gpu::{Gpu, Picture, frame_of};
@@ -195,8 +197,18 @@ const KEEPALIVE: Duration = Duration::from_secs(1);
 /// head unit decoders may hold back a few pictures before displaying.
 const SETTLE: Duration = Duration::from_millis(1000);
 
-type SceneElement<R> = SpaceRenderElements<R, WaylandSurfaceRenderElement<R>>;
-type GlesElement = SceneElement<GlesRenderer>;
+type WholeElement<R> = SpaceRenderElements<R, WaylandSurfaceRenderElement<R>>;
+type PartElement<R> = CropRenderElement<WaylandSurfaceRenderElement<R>>;
+render_elements! {
+    GlesElement<=GlesRenderer>;
+    Whole=WholeElement<GlesRenderer>,
+    Part=PartElement<GlesRenderer>,
+}
+render_elements! {
+    PixmanElement<=PixmanRenderer>;
+    Whole=WholeElement<PixmanRenderer>,
+    Part=PartElement<PixmanRenderer>,
+}
 
 impl Renderer {
     pub fn new(gpu: Option<Gpu>) -> Result<Self> {
@@ -421,7 +433,7 @@ impl Renderer {
     #[cfg(test)]
     pub fn passes_on(&mut self, output: &Output, space: &Space<Window>, map: Option<&Window>) -> bool {
         let (gpu, t) = (self.gpu.as_mut().unwrap(), self.target.as_ref().unwrap());
-        let elements = elements(&mut gpu.renderer, output, space, map).unwrap();
+        let elements: Vec<GlesElement> = elements(&mut gpu.renderer, output, space, map).unwrap();
         direct_frame(&mut gpu.renderer, &elements, t, output.current_scale().fractional_scale()).is_some()
     }
 
@@ -455,7 +467,7 @@ impl Renderer {
                 t.pipeline.begin_cpu_access()?;
                 let rendered = (|| {
                     let mut fb = self.pixman.bind(image)?;
-                    let elements = elements(&mut self.pixman, output, space, map)?;
+                    let elements: Vec<PixmanElement> = elements(&mut self.pixman, output, space, map)?;
                     let res = t
                         .damage
                         .render_output(&mut self.pixman, &mut fb, t.age, &elements, [0.0, 0.0, 0.0, 1.0])
@@ -675,19 +687,58 @@ pub fn send_frames(output: &Output, space: &Space<Window>, map: Option<&Window>,
     }
 }
 
+/// The parts of a surface that take input, when it leaves some out: the
+/// user interface over the map draws nothing anywhere else.
+fn input_parts(surface: &WlSurface) -> Option<Vec<Rectangle<i32, Logical>>> {
+    let region = with_states(surface, |s| s.cached_state.get::<SurfaceAttributes>().current().input_region.clone())?;
+    // Rectangles that overlap would be blended twice.
+    let apart = |i: usize| region.rects[i + 1..].iter().all(|(_, r)| !r.overlaps(region.rects[i].1));
+    let simple = (0..region.rects.len()).all(|i| matches!(region.rects[i].0, RectangleKind::Add) && apart(i));
+    (simple && region.rects.len() > 1).then(|| region.rects.iter().map(|(_, r)| *r).collect())
+}
+
+/// A part of a surface in the picture; parts that touch still do.
+fn physical(part: &Rectangle<i32, Logical>, surface: Point<i32, Physical>, scale: f64) -> Rectangle<i32, Physical> {
+    let at = |v: i32| (v as f64 * scale).round() as i32;
+    let (x, y) = (at(part.loc.x), at(part.loc.y));
+    let size = (at(part.loc.x + part.size.w) - x, at(part.loc.y + part.size.h) - y);
+    Rectangle::new((x + surface.x, y + surface.y).into(), size.into())
+}
+
 /// What is to be seen, front to back; the map lies below everything.
-fn elements<R>(renderer: &mut R, output: &Output, space: &Space<Window>, map: Option<&Window>) -> Result<Vec<SceneElement<R>>>
+fn elements<R, E>(renderer: &mut R, output: &Output, space: &Space<Window>, map: Option<&Window>) -> Result<Vec<E>>
 where
     R: RendererTrait + ImportAll,
+    E: From<WholeElement<R>> + From<PartElement<R>>,
     R::TextureId: Clone + 'static,
 {
-    let mut all: Vec<SceneElement<R>> = smithay::desktop::space::space_render_elements(renderer, [space], output, 1.0)
+    let scene = smithay::desktop::space::space_render_elements(renderer, [space], output, 1.0)
         .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
-    if let Some(m) = map {
-        let scale = output.current_scale().fractional_scale();
-        let below = m.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, (0, 0).into(), scale.into(), 1.0);
-        all.extend(below.into_iter().map(SpaceRenderElements::Surface));
+    let Some(m) = map else { return Ok(scene.into_iter().map(E::from).collect()) };
+    let scale = output.current_scale().fractional_scale();
+    let open = layer_map_for_output(output)
+        .layers()
+        .find_map(|l| Some((Id::from_wayland_resource(l.wl_surface()), l.wl_surface().clone())).zip(input_parts(l.wl_surface())));
+    let mut all = Vec::new();
+    for e in scene {
+        match (&open, e) {
+            (Some(((id, surface), parts)), SpaceRenderElements::Surface(e)) if e.id() == id => {
+                // Blending the empty part over the map would cost as much
+                // as drawing the map itself.
+                let at = e.geometry(scale.into()).loc;
+                for part in parts {
+                    let again = with_states(surface, |s| {
+                        WaylandSurfaceRenderElement::from_surface(renderer, surface, s, at.to_f64(), 1.0, Kind::Unspecified)
+                    })
+                    .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
+                    all.extend(again.and_then(|e| CropRenderElement::from_element(e, scale, physical(part, at, scale))).map(E::from));
+                }
+            }
+            (_, e) => all.push(e.into()),
+        }
     }
+    let below = m.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, (0, 0).into(), scale.into(), 1.0);
+    all.extend(below.into_iter().map(|e| E::from(SpaceRenderElements::Surface(e))));
     Ok(all)
 }
 

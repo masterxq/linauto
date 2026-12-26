@@ -106,6 +106,7 @@ void CarMap::chooseApp()
     if (app == m_app)
         return;
     m_app = app;
+    m_apps->setKeptApp(app);
     m_tries = 0;
     m_connecting = false;
     m_ours = false;

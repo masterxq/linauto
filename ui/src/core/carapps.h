@@ -312,6 +312,10 @@ public:
     QVariantMap helloArgs() const;
     QString frontApp() const { return m_frontApp; }
     void setFrontApp(const QString &appId);
+    /// The application that stays in use while the car is connected,
+    /// whatever is shown: the navigation.
+    QString keptApp() const { return m_keptApp; }
+    void setKeptApp(const QString &appId) { m_keptApp = appId; }
 
     /// Opens a screen of an application; an empty path is its root. The
     /// screen belongs to CarApps until close().
@@ -398,6 +402,7 @@ private:
     QList<CarAppClient *> m_shown;
     QList<QPointer<CarScreen>> m_screens;
     QString m_frontApp;
+    QString m_keptApp;
     bool m_active = false;
     int m_width = 1280;
     int m_height = 480;

@@ -55,7 +55,7 @@ Item {
     onVisibleChanged: if (visible) open()
     Component.onCompleted: {
         open();
-        for (const i of [turn, trip, buttons, searchButton, music, panelBox, alert])
+        for (const i of [turn, trip, buttons, searchButton, music, panelBox, alert, note, attribution])
             mapSurface.addControl(i);
     }
     Connections {
@@ -219,6 +219,7 @@ Item {
         }
     }
     Text {
+        id: attribution
         textFormat: Text.PlainText
         visible: text !== "" && !page.full && carMap.ready
         anchors.right: buttons.visible ? buttons.left : parent.right

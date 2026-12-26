@@ -170,7 +170,7 @@ CarAppClient::CarAppClient(const CarAppInfo &info, CarApps *apps)
     m_idle.setSingleShot(true);
     m_idle.setInterval(CarApps::IdleGoodbye);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (m_apps->frontApp() == m_info.id) {
+        if (m_apps->frontApp() == m_info.id || m_apps->keptApp() == m_info.id) {
             m_idle.start();
             return;
         }

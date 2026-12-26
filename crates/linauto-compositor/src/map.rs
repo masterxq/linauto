@@ -5,7 +5,7 @@
 //! map: it gets the size of the output, lies below everything else and
 //! never counts as an application window. The user interface leaves its
 //! picture transparent and its input region open where the map is to be
-//! seen and touched, and says when that is the case (`Car1.ShowMap`). While
+//! seen and touched (nothing of it is drawn there), and says when that is the case (`Car1.ShowMap`). While
 //! the map is not shown it gets no frame callbacks and draws nothing.
 
 use std::os::fd::OwnedFd;

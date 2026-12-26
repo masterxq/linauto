@@ -31,7 +31,7 @@ sections 15 and 16 of the GPL (`LICENSE`).
 | Crate / directory | Purpose |
 |---|---|
 | `crates/linauto-protocol` | Protocol core without I/O: framing, TLS over memory buffers, control channel, media, input and sensor channels; a simulated head unit for tests |
-| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, the Wi-Fi of a car without a cable, TCP for development, a local TCP port for a relay), video, audio, microphone, sensors, D-Bus interface `org.linauto.Session1` |
+| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, the Wi-Fi of a car without a cable, TCP for development, a local TCP port for a relay), video, audio, microphone, sensors, turns in the instrument cluster, D-Bus interfaces `org.linauto.Session1`, `org.linauto.Vehicle1` and `org.linauto.Navigation1` |
 | `crates/linauto-usbd` | System service: answers the accessory mode requests of the car in the USB gadget of the system, binds the accessory gadget and hands its endpoints to the session |
 | `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it; D-Bus interface `org.linauto.Car1` |
 | `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264; RGB to NV12 conversion on a V4L2 memory-to-memory converter or the CPU |
@@ -42,7 +42,7 @@ sections 15 and 16 of the GPL (`LICENSE`).
 | `ui/` | `linauto-ui`, the car user interface (Qt Quick, KDE Frameworks), its data sources, the settings module "Car" for Plasma, and `linauto-app-check` |
 | `speech/` | Speech output: service `org.linauto.Speech1` that speaks with voices installed on the phone |
 | `car/` | `liblinauto-car`, the application side of `org.linauto.CarApp1` for Qt applications, and the example application `linauto-car-demo` |
-| `data/dbus/` | D-Bus descriptions of `org.linauto.CarApp1` and `org.linauto.Host1` |
+| `data/dbus/` | D-Bus descriptions of the interfaces for applications |
 
 ## Building
 
@@ -88,6 +88,10 @@ lists, grids, panes, conversations and search as data, and `linauto-ui`
 draws them (developer documentation: [docs/car-apps/](docs/car-apps/README.md)).
 Other applications enabled for the car can be shown by projecting their
 window. How it works: [docs/architecture.md](docs/architecture.md).
+
+Navigation applications read what the car measures (position, speed, gear,
+lights and more, as far as the car offers it) and show their turns in its
+instrument cluster: [docs/navigation-apps/](docs/navigation-apps/README.md).
 
 ![SMS at night](docs/images/ui-messages-night.png)
 

@@ -363,11 +363,49 @@ flowchart LR
 - **Music** goes to the application of the music place: it is asked through its search screen
   ([car-apps/interface.md](car-apps/interface.md), `search_path`), its results become the numbered list.
 
+## Vehicle values and guidance
+
+```mermaid
+flowchart LR
+    car["Car<br/>sensors, instrument cluster"]
+    subgraph session["linauto-session"]
+        vehicle["Vehicle<br/>last values, subscriptions,<br/>permission"]
+        navigation["Navigation<br/>who guides, last guidance"]
+        cluster["Cluster<br/>what this car was told"]
+    end
+    app["Navigation application"]
+    phone["User<br/>notification on the phone"]
+    car -- "sensor channel" --> vehicle
+    vehicle -- "socket, JSON lines" --> app
+    vehicle -- "asks for a sensor<br/>when somebody wants it" --> car
+    phone -- "allow, deny" --> vehicle
+    app -- "socket, JSON lines" --> navigation
+    navigation --> cluster
+    cluster -- "navigation channel" --> car
+```
+
+- **Sockets instead of signals.** `Subscribe` and `Guide` return a socket. A signal of the session bus
+  reaches everybody who listens, which a position must not, and passes through the bus daemon each time,
+  with up to a hundred values a second. A socket belongs to one application, its end ends the
+  subscription without further bookkeeping, and an application that does not read holds up nobody.
+- **Only what is wanted.** Night mode, driving status, fuel and the position (for day and night, if the
+  car does not report it) are asked for at the start, every other sensor when the first application wants
+  it. The protocol has no message to end a sensor again; it goes on until the car disconnects.
+- **They outlive the car.** Subscriptions and the guidance last over connections: the application is told
+  that the car went, and the next car gets the current guidance at once.
+- **Permission.** Position and everything a way can be worked out from need the permission of the user, per
+  application. The application is known by its systemd unit. That keeps honest programs apart and tells
+  the user who reads; it does not stop a malicious program that runs unconfined as the same user, which
+  can start other programs and change files. Sandboxed applications reach linauto only if their sandbox
+  lets them talk to `org.linauto.Session`.
+
 ## Interfaces
 
 | Interface | Owner | Purpose |
 |---|---|---|
 | `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `Disconnect` |
+| `org.linauto.Vehicle1` (`org.linauto.Session`) | linauto-session | `Sensors`, `Subscribe`: what the car measures ([navigation-apps/vehicle.md](navigation-apps/vehicle.md)) |
+| `org.linauto.Navigation1` (`org.linauto.Session`) | linauto-session | `ActiveGuide`, `Cluster`, `Guide`: turns in the instrument cluster ([navigation-apps/guidance.md](navigation-apps/guidance.md)) |
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
 | `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |
 | `org.linauto.CarApp1` (bus name of the desktop entry) | applications | templates of screens for the car ([car-apps/interface.md](car-apps/interface.md)) |

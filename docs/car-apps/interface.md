@@ -59,7 +59,8 @@ Sent with every `GetScreen` and published as `org.linauto.Host1.Context`:
 | `driver_side` | s | `left` or `right` |
 | `account` | s | only in `GetScreen`: the account the user chose in this application ([templates.md](templates.md#accounts)); missing: all of them |
 
-Speed, gear and position are not passed to applications.
+Speed, gear and position are not part of the context; an application that needs them subscribes to them
+([../navigation-apps/vehicle.md](../navigation-apps/vehicle.md)).
 
 ## Paths
 

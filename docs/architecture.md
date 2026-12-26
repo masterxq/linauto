@@ -122,6 +122,26 @@ car, in the settings of the car user interface and in the settings module of the
 the keys of the car (`Session1.CarKeys`: a hash of the identifier the car gives itself, and one of make,
 model, year and head unit), so a car that was paired anew or reset is recognised by its model.
 
+### The map of a navigation
+
+The map of a navigation application lies below `linauto-ui`, which is transparent there. `linauto-ui` asks the
+compositor for a Wayland connection (`Car1.MapConnection`) and hands it to the application
+(`CarApp1.MapSurface`); the window on that connection is the map, whatever program made it. No protocol of its
+own is needed, and no other client can pass itself off as the map. `Car1.ShowMap` says whether it is to be
+seen; hidden, it gets no frame callbacks. `Car1.MapReady` falls when the map is gone, and `linauto-ui` starts
+over with a new connection.
+
+The input region of `linauto-ui` leaves out the free map: touches there go to the map. The compositor draws
+nothing of `linauto-ui` there either, so the picture costs one composition of about its own size. While the map
+is covered or there is none, the buffers of `linauto-ui` go to the encoder without composition as before.
+
+Pictures come at an even pace: the period is a whole number of sixtieths of a second, longer while making a
+picture takes most of it. Clients draw one picture per period, and its time stamp is the start of the period, not
+the end of the encoding.
+
+The rotary controller arrives as Tab and Enter. `linauto-ui` moves a frame through whatever takes a tap and taps
+it at its place, so pages need nothing for it.
+
 ## How applications appear in the car
 
 ```mermaid
@@ -194,7 +214,7 @@ flowchart LR
 
 - **Lifecycle.** Applications are listed when a car connects and called only when the user opens one (or
   a notification with a conversation id of one): the first call activates it over D-Bus and says Hello.
-  `Goodbye` goes out when the car leaves or after 5 minutes without use; nothing is kept without a car.
+  `Goodbye` goes out when the car leaves or after 5 minutes without use (not to the navigation, which stays); nothing is kept without a car.
 - **The stack is the host's.** QML keeps up to five paths per application; each open path is a `CarScreen`
   that fetches its template, shows the last one at once when opened again, refreshes on `Invalidated`
   (only while shown, at most four times a second) and turns results of actions into pushes, notices and
@@ -405,7 +425,7 @@ flowchart LR
 | `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `Disconnect` |
 | `org.linauto.Vehicle1` (`org.linauto.Session`) | linauto-session | `Sensors`, `Subscribe`, `ShowPermission`: what the car measures ([navigation-apps/vehicle.md](navigation-apps/vehicle.md)) |
 | `org.linauto.Navigation1` (`org.linauto.Session`) | linauto-session | `ActiveGuide`, `Cluster`, `Guide`: turns in the instrument cluster ([navigation-apps/guidance.md](navigation-apps/guidance.md)) |
-| `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
+| `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, the map (`MapConnection`, `ShowMap`, `MapReady`), signals `HomeRequested`, `Key` |
 | `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |
 | `org.linauto.CarApp1` (bus name of the desktop entry) | applications | templates of screens for the car ([car-apps/interface.md](car-apps/interface.md)) |
 | `org.linauto.Speech1` (`org.linauto.Speech`) | linauto speech output | `Speak`, `Chime`, `Stop`, `Languages`, signal `Finished` |

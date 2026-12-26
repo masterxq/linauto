@@ -6,7 +6,7 @@ as it is, line breaks only where noted, control and direction override character
 has a length limit; longer texts are cut with "…". Times are `x` milliseconds since 1970 (UTC); the host
 formats them in its language.
 
-Limits of version 1.0 (also in `limits` of Hello):
+Limits of version 1 (also in `limits` of Hello):
 
 | What | Limit |
 |---|---|
@@ -63,6 +63,7 @@ A `list` with a search field above: `query` (s, the current text), `hint` (s, pl
 default `query`). Tapping the field opens the host's text input; the text arrives as
 `SubmitText(path, field, text)`. Answer with `invalidate` of the path and return the results in the next
 template. Without the keyboard (the car forbids typing) the field offers nothing to type.
+`shortcuts`: up to 5 actions with icon and title below the field, for what is searched often.
 
 ## grid
 
@@ -71,8 +72,23 @@ line, `badge`/`count`/`progress`), `actions`, `empty`.
 
 ## pane
 
-Up to 8 lines of label and value with an image and up to two buttons: `title`, `rows` (`[{title, text}]`),
+Up to 8 lines of label and value with an image and up to two buttons: `title`, `subtitle` (s, a line below it), `rows` (`[{title, text}]`),
 `image`, `actions`, `privacy` (the whole pane is content: hidden from "only the application" on).
+
+## map
+
+The root screen of an application of the category `navigation`, drawn over its map
+([../navigation-apps/map.md](../navigation-apps/map.md)). Its other screens stand in a panel beside the free map;
+a list with `preview` rows takes the whole page.
+
+| Key | Type | |
+|---|---|---|
+| `search` | action | button at the top |
+| `stop` | action | ends the guidance, beside the rest of the trip |
+| `buttons` | actions | up to 5 round buttons at the edge, only their icons; `style: "primary"` for one that stands out |
+| `note` | s | a short line over the map ("Looking for the position") |
+| `alert` | `{title, text, actions}` | a question that needs an answer soon, with two buttons; gone when the template comes without it |
+| `attribution` | s | who made the map |
 
 ## message, long-message
 
@@ -117,7 +133,7 @@ Everything except the title is content. See [messaging.md](messaging.md).
 | `action` | s | tapping calls `Activate(path, action, {row})` (if no `push`) |
 | `preview` | s | path shown beside the list on wide displays |
 | `actions` | actions | up to 2 buttons at the end of the row |
-| `trailing` | a{sv} | one of `toggle` (b), `radio` (b), `badge` (s), `count` (u), `progress` (d, 0-1) |
+| `trailing` | a{sv} | one of `toggle` (b), `radio` (b), `badge` (s), `count` (u), `progress` (d, 0-1), `value` (s, a short text) |
 | `time` | x | shown at the end |
 | `sim` | s | SMS and calls: identifier (ICCID) of the SIM; its icon is shown if the phone has several |
 | `enabled` | b | default true |

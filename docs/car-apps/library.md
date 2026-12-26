@@ -53,8 +53,8 @@ car->invalidate({QStringLiteral("/"), QStringLiteral("/chat/") + id});
 
 | Class | |
 |---|---|
-| `CarAppService` | subclass it; `screen()` is required, `items()`, `activate()`, `submitText()`, `image()`, `resolveConversation()`, `screenClosed()`, `goodbye()`, `hello()` optional. Inside a handler `fail(error, message)` answers with an error, `defer()` returns a `Deferred` to answer later (`reply()`, `replyItems()`, `replyImage()`, `replyFd()`, `fail()`). `invalidate()` merges calls within 100 ms and sends nothing without a host. `hostConnected` is true between Hello and Goodbye. |
-| `ListTemplate`, `MediaBrowseTemplate`, `SearchTemplate`, `GridTemplate`, `PaneTemplate`, `MessageTemplate`, `TabsTemplate`, `ConversationTemplate` | templates ([templates.md](templates.md)) |
+| `CarAppService` | subclass it; `screen()` is required, `items()`, `activate()`, `submitText()`, `image()`, `resolveConversation()`, `screenClosed()`, `goodbye()`, `hello()`, for a navigation `mapSurface()`, `mapView()`, `mapZoom()` optional. `open(app, path)` asks the car to show a screen. Inside a handler `fail(error, message)` answers with an error, `defer()` returns a `Deferred` to answer later (`reply()`, `replyItems()`, `replyImage()`, `replyFd()`, `fail()`). `invalidate()` merges calls within 100 ms and sends nothing without a host. `hostConnected` is true between Hello and Goodbye. |
+| `ListTemplate`, `MediaBrowseTemplate`, `SearchTemplate`, `GridTemplate`, `PaneTemplate`, `MessageTemplate`, `TabsTemplate`, `ConversationTemplate`, `MapTemplate` | templates ([templates.md](templates.md)) |
 | `Account`, `IndexEntry` | the accounts a list lets the driver choose from (`ListTemplate::accounts`; the choice comes back as `account` in the context of `screen()`), a letter to jump to in a long list (`ListTemplate::paged`) |
 | `Row`, `Section`, `Action`, `Image`, `Message`, `Privacy` | elements |
 | `Result::push`, `replace`, `pop`, `invalidate`, `toast`, `input`, `call`, `openOnPhone`, `combine` | results |

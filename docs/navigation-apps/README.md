@@ -6,8 +6,9 @@ linauto connects a navigation application with the car in both directions:
 |---|---|---|
 | Car → application | `org.linauto.Vehicle1`: position, speed, acceleration, rotation, gear, parking brake, lights and more | [vehicle.md](vehicle.md) |
 | Application → car | `org.linauto.Navigation1`: the next turn, lanes, distances and time of arrival in the instrument cluster | [guidance.md](guidance.md) |
+| The map | `org.linauto.CarApp1`: the map of the application below the car user interface | [map.md](map.md) |
 
-Both are on the session bus, name `org.linauto.Session`, object `/org/linauto/Session`. They are not made for
+The first two are on the session bus, name `org.linauto.Session`, object `/org/linauto/Session`. They are not made for
 one application: a trip recorder or a parking reminder reads the car the same way.
 
 ## In common
@@ -42,7 +43,7 @@ for line in socket.socket(fileno=fd.take()).makefile():
   role the sound server lowers music there if it has a policy for roles (tuxling has). Or let
   `org.linauto.Speech1` speak them: `Speak(text, language, {"sink": "linauto.guidance", "role": "Navigation"})`
   does both.
-- **Picture:** `X-Linauto-Car=projection` in the desktop entry shows the window of the application in the car
+- **Picture:** the map as a part of the car user interface, see [map.md](map.md). Or `X-Linauto-Car=projection` in the desktop entry shows the window of the application in the car
   ([../architecture.md](../architecture.md)).
 
 ## Testing without a car

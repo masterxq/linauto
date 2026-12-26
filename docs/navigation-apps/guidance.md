@@ -75,6 +75,12 @@ object it already has.
   started the navigation of the car). Stop announcing turns, do not call `Guide` again by yourself.
 - `error`: the line was ignored.
 
+## The car user interface
+
+`Follow() → h`, since version 2 and only for the car user interface: one line
+`{"event":"guidance","app":"…","guidance":{…}}` for every change of what the guiding application said, `guidance`
+null when nobody guides. The turn over the map and in the other sections comes from there.
+
 ## What the car gets
 
 Cars know two generations of messages, an older one with one turn and its distance and a newer one with

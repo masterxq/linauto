@@ -143,9 +143,22 @@ fn ensure_identity(cfg: &Config) -> Result<()> {
     Ok(())
 }
 
+// Resolve the pair per connection so installing or removing it does not
+// require restarting the service or changing the user's identity files.
+fn connection_identity(dir: &std::path::Path, fallback: &config::Identity) -> config::Identity {
+    let cert = dir.join("phone.crt");
+    let key = dir.join("phone.key");
+    if cert.is_file() && key.is_file() {
+        config::Identity { cert, key }
+    } else {
+        fallback.clone()
+    }
+}
+
 fn tls_config(cfg: &Config) -> Result<TlsConfig> {
-    let cert = std::fs::read(&cfg.identity.cert).with_context(|| format!("reading {}", cfg.identity.cert.display()))?;
-    let key = std::fs::read(&cfg.identity.key).with_context(|| format!("reading {}", cfg.identity.key.display()))?;
+    let id = connection_identity(std::path::Path::new("/usr/share/linauto/identity"), &cfg.identity);
+    let cert = std::fs::read(&id.cert).with_context(|| format!("reading {}", id.cert.display()))?;
+    let key = std::fs::read(&id.key).with_context(|| format!("reading {}", id.key.display()))?;
     let mut t = TlsConfig::new(cert, key);
     t.verify = match cfg.peer.verify {
         config::PeerVerify::None => tls::PeerVerify::None,
@@ -1368,6 +1381,30 @@ fn forward_input(ev: InputEvent, touch: Option<(u32, u32)>, src: &video::VideoSo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_identity_requires_a_complete_pair() {
+        let dir = std::env::temp_dir().join(format!("linauto-id-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let fallback = config::Identity { cert: "local.crt".into(), key: "local.key".into() };
+        let selected = || {
+            let id = connection_identity(&dir, &fallback);
+            (id.cert, id.key)
+        };
+        let local = (fallback.cert.clone(), fallback.key.clone());
+        let cert = dir.join("phone.crt");
+        let key = dir.join("phone.key");
+        assert_eq!(selected(), local);
+        std::fs::write(&cert, b"cert").unwrap();
+        assert_eq!(selected(), local);
+        std::fs::write(&key, b"key").unwrap();
+        assert_eq!(selected(), (cert.clone(), key.clone()));
+        std::fs::remove_file(cert).unwrap();
+        assert_eq!(selected(), local);
+        std::fs::remove_file(key).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(selected(), local);
+    }
 
     fn mode(index: u32, width: u32, height: u32, height_margin: u32) -> VideoModeInfo {
         VideoModeInfo { index, width, height, fps: 60, width_margin: 0, height_margin, density: 160, codec: ids::codec::VIDEO_H264_BP }

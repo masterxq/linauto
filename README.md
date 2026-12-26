@@ -148,7 +148,10 @@ instrument cluster: [docs/navigation-apps/](docs/navigation-apps/README.md).
 
 `linauto-session` reads `/etc/linauto/session.toml` and
 `~/.config/linauto/session.toml`; see `data/session.toml` for all keys.
-The phone identity is created on first start. `linauto-usbd` reads
+The phone identity is created on first start. At each connection, a complete
+system identity (`phone.crt` and `phone.key` in `/usr/share/linauto/identity/`)
+takes precedence over the configured pair. Removing it restores the configured
+identity on the next connection. `linauto-usbd` reads
 `/etc/linauto/usbd.toml` and `/etc/linauto/usbd.d/*.toml`; see
 `data/usbd.toml`.
 

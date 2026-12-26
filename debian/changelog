@@ -1,3 +1,16 @@
+linauto (0.14.0) unstable; urgency=medium
+
+  * Navigation applications can read what the car measures (position, speed,
+    acceleration, rotation, gear, parking brake, lights and more, as far as
+    the car offers it): org.linauto.Vehicle1. Position and movement need the
+    permission of the user, asked once per application.
+  * Navigation applications can show the next turn, lanes and the time of
+    arrival in the instrument cluster of the car: org.linauto.Navigation1.
+  * Speed, gear and parking brake are asked for only when an application wants
+    them.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 06:08:32 +0100
+
 linauto (0.13.0) unstable; urgency=medium
 
   * Start page: tile with clock, day/night, battery and reception of the

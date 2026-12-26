@@ -45,3 +45,11 @@ UnreadBadge 1.0 UnreadBadge.qml
 DiagnosticsPage 1.0 DiagnosticsPage.qml
 Reception 1.0 Reception.qml
 PhoneBattery 1.0 PhoneBattery.qml
+MapPage 1.0 MapPage.qml
+MapHole 1.0 MapHole.qml
+TurnCard 1.0 TurnCard.qml
+TurnBar 1.0 TurnBar.qml
+TripCard 1.0 TripCard.qml
+ManeuverArrow 1.0 ManeuverArrow.qml
+ArrowShape 1.0 ArrowShape.qml
+LaneRow 1.0 LaneRow.qml

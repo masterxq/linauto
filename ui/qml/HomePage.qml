@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 
 // Start: what is playing, what waits for the user (unread SMS,
@@ -10,6 +11,7 @@ Item {
     signal showSection(string name)
     signal openConversation(string key)
     signal openNotification(var id)
+    signal searchPlace()
 
     readonly property bool wide: width > Theme.px(1500)
     // The missed call the user put aside (number and time).
@@ -32,14 +34,68 @@ Item {
         return items;
     }
 
-    RowLayout {
+    // The map, if there is a navigation application.
+    readonly property bool map: carMap.app !== ""
+    readonly property Item hole: mapTile
+    readonly property Item free: mapFree
+
+    GridLayout {
         anchors.fill: parent
-        spacing: Theme.px(24)
+        columnSpacing: Theme.px(24)
+        rowSpacing: Theme.px(24)
+        flow: GridLayout.TopToBottom
+        rows: page.map ? 2 : 1
+
+        Item {
+            id: mapTile
+            visible: page.map
+            Layout.rowSpan: 2
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 5
+            Item {
+                id: mapFree
+                anchors.fill: parent
+                anchors.topMargin: tileTurn.visible ? tileTurn.y + tileTurn.height : 0
+                anchors.bottomMargin: tileTrip.visible ? parent.height - tileTrip.y : 0
+            }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.showSection("map") }
+            QQC2.BusyIndicator {
+                anchors.centerIn: parent
+                running: !carMap.ready && page.visible
+                implicitWidth: Theme.px(88)
+                implicitHeight: Theme.px(88)
+            }
+            TurnCard {
+                id: tileTurn
+                x: Theme.px(20)
+                y: Theme.px(20)
+                width: Math.min(Theme.px(540), parent.width - Theme.px(40))
+                onClicked: page.showSection("map")
+            }
+            TripCard {
+                id: tileTrip
+                x: Theme.px(20)
+                y: parent.height - height - Theme.px(20)
+            }
+            CarButton {
+                visible: !carMap.guided
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: Theme.px(20)
+                style: "primary"
+                icon: "search"
+                text: i18nc("@action:button start of the navigation", "Where to?")
+                onClicked: page.searchPlace()
+            }
+        }
 
         // What is playing, and below it the state of phone and car.
         ColumnLayout {
-            Layout.preferredWidth: Theme.px(page.wide ? 700 : 480)
-            Layout.fillWidth: host.doNotDisturb
+            Layout.preferredWidth: page.map ? 3 : Theme.px(page.wide ? 700 : 480)
+            Layout.fillWidth: host.doNotDisturb || page.map
+            Layout.rowSpan: page.map && host.doNotDisturb ? 2 : 1
             Layout.fillHeight: true
             spacing: Theme.px(24)
             Card {
@@ -114,6 +170,7 @@ Item {
                 }
             }
             InfoCard {
+                visible: !page.map
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredHeight: 1
@@ -123,6 +180,7 @@ Item {
         Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredWidth: page.map ? 3 : -1
             visible: !host.doNotDisturb
             title: i18nc("@title", "Notifications")
             icon: "notifications"
@@ -180,7 +238,7 @@ Item {
         }
 
         Card {
-            visible: page.wide
+            visible: page.wide && !page.map
             Layout.preferredWidth: Theme.px(430)
             Layout.fillHeight: true
             title: host.frequent.length > 0 ? i18nc("@title", "Frequent") : i18nc("@title", "Shortcuts")

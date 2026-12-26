@@ -26,6 +26,9 @@ class Settings : public QObject
     /// last plays on when the car connects. The session reads both.
     Q_PROPERTY(QString musicApp READ musicApp WRITE setMusicApp NOTIFY changed)
     Q_PROPERTY(bool resumeMusic READ resumeMusic WRITE setResumeMusic NOTIFY changed)
+    /// The navigation application of the car (CarMap), or empty while none
+    /// was chosen.
+    Q_PROPERTY(QString navigationApp READ navigationApp WRITE setNavigationApp NOTIFY changed)
     /// Locale for dates and times in the chosen language.
     Q_PROPERTY(QString localeName READ localeName NOTIFY changed)
     /// Whether messages are read aloud (Speak); only what the car display
@@ -64,6 +67,8 @@ public:
     void setMessenger(const QString &id);
     QString musicApp() const;
     void setMusicApp(const QString &id);
+    QString navigationApp() const;
+    void setNavigationApp(const QString &id);
     /// The account an application showed last in the car; empty: all of them
     /// or none chosen.
     QString account(const QString &appId) const;

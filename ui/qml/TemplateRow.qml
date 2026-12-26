@@ -125,6 +125,15 @@ Item {
                 font.weight: Font.Bold
             }
         }
+        Text {
+            visible: row.trailing.kind === "value"
+            Layout.maximumWidth: row.width * 0.45
+            text: row.trailing.kind === "value" ? row.trailing.value : ""
+            textFormat: Text.PlainText
+            color: Theme.muted
+            font.pixelSize: Theme.px(26)
+            elide: Text.ElideRight
+        }
         // Switch
         Rectangle {
             visible: row.trailing.kind === "toggle"
@@ -160,7 +169,7 @@ Item {
             }
         }
         CarIcon {
-            visible: !!row.rowData.push && !row.trailing.kind
+            visible: !!row.rowData.push && (!row.trailing.kind || row.trailing.kind === "value")
             source: "go-next"
             size: 32
             color: Theme.muted

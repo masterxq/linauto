@@ -101,6 +101,24 @@
       <arg name="path" type="s" direction="out"/>
     </method>
 
+    <!-- Category "navigation", since minor version 1: a Wayland connection to
+         the car. The window the application opens on it is the map; it lies
+         below the user interface of the car. view: shown (b), seen and free
+         (x, y, width, height in logical pixels: where the map is seen, and
+         what of it nothing covers), small (b, a tile), night (b). An
+         earlier connection has ended. Time limit 5 s. -->
+    <method name="MapSurface">
+      <arg name="connection" type="h" direction="in"/>
+      <arg name="view" type="a{sv}" direction="in"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In1" value="QVariantMap"/>
+    </method>
+
+    <!-- The view of the map changed. -->
+    <method name="MapView">
+      <arg name="view" type="a{sv}" direction="in"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In0" value="QVariantMap"/>
+    </method>
+
     <!-- The screen at path left the host's stack. -->
     <method name="ScreenClosed">
       <arg name="path" type="s" direction="in"/>

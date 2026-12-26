@@ -11,6 +11,8 @@ Item {
     property bool shown: false
     // Inside tabs or beside a list.
     property bool embedded: false
+    // In the panel beside the map, which has the colour of a card.
+    property bool overMap: false
     // The header actions are drawn by the container (top bar, tab row).
     property bool actionsOutside: false
     signal result(var screen, var result)
@@ -20,6 +22,8 @@ Item {
     readonly property var content: screen ? screen.content : ({})
     readonly property string type: screen ? screen.type : ""
     readonly property bool hasContent: type !== ""
+    // Height the content needs, where the page around can follow it.
+    readonly property real contentHeight: body.item && body.item.contentHeight ? body.item.contentHeight : 0
 
     Binding {
         target: tv.screen
@@ -60,6 +64,8 @@ Item {
                 return paneComponent;
             case "tabs":
                 return tabsComponent;
+            case "map":
+                return null;
             case "conversation":
                 return conversationComponent;
             default:

@@ -25,6 +25,8 @@ Car::Car(QObject *parent)
     connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
         if (!owner.isEmpty())
             readAll();
+        else
+            apply({{QStringLiteral("MapReady"), false}});
     });
     readAll();
 }
@@ -56,6 +58,13 @@ void Car::apply(const QVariantMap &p)
         m_apps = p.value(QStringLiteral("Apps")).toStringList();
     if (p.contains(QStringLiteral("BackAvailable")))
         m_backAvailable = p.value(QStringLiteral("BackAvailable")).toBool();
+    if (p.contains(QStringLiteral("MapReady"))) {
+        const bool ready = p.value(QStringLiteral("MapReady")).toBool();
+        if (ready != m_mapReady) {
+            m_mapReady = ready;
+            Q_EMIT mapReadyChanged();
+        }
+    }
     if (p.contains(QStringLiteral("PictureMargins"))) {
         const QVariantList m = DBusTypes::plain(p.value(QStringLiteral("PictureMargins"))).toList();
         if (m.size() == 4) {

@@ -55,6 +55,7 @@ Rectangle {
         anchors.bottomMargin: Theme.px(14)
         spacing: Theme.px(6)
         RailButton { name: "home"; icon: "go-home"; badge: host.pending }
+        RailButton { name: "map"; icon: "qrc:/linauto/icons/navigation.svg"; visible: carMap.app !== "" }
         RailButton { name: "phone"; icon: "call-start" }
         // The messages place: always the standard messenger, which only
         // the user changes. Gone while there is no messenger ("do not

@@ -17,7 +17,7 @@ namespace Linauto
 
 /// Version of org.linauto.CarApp1 this library implements.
 inline constexpr uint ApiMajor = 1;
-inline constexpr uint ApiMinor = 0;
+inline constexpr uint ApiMinor = 1;
 
 /// D-Bus error names the host understands.
 namespace Error
@@ -88,6 +88,10 @@ public:
     /// Bus name of the application's own MPRIS player, if any.
     void setMprisName(const QString &name) { m_mpris = name; }
 
+    /// Shows a screen now, such as the details of what was tapped on the map.
+    /// The host does so at once while the application is in front.
+    void open(const QString &appId, const QString &path);
+
     /// Tells the host that screens changed; no paths means all. Cheap: calls
     /// within 100 ms are merged, and nothing is sent without a host.
     void invalidate(const QStringList &paths = {});
@@ -108,6 +112,8 @@ public Q_SLOTS:
     Q_SCRIPTABLE QVariantMap SubmitText(const QString &path, const QString &field, const QString &text);
     Q_SCRIPTABLE QString GetImage(const QString &id, uint size_px, QDBusUnixFileDescriptor &fd);
     Q_SCRIPTABLE QString ResolveConversation(const QString &conversation_id);
+    Q_SCRIPTABLE void MapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &view);
+    Q_SCRIPTABLE void MapView(const QVariantMap &view);
     Q_SCRIPTABLE Q_NOREPLY void ScreenClosed(const QString &path);
     Q_SCRIPTABLE Q_NOREPLY void Goodbye();
 
@@ -135,6 +141,13 @@ protected:
     /// Path of a conversation's screen; empty fails with NotFound.
     virtual QString resolveConversation(const QString &conversationId);
     virtual void screenClosed(const QString &path);
+    /// Category "navigation": draw the map in a window on this Wayland
+    /// connection (start the drawing program with it as WAYLAND_SOCKET). The
+    /// connection of an earlier call has ended. The default fails with
+    /// NotFound.
+    virtual void mapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &view);
+    /// Where the map is seen, what covers it, day or night.
+    virtual void mapView(const QVariantMap &view);
     /// The host left; the default does nothing.
     virtual void goodbye();
 

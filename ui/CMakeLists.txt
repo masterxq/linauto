@@ -53,6 +53,7 @@ add_library(linauto-host STATIC
     src/core/hostinterface.cpp
     src/core/messengers.cpp
     src/core/musicapps.cpp
+    src/core/carmap.cpp
     src/core/nameindex.cpp
     src/core/voicecommands.cpp
     src/core/voicememory.cpp
@@ -68,7 +69,7 @@ if(TUXLING)
     target_compile_definitions(linauto-host PUBLIC TUXLING)
 endif()
 
-add_executable(linauto-ui src/main.cpp src/shellcheck.cpp)
+add_executable(linauto-ui src/main.cpp src/shellcheck.cpp src/mapsurface.cpp)
 qt_add_resources(linauto-ui "qml"
     PREFIX "/linauto"
     BASE qml
@@ -125,6 +126,16 @@ qt_add_resources(linauto-ui "qml"
         qml/CarKeyboard.qml
         qml/VoiceSheet.qml
         qml/VoiceButton.qml
+        qml/MapPage.qml
+        qml/MapHole.qml
+        qml/TurnCard.qml
+        qml/TurnBar.qml
+        qml/TripCard.qml
+        qml/ManeuverArrow.qml
+        qml/ArrowShape.qml
+        qml/LaneRow.qml
+        qml/Glyphs.js
+        qml/icons/navigation.svg
         qml/qmldir
 )
 target_link_libraries(linauto-ui PRIVATE linauto-host Qt6::Quick Qt6::Qml KF6::I18nQml LayerShellQt::Interface)

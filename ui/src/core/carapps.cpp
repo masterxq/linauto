@@ -1131,6 +1131,15 @@ QList<CarAppInfo> CarApps::media() const
     return out;
 }
 
+QList<CarAppInfo> CarApps::navigation() const
+{
+    QList<CarAppInfo> out;
+    for (const CarAppClient *c : m_shown)
+        if (c->info().navigation() && c->info().compatible)
+            out << c->info();
+    return out;
+}
+
 void CarApps::release(const QString &appId)
 {
     CarAppClient *c = client(appId);

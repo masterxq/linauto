@@ -2,6 +2,7 @@
 #include "linauto-car/carappservice.h"
 
 #include <QBuffer>
+#include <QDBusArgument>
 #include <QDBusConnectionInterface>
 #include <QDBusMetaType>
 #include <QDBusServiceWatcher>
@@ -254,6 +255,27 @@ QString CarAppService::ResolveConversation(const QString &conversation_id)
     return path;
 }
 
+// Lists inside a map arrive packed.
+static QVariantMap unpacked(QVariantMap view)
+{
+    for (QVariant &v : view)
+        if (v.metaType() == QMetaType::fromType<QDBusArgument>())
+            v = qdbus_cast<QVariantList>(v);
+    return view;
+}
+
+void CarAppService::MapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &view)
+{
+    if (fromHost())
+        mapSurface(connection, unpacked(view));
+}
+
+void CarAppService::MapView(const QVariantMap &view)
+{
+    if (fromHost())
+        mapView(unpacked(view));
+}
+
 void CarAppService::ScreenClosed(const QString &path)
 {
     if (calledFromDBus() && message().service() != m_host)
@@ -307,6 +329,25 @@ QString CarAppService::resolveConversation(const QString &)
 
 void CarAppService::screenClosed(const QString &)
 {
+}
+
+void CarAppService::mapSurface(const QDBusUnixFileDescriptor &, const QVariantMap &)
+{
+    fail(Error::NotFound, QStringLiteral("no map"));
+}
+
+void CarAppService::mapView(const QVariantMap &)
+{
+}
+
+void CarAppService::open(const QString &appId, const QString &path)
+{
+    if (!hostConnected())
+        return;
+    QDBusMessage msg = QDBusMessage::createMethodCall(HostService, QStringLiteral("/org/linauto/Host"), QStringLiteral("org.linauto.Host1"), QStringLiteral("Open"));
+    msg << appId << path;
+    msg.setAutoStartService(false);
+    m_bus.send(msg);
 }
 
 void CarAppService::goodbye()

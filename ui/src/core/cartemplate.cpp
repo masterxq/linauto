@@ -21,7 +21,7 @@ QStringList supportedTypes()
 {
     return {QStringLiteral("list"),    QStringLiteral("grid"),         QStringLiteral("pane"),   QStringLiteral("message"),
             QStringLiteral("long-message"), QStringLiteral("tabs"),    QStringLiteral("search"), QStringLiteral("conversation"),
-            QStringLiteral("media-browse")};
+            QStringLiteral("media-browse"), QStringLiteral("map")};
 }
 
 namespace
@@ -293,6 +293,8 @@ QVariantMap row(const QVariant &v, const Context &c, int *hidden)
         t = {{K("kind"), K("radio")}, {K("value"), trailing.value(K("radio")).toBool()}};
     else if (trailing.contains(K("badge")))
         t = {{K("kind"), K("badge")}, {K("value"), clean(trailing.value(K("badge")), 24, false, &c, K("badge"))}};
+    else if (trailing.contains(K("value")))
+        t = {{K("kind"), K("value")}, {K("value"), clean(trailing.value(K("value")), 40, false, &c, K("value"))}};
     else if (trailing.contains(K("count")))
         t = {{K("kind"), K("count")}, {K("value"), qMin(trailing.value(K("count")).toUInt(), 9999u)}};
     else if (trailing.contains(K("progress")))
@@ -486,6 +488,7 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
             out.insert(K("hint"), clean(m.value(K("hint")), options.limits.line, false, &c, K("hint")));
             const QString field = id(m.value(K("field")), options.limits.id);
             out.insert(K("field"), field.isEmpty() ? K("query") : field);
+            out.insert(K("shortcuts"), actions(m.value(K("shortcuts")), options.limits.shortcuts, c, K("search")));
         }
         return out;
     }
@@ -505,6 +508,7 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
         }
         out.insert(K("image"), image(m.value(K("image")), c));
         out.insert(K("type"), K("pane"));
+        out.insert(K("subtitle"), clean(m.value(K("subtitle")), options.limits.line, false, &c, K("subtitle")));
         out.insert(K("rows"), rows);
         out.insert(K("actions"), actions(m.value(K("actions")), options.limits.buttons, c, K("pane")));
         return out;
@@ -552,10 +556,19 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
         out.insert(K("type"), K("conversation"));
         return conversation(m, out, c);
     }
-    if (type == QLatin1String("map"))
-        c.warn(QStringLiteral("map templates are not supported yet"));
-    else
-        c.warn(QStringLiteral("unknown template type \"%1\"").arg(type.left(40)));
+    if (type == QLatin1String("map")) {
+        // The map itself is a surface of the application; here is what the
+        // host draws over it.
+        out.insert(K("type"), K("map"));
+        for (const QString &single : {K("search"), K("stop")})
+            if (const QVariantMap a = map(m.value(single)); !a.isEmpty())
+                out.insert(single, action(a, c));
+        out.insert(K("buttons"), actions(m.value(K("buttons")), options.limits.mapButtons, c, K("map")));
+        out.insert(K("note"), clean(m.value(K("note")), 120, false, &c, K("note")));
+        out.insert(K("attribution"), clean(m.value(K("attribution")), 120, false, &c, K("attribution")));
+        return out;
+    }
+    c.warn(QStringLiteral("unknown template type \"%1\"").arg(type.left(40)));
     return message(i18nc("@title", "Not supported"), i18nc("@info", "This screen of the application cannot be shown in the car."), K("dialog-warning"));
 }
 

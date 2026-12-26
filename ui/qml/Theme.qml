@@ -21,6 +21,8 @@ QtObject {
     readonly property color accentText: night ? "#08121a" : "#ffffff"
     readonly property color rail: night ? "#080b0e" : "#20262d"
     readonly property color railText: night ? "#b9c4cf" : "#dfe5eb"
+    // The next manoeuvre, dark by day too.
+    readonly property color turn: night ? "#11171d" : "#20262d"
     readonly property color good: night ? "#2ecc71" : "#27ae60"
     readonly property color bad: night ? "#ed5565" : "#da4453"
     readonly property color chip: night ? "#232c36" : "#e1e8ef"

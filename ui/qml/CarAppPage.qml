@@ -11,10 +11,12 @@ Item {
     signal leave()
 
     property string appId: ""
+    property bool overMap: false
     // Screens (CarScreen) and their views, bottom first.
     property var stack: []
     property var views: []
     readonly property var topScreen: stack.length > 0 ? stack[stack.length - 1] : null
+    readonly property var topView: views.length > 0 ? views[views.length - 1] : null
     readonly property bool canGoBack: true
     // Header actions of the shown screen, drawn in the top bar.
     readonly property var headerActions: topScreen && (topScreen.type === "list" || topScreen.type === "search") ? (topScreen.content.actions || []) : []
@@ -148,8 +150,10 @@ Item {
             id: view
             anchors.fill: parent
             actionsOutside: true
+            overMap: page.overMap
             visible: page.topScreen === view.screen
-            shown: visible && page.visible
+            // The map of an application is the page around this one.
+            shown: (visible && page.visible) || type === "map"
             onResult: (s, r) => page.handle(s, r)
             onAction: (s, a, row) => page.runAction(s, a, row)
             onPushPath: path => page.push(path)

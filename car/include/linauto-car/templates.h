@@ -219,6 +219,25 @@ public:
     MessageTemplate &addAction(const Action &action);
 };
 
+/// The first screen of a navigation application: what the host draws over
+/// the map (CarAppService::mapSurface). The next manoeuvre and the rest of
+/// the trip come from org.linauto.Navigation1.
+class MapTemplate : public detail::Builder<MapTemplate>
+{
+public:
+    explicit MapTemplate(const QString &title = {});
+    /// Opens the search.
+    MapTemplate &search(const Action &action) { return set(QStringLiteral("search"), action.map()); }
+    /// Ends the trip.
+    MapTemplate &stop(const Action &action) { return set(QStringLiteral("stop"), action.map()); }
+    /// Up to five round buttons with an icon.
+    MapTemplate &addButton(const Action &action);
+    /// A short state, such as "No position".
+    MapTemplate &note(const QString &text) { return set(QStringLiteral("note"), text); }
+    /// Where the map comes from.
+    MapTemplate &attribution(const QString &text) { return set(QStringLiteral("attribution"), text); }
+};
+
 /// Two to four tabs, each the path of a list, grid or pane.
 class TabsTemplate : public detail::Builder<TabsTemplate>
 {

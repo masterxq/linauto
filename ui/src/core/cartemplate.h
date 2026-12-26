@@ -16,7 +16,7 @@ namespace CarTemplate
 
 /// Version of org.linauto.CarApp1 the host implements.
 inline constexpr uint ApiMajor = 1;
-inline constexpr uint ApiMinor = 0;
+inline constexpr uint ApiMinor = 1;
 
 struct Limits {
     int rowsPerPage = 50;
@@ -30,6 +30,8 @@ struct Limits {
     int headerActions = 2;
     int floatingActions = 2;
     int buttons = 2;
+    int mapButtons = 5;
+    int shortcuts = 5;
     int conversationActions = 4;
     int tabs = 4;
     int accounts = 30;

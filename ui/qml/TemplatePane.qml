@@ -7,30 +7,46 @@ Card {
     id: pane
     property var view
     readonly property var c: view.content
+    readonly property bool compact: view.overMap
+    readonly property real contentHeight: main.implicitHeight + 2 * Theme.px(padding)
+    padding: compact ? 16 : 26
 
     RowLayout {
         anchors.fill: parent
         spacing: Theme.px(36)
         ColumnLayout {
+            id: main
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.px(18)
+            Text {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: pane.c.subtitle || ""
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.pixelSize: Theme.px(26)
+                elide: Text.ElideRight
+            }
             Repeater {
                 model: pane.c.rows || []
-                delegate: ColumnLayout {
+                delegate: GridLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: Theme.px(2)
+                    columns: pane.compact ? 2 : 1
+                    rowSpacing: Theme.px(2)
+                    columnSpacing: Theme.px(20)
                     Text {
                         Layout.fillWidth: true
                         text: modelData.title
                         textFormat: Text.PlainText
                         color: Theme.muted
-                        font.pixelSize: Theme.px(22)
+                        font.pixelSize: Theme.px(pane.compact ? 28 : 22)
                         elide: Text.ElideRight
                     }
                     Text {
-                        Layout.fillWidth: true
+                        Layout.fillWidth: !pane.compact
+                        font.weight: pane.compact ? Font.DemiBold : Font.Normal
                         text: modelData.text
                         textFormat: Text.PlainText
                         color: Theme.text

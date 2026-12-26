@@ -100,7 +100,7 @@ Item {
             visible: list.search
             implicitHeight: Theme.px(88)
             radius: height / 2
-            color: fieldTap.pressed ? Theme.chip : Theme.surface
+            color: fieldTap.pressed ? Theme.chip : list.view.overMap ? Theme.surface2 : Theme.surface
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.px(30)
@@ -121,6 +121,45 @@ Item {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: list.view.action(list.view.screen, { id: "", title: list.c.hint || list.c.title,
                                                                input: { field: list.c.field, prompt: list.c.hint || list.c.title, confirm: false } }, "")
+            }
+        }
+
+        // Searches without typing.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: list.search && (list.c.shortcuts || []).length > 0
+            spacing: Theme.px(12)
+            uniformCellSizes: true
+            Repeater {
+                model: list.c.shortcuts || []
+                delegate: Rectangle {
+                    id: shortcut
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.px(116)
+                    radius: Theme.px(20)
+                    color: shortcutTap.pressed ? Theme.chip : list.view.overMap ? Theme.surface2 : Theme.surface
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        width: parent.width - Theme.px(8)
+                        spacing: Theme.px(8)
+                        CarIcon { Layout.alignment: Qt.AlignHCenter; source: shortcut.modelData.icon; visible: source !== ""; size: 42; color: Theme.accent }
+                        Text {
+                            Layout.fillWidth: true
+                            text: shortcut.modelData.title
+                            textFormat: Text.PlainText
+                            color: Theme.text
+                            font.pixelSize: Theme.px(24)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+                    }
+                    TapHandler {
+                        id: shortcutTap
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: list.view.action(list.view.screen, shortcut.modelData, "")
+                    }
+                }
             }
         }
 

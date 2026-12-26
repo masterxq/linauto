@@ -210,6 +210,19 @@ PaneTemplate &PaneTemplate::addAction(const Action &action)
     return *this;
 }
 
+MapTemplate::MapTemplate(const QString &title)
+{
+    m.insert(K_type, QStringLiteral("map"));
+    if (!title.isEmpty())
+        m.insert(K_title, title);
+}
+
+MapTemplate &MapTemplate::addButton(const Action &action)
+{
+    append(m, QStringLiteral("buttons"), action.map());
+    return *this;
+}
+
 MessageTemplate::MessageTemplate(const QString &title, const QString &text, bool longText)
 {
     m.insert(K_type, longText ? QStringLiteral("long-message") : QStringLiteral("message"));

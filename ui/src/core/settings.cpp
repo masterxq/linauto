@@ -125,6 +125,20 @@ void Settings::setMusicApp(const QString &id)
     Q_EMIT changed();
 }
 
+QString Settings::navigationApp() const
+{
+    return m_config->group(QStringLiteral("Navigation")).readEntry("Application", QString());
+}
+
+void Settings::setNavigationApp(const QString &id)
+{
+    if (id == navigationApp())
+        return;
+    m_config->group(QStringLiteral("Navigation")).writeEntry("Application", id);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
 QString Settings::account(const QString &appId) const
 {
     return m_config->group(QStringLiteral("Accounts")).readEntry(appId, QString());

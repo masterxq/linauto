@@ -7,6 +7,7 @@
 #include "car.h"
 #include "carvoice.h"
 #include "carapps.h"
+#include "carmap.h"
 #include "contacts.h"
 #include "diagnostics.h"
 #include "host.h"
@@ -18,6 +19,7 @@
 #include "session.h"
 #include "privacy.h"
 #include "settings.h"
+#include "mapsurface.h"
 #include "shellcheck.h"
 #include "sms.h"
 #include "speechinput.h"
@@ -204,14 +206,15 @@ int main(int argc, char **argv)
     const bool safeMode = qEnvironmentVariable("LINAUTO_UI_SAFE_MODE") == QLatin1String("1");
     qunsetenv("LINAUTO_UI_SAFE_MODE");
 
-    // 8 bits per colour without alpha: the buffers are XRGB8888, which the
-    // car compositor passes to the encoder without composition (EGL may
-    // otherwise pick RGB565).
+    // 8 bits per colour (EGL may otherwise pick RGB565), with alpha: the
+    // map of a navigation application lies below. Without the map there is
+    // nothing below, and the car compositor passes the buffers to the
+    // encoder without composition.
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
     format.setRedBufferSize(8);
     format.setGreenBufferSize(8);
     format.setBlueBufferSize(8);
-    format.setAlphaBufferSize(0);
+    format.setAlphaBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
 
     QGuiApplication app(argc, argv);
@@ -282,6 +285,8 @@ int main(int argc, char **argv)
     smsBuiltIn();
     Messengers messengers(&host, &session, &carApps, &apps, &settings);
     MusicApps musicApps(&carApps, &media, &settings);
+    CarMap carMap(&car, &carApps, &settings);
+    MapSurface mapSurface(&carMap);
     // Microphone and speech of the car; without a car (simulator) the
     // names may be others.
     SpeechInput speechInput;
@@ -312,6 +317,8 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("carApps"), &carApps);
     ctx->setContextProperty(QStringLiteral("messengers"), &messengers);
     ctx->setContextProperty(QStringLiteral("musicApps"), &musicApps);
+    ctx->setContextProperty(QStringLiteral("carMap"), &carMap);
+    ctx->setContextProperty(QStringLiteral("mapSurface"), &mapSurface);
     ctx->setContextProperty(QStringLiteral("appList"), &appList);
     ctx->setContextProperty(QStringLiteral("settings"), &settings);
     ctx->setContextProperty(QStringLiteral("privacy"), &privacy);
@@ -349,6 +356,7 @@ int main(int argc, char **argv)
         hostInterface.ShowSection(parser.value(sectionOpt));
 
     placeWindow(window, car, layerShell, parser.value(windowOpt));
+    mapSurface.setWindow(window, [&car, layerShell] { return layerShell ? car.pictureMargins() : QMargins(); });
     window->show();
 
     if (parser.isSet(screenshotOpt)) {

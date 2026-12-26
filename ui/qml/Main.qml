@@ -7,7 +7,8 @@ import QtQuick.Window
 Window {
     id: win
     visible: false
-    color: Theme.bg
+    // The map lies below: the background is drawn by `ground`.
+    color: "transparent"
     title: "linauto"
 
     // Picture margins (layer surface) or none (window).
@@ -15,7 +16,7 @@ Window {
     property string section: "home"
     property string returnSection: "home"
     readonly property var pages: ({ home: homePage, phone: phonePage, messages: messagesPage, messengers: chooserPage, notifications: notificationsPage,
-                                    media: mediaPage, apps: appsPage, settings: settingsPage, app: appPage })
+                                    media: mediaPage, map: mapPage, apps: appsPage, settings: settingsPage, app: appPage })
     // The messenger shown: "sms", the id of an application of the category
     // "messaging", or "".
     readonly property string shownMessenger: section === "messages" ? "sms"
@@ -43,6 +44,13 @@ Window {
     readonly property bool canShrink: displaySize > 60 && designScale > smallest * 1.001
     Binding { target: Theme; property: "u"; value: win.designScale }
     Binding { target: Theme; property: "night"; value: settings.theme === 2 || (settings.theme === 0 && session.nightMode) }
+
+    // The page that shows the map.
+    readonly property var mapHolder: car.activeApp !== "" || replySheet.opened ? null : section === "map" ? mapPage.item : section === "home" ? homePage.item : null
+    Binding { target: mapSurface; property: "hole"; value: win.mapHolder && carMap.app !== "" ? win.mapHolder.hole : null }
+    Binding { target: mapSurface; property: "free"; value: win.mapHolder && carMap.app !== "" ? win.mapHolder.free : null }
+    // Under a sheet every touch belongs to the sheet.
+    Binding { target: mapSurface; property: "small"; value: win.section !== "map" || voice.mode !== "" }
 
     function show(name, from) {
         // The messages place: not a section of its own.
@@ -84,6 +92,13 @@ Window {
         if (!carApps.has(appId))
             return;
         replySheet.close();
+        // So has the navigation.
+        if (appId === carMap.app) {
+            show("map");
+            if (paths && paths.length > 0)
+                mapPage.item.show(paths[paths.length - 1]);
+            return;
+        }
         // A music application has its place.
         if (musicApps.has(appId)) {
             show("media");
@@ -193,7 +208,7 @@ Window {
             } else if (code === 65537) {
                 win.show("media");
             } else if (code === 65538) {
-                win.show("apps");
+                win.show(carMap.app !== "" ? "map" : "apps");
             }
         }
     }
@@ -270,7 +285,7 @@ Window {
     Binding {
         target: carApps
         property: "frontApp"
-        value: win.section === "app" && appPage.item ? appPage.item.appId : musicApps.has(win.shownMusic) ? win.shownMusic : ""
+        value: win.section === "map" ? carMap.app : win.section === "app" && appPage.item ? appPage.item.appId : musicApps.has(win.shownMusic) ? win.shownMusic : ""
     }
     // No messenger is offered any more ("do not disturb").
     Connections {
@@ -297,6 +312,14 @@ Window {
             if (host.call.ringing && car.activeApp !== "")
                 car.showHome();
         }
+    }
+
+    MapHole {
+        id: ground
+        anchors.fill: parent
+        color: Theme.bg
+        hole: carMap.ready ? mapSurface.hole : null
+        radius: win.section === "map" ? 0 : Theme.px(28)
     }
 
     Item {
@@ -332,11 +355,25 @@ Window {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
 
+            // The next manoeuvre, unless the page shows it on the map.
+            TurnBar {
+                id: turnBar
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: Theme.px(32)
+                anchors.rightMargin: Theme.px(28)
+                anchors.topMargin: Theme.px(16)
+                visible: carMap.guided && !!carMap.guidance.maneuver && win.section !== "map" && !(win.section === "home" && carMap.app !== "")
+                onClicked: win.show(carMap.app !== "" ? "map" : "home")
+            }
+
             TopBar {
                 id: topBar
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
+                anchors.top: turnBar.visible ? turnBar.bottom : parent.top
+                visible: win.section !== "map" && !(win.section === "home" && carMap.app !== "")
                 section: win.section
                 page: win.pages[win.section].item
                 tabs: win.section === "media" ? musicApps.list : messengers.list
@@ -361,7 +398,8 @@ Window {
                 id: pagesArea
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: topBar.bottom
+                anchors.top: topBar.visible ? topBar.bottom : parent.top
+                anchors.topMargin: topBar.visible ? 0 : Theme.px(24)
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: Theme.px(32)
                 anchors.rightMargin: Theme.px(28)
@@ -377,6 +415,10 @@ Window {
                         onShowSection: name => win.show(name)
                         onOpenConversation: key => win.openConversation(key)
                         onOpenNotification: id => win.openNotification(id)
+                        onSearchPlace: {
+                            win.show("map");
+                            mapPage.item.search();
+                        }
                     }
                 }
                 Loader {
@@ -465,10 +507,27 @@ Window {
                     sourceComponent: SettingsPage {}
                 }
             }
+
+            // Up to the edges, without the bars.
+            Loader {
+                id: mapPage
+                anchors.fill: parent
+                visible: win.section === "map"
+                active: visible || item !== null
+                sourceComponent: MapPage {
+                    onInput: target => win.reply(target)
+                    onNotice: text => toast.show({ kind: "info", title: carApps.name(carMap.app), text: text, icon: "dialog-information" })
+                    onShowMedia: {
+                        win.show("media");
+                        mediaPage.item.openPlayer();
+                    }
+                }
+            }
         }
 
         Toast {
             id: toast
+            Component.onCompleted: mapSurface.addControl(toast)
             onActivated: banner => {
                 if (banner.kind === "sms")
                     win.openConversation(banner.key);
@@ -481,6 +540,7 @@ Window {
 
         CallBanner {
             id: callBanner
+            Component.onCompleted: mapSurface.addControl(callBanner)
         }
 
         ReplySheet {

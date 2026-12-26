@@ -16,6 +16,8 @@ class Car : public QObject
     Q_PROPERTY(QStringList apps READ apps NOTIFY changed)
     /// Back has an effect in the active application.
     Q_PROPERTY(bool backAvailable READ backAvailable NOTIFY changed)
+    /// The map of a navigation application has drawn a picture.
+    Q_PROPERTY(bool mapReady READ mapReady NOTIFY mapReadyChanged)
     /// Parts of the picture outside the output (logical pixels): left,
     /// top, right, bottom.
     Q_PROPERTY(QVariantMap pictureMargins READ marginsMap NOTIFY marginsChanged)
@@ -26,6 +28,7 @@ public:
     QString activeApp() const { return m_activeApp; }
     QStringList apps() const { return m_apps; }
     bool backAvailable() const { return m_backAvailable; }
+    bool mapReady() const { return m_mapReady; }
     QMargins pictureMargins() const { return m_margins; }
     QVariantMap marginsMap() const
     {
@@ -43,6 +46,7 @@ public:
 Q_SIGNALS:
     void changed();
     void marginsChanged();
+    void mapReadyChanged();
     /// The car's home key while the user interface is shown.
     void homeRequested();
     /// A car key without a meaning in the compositor (Android key code).
@@ -61,5 +65,6 @@ private:
     QString m_activeApp;
     QStringList m_apps;
     bool m_backAvailable = false;
+    bool m_mapReady = false;
     QMargins m_margins;
 };

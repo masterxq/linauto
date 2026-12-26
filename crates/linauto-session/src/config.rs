@@ -55,8 +55,22 @@ pub struct Identity {
 
 impl Default for Identity {
     fn default() -> Self {
-        let base = data_dir().join("identity");
+        Self::in_dir(&data_dir().join("identity"))
+    }
+}
+
+impl Identity {
+    pub fn in_dir(base: &Path) -> Self {
         Self { cert: base.join("phone.crt"), key: base.join("phone.key") }
+    }
+
+    /// Resolve on every connection so a running session can keep its current pair.
+    pub fn for_connection(&self, system: &Self) -> Self {
+        if system.cert.is_file() && system.key.is_file() {
+            system.clone()
+        } else {
+            self.clone()
+        }
     }
 }
 

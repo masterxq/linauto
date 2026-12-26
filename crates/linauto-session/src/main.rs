@@ -143,20 +143,9 @@ fn ensure_identity(cfg: &Config) -> Result<()> {
     Ok(())
 }
 
-// Resolve the pair per connection so installing or removing it does not
-// require restarting the service or changing the user's identity files.
-fn connection_identity(dir: &std::path::Path, fallback: &config::Identity) -> config::Identity {
-    let cert = dir.join("phone.crt");
-    let key = dir.join("phone.key");
-    if cert.is_file() && key.is_file() {
-        config::Identity { cert, key }
-    } else {
-        fallback.clone()
-    }
-}
-
 fn tls_config(cfg: &Config) -> Result<TlsConfig> {
-    let id = connection_identity(std::path::Path::new("/usr/share/linauto/identity"), &cfg.identity);
+    let system = config::Identity::in_dir(std::path::Path::new("/usr/share/linauto/identity"));
+    let id = cfg.identity.for_connection(&system);
     let cert = std::fs::read(&id.cert).with_context(|| format!("reading {}", id.cert.display()))?;
     let key = std::fs::read(&id.key).with_context(|| format!("reading {}", id.key.display()))?;
     let mut t = TlsConfig::new(cert, key);
@@ -1388,7 +1377,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let fallback = config::Identity { cert: "local.crt".into(), key: "local.key".into() };
         let selected = || {
-            let id = connection_identity(&dir, &fallback);
+            let id = fallback.for_connection(&config::Identity::in_dir(&dir));
             (id.cert, id.key)
         };
         let local = (fallback.cert.clone(), fallback.key.clone());
@@ -1408,6 +1397,31 @@ mod tests {
 
     fn mode(index: u32, width: u32, height: u32, height_margin: u32) -> VideoModeInfo {
         VideoModeInfo { index, width, height, fps: 60, width_margin: 0, height_margin, density: 160, codec: ids::codec::VIDEO_H264_BP }
+    }
+
+    #[test]
+    fn local_identity_survives_system_changes_and_restarts() {
+        let dir = std::env::temp_dir().join(format!("linauto-reuse-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let cfg = Config { identity: config::Identity::in_dir(&dir.join("user")), ..Config::default() };
+        let system = config::Identity::in_dir(&dir);
+        let selected = || {
+            let id = cfg.identity.for_connection(&system);
+            (std::fs::read(id.cert).unwrap(), std::fs::read(id.key).unwrap())
+        };
+        ensure_identity(&cfg).unwrap();
+        let original = selected();
+        for version in [1u8, 1, 2] {
+            std::fs::write(&system.cert, [version]).unwrap();
+            std::fs::write(&system.key, [version]).unwrap();
+            ensure_identity(&cfg).unwrap();
+            assert_eq!(selected(), (vec![version], vec![version]));
+        }
+        std::fs::remove_file(&system.key).unwrap();
+        std::fs::remove_file(&system.cert).unwrap();
+        ensure_identity(&cfg).unwrap();
+        assert!(selected() == original);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

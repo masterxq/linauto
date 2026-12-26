@@ -55,7 +55,7 @@ Item {
     onVisibleChanged: if (visible) open()
     Component.onCompleted: {
         open();
-        for (const i of [turn, trip, buttons, searchButton, music, panelBox, alert, note, attribution])
+        for (const i of [turn, trip, speed, buttons, searchButton, music, panelBox, alert, note, attribution])
             mapSurface.addControl(i);
     }
     Connections {
@@ -125,6 +125,13 @@ Item {
         visible: carMap.guided && seconds > 0 && !page.panel
         stop: page.c.stop || null
         onStopped: page.run(stop)
+    }
+    SpeedCard {
+        id: speed
+        x: page.gap
+        y: (trip.visible ? trip.y : page.height) - height - Theme.px(16)
+        opacity: page.panel ? 0 : 1
+        visible: !page.panel && carMap.guided && (known || limit !== null)
     }
 
     component MapButton: Rectangle {

@@ -48,6 +48,7 @@ PhoneBattery 1.0 PhoneBattery.qml
 MapPage 1.0 MapPage.qml
 MapHole 1.0 MapHole.qml
 KnobFrame 1.0 KnobFrame.qml
+SpeedCard 1.0 SpeedCard.qml
 TurnCard 1.0 TurnCard.qml
 TurnBar 1.0 TurnBar.qml
 TripCard 1.0 TripCard.qml

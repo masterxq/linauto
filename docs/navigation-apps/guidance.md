@@ -36,6 +36,10 @@ closing the socket.
 | `destination` | name or address |
 | `off_route` | `true`: the car shows that a new route is being looked for |
 | `units` | `metric` (default) or `imperial`: how distances are shown |
+| `speed` | speed to show, in m/s |
+| `limit` | `{"kmh": 50}`: the speed allowed here; `{"kmh": null}`: the end of all limits; null: not known, no sign |
+| `next_limit` | `{"kmh": 30, "to_m": 180}`: the next lower one, once the driver should know |
+| `too_fast` | `true`: the speed is shown in red |
 | `traffic` | side of the road traffic drives on: `right` (default) or `left`; decides about roundabouts and u-turns |
 
 A manoeuvre:
@@ -59,6 +63,7 @@ Types: `depart`, `arrive`, `continue`, `straight`, `turn_left`, `turn_right`, `s
 Arrows as in OSRM: `none`, `uturn`, `sharp right`, `right`, `slight right`, `straight`, `slight left`, `left`,
 `sharp left`. Of a lane with several arrows the one that fits the manoeuvre is highlighted.
 
+`speed`, `limit`, `next_limit` and `too_fast` are shown beside the map only, not in the instrument cluster.
 Every field may be missing or null. Fields linauto does not know are ignored, so an application can send the
 object it already has.
 

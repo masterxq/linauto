@@ -129,6 +129,7 @@ qt_add_resources(linauto-ui "qml"
         qml/MapPage.qml
         qml/MapHole.qml
         qml/KnobFrame.qml
+        qml/SpeedCard.qml
         qml/TurnCard.qml
         qml/TurnBar.qml
         qml/TripCard.qml

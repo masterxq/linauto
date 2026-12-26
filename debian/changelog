@@ -1,3 +1,20 @@
+linauto (0.16.0) unstable; urgency=medium
+
+  * Navigation: the map of an application of the category "navigation" is a
+    part of the car user interface, in a section of its own and on the start
+    page. Turn, rest of the trip, speed and its limit, buttons, search,
+    places and settings are drawn by the user interface; touches on the free
+    map go to the application (docs/navigation-apps/map.md).
+  * CarApp1, minor version 1: MapSurface, MapView, MapZoom, the template
+    "map", shortcuts below a search field, short values at the end of a row.
+  * The rotary controller of a car reaches everything, and zooms the map.
+  * Pictures come at an even pace, whole parts of a second apart, also when
+    the encoder does not keep up.
+  * hu-sim: gestures with one and two fingers, the rotary controller, the
+    times of the pictures.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 10:09:45 +0100
+
 linauto (0.15.1) unstable; urgency=medium
 
   * Speech output: streams have a media role (option "role", "Assistant" if

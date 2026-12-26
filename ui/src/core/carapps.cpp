@@ -728,6 +728,18 @@ void CarScreen::submitText(const QString &field, const QString &text)
     });
 }
 
+void CarScreen::typed(const QString &field, const QString &text)
+{
+    if (!m_client || m_path.isEmpty())
+        return;
+    // Nobody waits for it, and the next letter makes up for a failure.
+    QPointer<CarScreen> self(this);
+    m_client->call(QStringLiteral("SubmitText"), {m_path, field, text.left(2000)}, CarApps::CallTimeout, [self](const QDBusMessage &reply) {
+        if (self && reply.type() != QDBusMessage::ErrorMessage)
+            self->handleResult(reply.arguments().value(0));
+    });
+}
+
 void CarScreen::invalidate()
 {
     if (!m_shown || !m_client || !m_client->acceptsRefresh()) {

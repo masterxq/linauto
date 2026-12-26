@@ -63,6 +63,9 @@ A `list` with a search field above: `query` (s, the current text), `hint` (s, pl
 default `query`). Tapping the field opens the host's text input; the text arrives as
 `SubmitText(path, field, text)`. Answer with `invalidate` of the path and return the results in the next
 template. Without the keyboard (the car forbids typing) the field offers nothing to type.
+`typing` (s, optional): a second field name. During pauses in typing the text comes as
+`SubmitText(path, typing, text)` too; the first three rows of the screen are shown above the keyboard as
+suggestions and can be tapped there. An empty text means that everything was deleted.
 `shortcuts`: up to 5 actions with icon and title below the field, for what is searched often.
 
 ## grid

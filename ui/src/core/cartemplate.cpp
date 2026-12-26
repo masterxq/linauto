@@ -488,6 +488,8 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
             out.insert(K("hint"), clean(m.value(K("hint")), options.limits.line, false, &c, K("hint")));
             const QString field = id(m.value(K("field")), options.limits.id);
             out.insert(K("field"), field.isEmpty() ? K("query") : field);
+            // The field that takes the text while it is typed.
+            out.insert(K("typing"), id(m.value(K("typing")), options.limits.id));
             out.insert(K("shortcuts"), actions(m.value(K("shortcuts")), options.limits.shortcuts, c, K("search")));
         }
         return out;

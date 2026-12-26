@@ -120,7 +120,7 @@ Item {
                 id: fieldTap
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: list.view.action(list.view.screen, { id: "", title: list.c.hint || list.c.title,
-                                                               input: { field: list.c.field, prompt: list.c.hint || list.c.title, confirm: false } }, "")
+                                                               input: { field: list.c.field, prompt: list.c.hint || list.c.title, confirm: false, typing: list.c.typing || "" } }, "")
             }
         }
 

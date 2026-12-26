@@ -56,6 +56,7 @@ A manoeuvre:
 | `side` | `left`, `right`: for `uturn`, `merge` and `arrive` |
 | `ramp` | `on`, `off`: for `ramp_left` and `ramp_right`; without it an exit |
 | `lanes` | from left to right: `arrows` painted on it and whether to `use` it |
+| `lanes_text` | the lanes in words, in the language of the user, such as "2 left lanes": shown where there are no `lanes` |
 
 Types: `depart`, `arrive`, `continue`, `straight`, `turn_left`, `turn_right`, `slight_left`, `slight_right`,
 `sharp_left`, `sharp_right`, `uturn`, `merge`, `fork_left`, `fork_right`, `keep_left`, `keep_right`, `ramp_left`,

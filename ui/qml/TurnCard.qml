@@ -18,6 +18,8 @@ Rectangle {
     readonly property bool lost: guidance.off_route === true
     // What the application does about it, else that it looks for a route.
     readonly property string lostTitle: guidance.off_title || i18nc("@info", "New route…")
+    // Lanes known in words only: no picture is made up.
+    readonly property string laneWords: !lost && lanes.lanes.length <= 1 ? maneuver.lanes_text || "" : ""
     signal clicked()
 
     visible: carMap.guided && !!guidance.maneuver
@@ -61,7 +63,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: lanes.lanes.length > 1 || !!card.guidance.then
+            visible: lanes.lanes.length > 1 || card.laneWords !== "" || !!card.guidance.then
             spacing: Theme.px(16)
             LaneRow {
                 id: lanes
@@ -69,7 +71,18 @@ Rectangle {
                 lanes: card.maneuver.lanes || []
                 available: column.width - (card.guidance.then ? Theme.px(150) : 0)
             }
-            Item { Layout.fillWidth: true }
+            ManeuverArrow { visible: card.laneWords !== ""; maneuver: card.maneuver; size: 46 }
+            Text {
+                Layout.fillWidth: true
+                visible: text !== ""
+                textFormat: Text.PlainText
+                text: card.laneWords
+                color: "white"
+                font.pixelSize: Theme.px(30)
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+            Item { Layout.fillWidth: true; visible: card.laneWords === "" }
             Text {
                 textFormat: Text.PlainText
                 visible: !!card.guidance.then

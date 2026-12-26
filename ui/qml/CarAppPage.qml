@@ -119,6 +119,8 @@ Item {
         if (result.input)
             page.input({ kind: "carapp", screen: screen, field: result.input.field, prompt: result.input.prompt,
                          confirm: result.input.confirm, suggestions: result.input.suggestions || [], reply: false });
+        if (result.push && overMap && stack.length > 1 && screen === stack[0])
+            pop(stack.length - 1); // a button of the map, not of what lies on it
         if (result.push)
             push(result.push);
         else if (result.replace)
@@ -131,7 +133,8 @@ Item {
         otherSim = !!action.otherSim;
         if (action.input)
             page.input({ kind: "carapp", screen: screen, field: action.input.field, prompt: action.input.prompt || action.title,
-                         confirm: action.input.confirm, suggestions: [], reply: action.kind === "reply" });
+                         confirm: action.input.confirm, suggestions: [], reply: action.kind === "reply",
+                         typing: action.input.typing || "", view: topView });
         else
             screen.activate(action.id, row);
     }

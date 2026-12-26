@@ -1,3 +1,12 @@
+linauto (0.17.0) unstable; urgency=medium
+
+  * Search of applications: suggestions above the keyboard while typing, for
+    applications that name a field for it ("typing").
+  * Guidance: "lanes_text" of a manoeuvre, lanes known in words only.
+  * A button of the map closes what lies on it, instead of adding to it.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 12:09:03 +0100
+
 linauto (0.16.1) unstable; urgency=medium
 
   * Map: the application learns what lies on the free part of it ("covered").

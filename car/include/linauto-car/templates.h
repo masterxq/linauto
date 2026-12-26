@@ -184,6 +184,9 @@ public:
     explicit SearchTemplate(const QString &title = {}, const QString &field = QStringLiteral("query"));
     SearchTemplate &query(const QString &text) { set(QStringLiteral("query"), text); return *this; }
     SearchTemplate &hint(const QString &text) { set(QStringLiteral("hint"), text); return *this; }
+    /// Name under which submitText() gets the text during pauses in typing;
+    /// the first rows of the screen are then shown above the keyboard.
+    SearchTemplate &typing(const QString &field) { set(QStringLiteral("typing"), field); return *this; }
 };
 
 class GridTemplate : public detail::Builder<GridTemplate>

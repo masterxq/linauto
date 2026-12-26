@@ -85,6 +85,7 @@ public:
     int maps = 0;
     QVariantMap view;
     int zoomed = 0;
+    QStringList typed;
 
 protected:
     QVariantMap hello(const QVariantMap &host) override
@@ -139,6 +140,10 @@ protected:
     }
     QVariantMap submitText(const QString &, const QString &field, const QString &text) override
     {
+        if (field == QLatin1String("typing")) {
+            typed << text;
+            return {};
+        }
         return Result::toast(field + QLatin1Char(':') + text);
     }
     QImage image(const QString &id, int sizePx) override
@@ -636,6 +641,10 @@ private Q_SLOTS:
         s->submitText(QStringLiteral("reply"), QStringLiteral("hello"));
         QTRY_COMPARE(results.size(), 3);
         QCOMPARE(results.last().first().toMap().value(QStringLiteral("toast")).toString(), QStringLiteral("reply:hello"));
+        // While it is typed: no sign of waiting.
+        s->typed(QStringLiteral("typing"), QStringLiteral("he"));
+        QVERIFY(s->busyAction().isEmpty());
+        QTRY_COMPARE(m_app->typed, QStringList{QStringLiteral("he")});
         m_apps->close(s);
         QTRY_COMPARE(m_app->closed, QStringList{QStringLiteral("/")});
     }

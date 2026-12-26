@@ -185,6 +185,8 @@ public:
     /// An action of the template; row: the row it belongs to.
     Q_INVOKABLE void activate(const QString &action, const QString &row = {}, const QVariant &value = {});
     Q_INVOKABLE void submitText(const QString &field, const QString &text);
+    /// The same during a pause in typing, without a sign of waiting.
+    Q_INVOKABLE void typed(const QString &field, const QString &text);
     /// Shows the list for another of its accounts; kept for the next time.
     Q_INVOKABLE void chooseAccount(const QString &id);
     /// Next page of a paged list.

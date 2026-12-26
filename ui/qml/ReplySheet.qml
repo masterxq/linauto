@@ -28,6 +28,35 @@ Item {
                 list.push(s);
         return list;
     }
+    // The application follows the text while it is typed; its first rows are suggestions.
+    readonly property string follow: carApp && target.typing ? target.typing : ""
+    property string followed: ""
+    readonly property var found: {
+        const list = [];
+        if (follow === "" || followed === "" || !target.screen)
+            return list;
+        for (const s of target.screen.content.sections || [])
+            for (const r of s.rows || [])
+                if (list.length < 3 && r.enabled !== false)
+                    list.push(r);
+        return list;
+    }
+    Timer {
+        id: pause
+        interval: 300
+        onTriggered: {
+            if (!sheet.typing || sheet.follow === "" || !sheet.target.screen || keys.text.trim() === sheet.followed)
+                return;
+            sheet.followed = keys.text.trim();
+            sheet.target.screen.typed(sheet.follow, sheet.followed);
+        }
+    }
+    function pick(row) {
+        const view = target.view;
+        close();
+        if (view)
+            view.tapRow(row);
+    }
     readonly property bool needsConfirm: !carApp || target.confirm !== false
     readonly property string heading: {
         if (chosen !== "")
@@ -40,6 +69,7 @@ Item {
     function open() {
         chosen = "";
         keys.text = "";
+        followed = "";
         typing = carApp && choices.length === 0 && keyboardAllowed && !carVoice.available;
         opened = true;
     }
@@ -127,7 +157,7 @@ Item {
             spacing: Theme.px(18)
             Text {
                 Layout.fillWidth: true
-                visible: text !== ""
+                visible: text !== "" && !(sheet.typing && sheet.follow !== "")
                 text: sheet.heading
                 textFormat: Text.PlainText
                 color: Theme.text
@@ -169,15 +199,70 @@ Item {
                     anchors.leftMargin: Theme.px(24)
                     anchors.rightMargin: Theme.px(24)
                     verticalAlignment: Text.AlignVCenter
-                    text: keys.text + "|"
+                    text: keys.text === "" && sheet.follow !== "" ? sheet.heading : keys.text + "|"
                     textFormat: Text.PlainText
-                    color: Theme.text
+                    color: keys.text === "" ? Theme.muted : Theme.text
                     font.pixelSize: Theme.px(30)
                     elide: Text.ElideLeft
                 }
             }
+            // Always as high, so that no key moves under the finger.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.px(92)
+                visible: sheet.typing && sheet.follow !== ""
+                spacing: Theme.px(12)
+                uniformCellSizes: true
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        id: suggestion
+                        required property int index
+                        readonly property var row: sheet.found[index] || null
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 100
+                        Layout.fillHeight: true
+                        radius: Theme.px(18)
+                        color: !row ? "transparent" : suggestionTap.pressed ? Theme.chip : Theme.surface2
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.px(18)
+                            anchors.rightMargin: Theme.px(18)
+                            spacing: 0
+                            visible: suggestion.row !== null
+                            Item { Layout.fillHeight: true }
+                            Text {
+                                Layout.fillWidth: true
+                                text: suggestion.row ? suggestion.row.title : ""
+                                textFormat: Text.PlainText
+                                color: Theme.text
+                                font.pixelSize: Theme.px(28)
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: suggestion.row && suggestion.row.text ? suggestion.row.text[0] || "" : ""
+                                textFormat: Text.PlainText
+                                color: Theme.muted
+                                font.pixelSize: Theme.px(22)
+                                elide: Text.ElideRight
+                            }
+                            Item { Layout.fillHeight: true }
+                        }
+                        TapHandler {
+                            id: suggestionTap
+                            enabled: suggestion.row !== null
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: sheet.pick(suggestion.row)
+                        }
+                    }
+                }
+            }
             CarKeyboard {
                 id: keys
+                onTextChanged: if (sheet.follow !== "") pause.restart()
                 Layout.fillWidth: true
                 visible: sheet.typing
                 onDone: sheet.choose(keys.text)

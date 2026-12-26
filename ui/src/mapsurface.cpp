@@ -47,5 +47,13 @@ void MapSurface::update()
     const QMargins margins = m_margins();
     const QPoint origin(margins.left(), margins.top());
     const QRect free = m_free ? area(m_free) & hole : hole;
-    m_map->place(hole.translated(-origin), (free.isEmpty() ? hole : free).translated(-origin), m_small);
+    const QRect open = free.isEmpty() ? hole : free;
+    QVariantList covered;
+    if (!m_small) {
+        for (const auto &c : std::as_const(m_controls)) {
+            if (const QRect r = (area(c) & open).translated(-origin); !r.isEmpty())
+                covered << r.x() << r.y() << r.width() << r.height();
+        }
+    }
+    m_map->place(hole.translated(-origin), open.translated(-origin), m_small, covered);
 }

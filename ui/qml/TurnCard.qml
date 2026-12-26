@@ -16,6 +16,8 @@ Rectangle {
         return ref === "" || name.indexOf(ref) >= 0 ? name : name === "" ? ref : ref + " " + name;
     }
     readonly property bool lost: guidance.off_route === true
+    // What the application does about it, else that it looks for a route.
+    readonly property string lostTitle: guidance.off_title || i18nc("@info", "New route…")
     signal clicked()
 
     visible: carMap.guided && !!guidance.maneuver
@@ -40,7 +42,7 @@ Rectangle {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    text: card.lost ? i18nc("@info", "New route…") : carMap.distanceText(card.guidance.to_next_m, card.imperial)
+                    text: card.lost ? card.lostTitle : carMap.distanceText(card.guidance.to_next_m, card.imperial)
                     color: "white"
                     font.pixelSize: Theme.px(card.lost ? 40 : 60)
                     font.weight: Font.Bold
@@ -50,7 +52,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
                     visible: text !== ""
-                    text: card.road || card.maneuver.text || ""
+                    text: (card.lost && card.guidance.off_text) || card.road || card.maneuver.text || ""
                     color: "#dfe5eb"
                     font.pixelSize: Theme.px(34)
                     elide: Text.ElideRight

@@ -821,8 +821,9 @@ private Q_SLOTS:
         QCOMPARE(m_app->view.value(QStringLiteral("shown")).toBool(), true);
 
         // What changes follows; the map stays.
-        map.place(QRect(100, 0, 700, 480), QRect(400, 0, 400, 480), false);
+        map.place(QRect(100, 0, 700, 480), QRect(400, 0, 400, 480), false, {700, 0, 100, 90});
         QTRY_COMPARE(m_app->view.value(QStringLiteral("free")).toList(), (QVariantList{400, 0, 400, 480}));
+        QCOMPARE(m_app->view.value(QStringLiteral("covered")).toList(), (QVariantList{700, 0, 100, 90}));
         map.zoom(1);
         map.zoom(1);
         QTRY_COMPARE(m_app->zoomed, 2);

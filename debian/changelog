@@ -1,3 +1,11 @@
+linauto (0.16.1) unstable; urgency=medium
+
+  * Map: the application learns what lies on the free part of it ("covered").
+  * Questions over the map are smaller and may have an icon.
+  * Guidance: "off_title" and "off_text" say what is done off the route.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 11:24:06 +0100
+
 linauto (0.16.0) unstable; urgency=medium
 
   * Navigation: the map of an application of the category "navigation" is a

@@ -21,7 +21,7 @@ Rectangle {
         ManeuverArrow { maneuver: source.maneuver; size: 62 }
         Text {
             textFormat: Text.PlainText
-            text: source.lost ? i18nc("@info", "New route…") : carMap.distanceText(bar.guidance.to_next_m, source.imperial)
+            text: source.lost ? source.lostTitle : carMap.distanceText(bar.guidance.to_next_m, source.imperial)
             color: "white"
             font.pixelSize: Theme.px(42)
             font.weight: Font.Bold

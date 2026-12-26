@@ -87,7 +87,7 @@ a list with `preview` rows takes the whole page.
 | `stop` | action | ends the guidance, beside the rest of the trip |
 | `buttons` | actions | up to 5 round buttons at the edge, only their icons; `style: "primary"` for one that stands out |
 | `note` | s | a short line over the map ("Looking for the position") |
-| `alert` | `{title, text, actions}` | a question that needs an answer soon, with two buttons; gone when the template comes without it |
+| `alert` | `{icon, title, text, actions}` | a question that needs an answer soon, with two buttons; `icon` and `text` optional; gone when the template comes without it |
 | `attribution` | s | who made the map |
 
 ## message, long-message

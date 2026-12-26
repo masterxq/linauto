@@ -115,13 +115,14 @@ void CarMap::chooseApp()
     connectMap();
 }
 
-void CarMap::place(const QRect &seen, const QRect &free, bool small)
+void CarMap::place(const QRect &seen, const QRect &free, bool small, const QVariantList &covered)
 {
-    if (seen == m_seen && free == m_free && small == m_small)
+    if (seen == m_seen && free == m_free && small == m_small && covered == m_covered)
         return;
     m_seen = seen;
     m_free = free;
     m_small = small;
+    m_covered = covered;
     if (!m_retry.isActive())
         connectMap();
     show();
@@ -197,6 +198,7 @@ QVariantMap CarMap::view() const
     return {{QStringLiteral("shown"), !m_seen.isEmpty()},
             {QStringLiteral("seen"), edges(m_seen)},
             {QStringLiteral("free"), edges(m_free)},
+            {QStringLiteral("covered"), m_covered},
             {QStringLiteral("small"), m_small},
             {QStringLiteral("night"), m_apps->context().value(QStringLiteral("night"))}};
 }

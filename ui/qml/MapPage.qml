@@ -249,8 +249,8 @@ Item {
         anchors.right: buttons.left
         anchors.rightMargin: page.gap
         y: page.gap
-        width: Math.min(Theme.px(620), page.width - buttons.width - 3 * page.gap)
-        height: alertColumn.implicitHeight + Theme.px(44)
+        width: Math.min(Theme.px(460), page.width - buttons.width - 3 * page.gap)
+        height: alertColumn.implicitHeight + Theme.px(32)
         radius: Theme.px(26)
         color: Theme.surface
         ColumnLayout {
@@ -258,19 +258,25 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: Theme.px(22)
-            spacing: Theme.px(6)
-            Text {
-                Layout.fillWidth: true
-                text: alert.a.title || ""
-                textFormat: Text.PlainText
-                color: Theme.text
-                font.pixelSize: Theme.px(36)
-                font.weight: Font.Bold
-                elide: Text.ElideRight
+            anchors.margins: Theme.px(16)
+            spacing: Theme.px(4)
+            RowLayout {
+                Layout.leftMargin: Theme.px(8)
+                spacing: Theme.px(8)
+                CarIcon { source: alert.a.icon || ""; visible: source !== ""; size: 34; color: Theme.good }
+                Text {
+                    Layout.fillWidth: true
+                    text: alert.a.title || ""
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.pixelSize: Theme.px(34)
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
             }
             Text {
                 Layout.fillWidth: true
+                Layout.leftMargin: Theme.px(8)
                 visible: text !== ""
                 text: alert.a.text || ""
                 textFormat: Text.PlainText
@@ -281,8 +287,8 @@ Item {
                 elide: Text.ElideRight
             }
             RowLayout {
-                Layout.topMargin: Theme.px(12)
-                spacing: Theme.px(14)
+                Layout.topMargin: Theme.px(8)
+                spacing: Theme.px(12)
                 uniformCellSizes: true
                 Repeater {
                     model: alert.a.actions || []
@@ -291,6 +297,7 @@ Item {
                         Layout.fillWidth: true
                         text: modelData.title
                         icon: modelData.icon
+                        size: 76
                         style: modelData.style === "primary" ? "primary" : "normal"
                         onClicked: page.run(modelData)
                     }

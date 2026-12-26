@@ -47,8 +47,9 @@ public:
 
     /// Where the map is to be seen (none: hidden) and the free part of it,
     /// both in logical pixels of the display; small: a tile of the start
-    /// page.
-    void place(const QRect &seen, const QRect &free, bool small);
+    /// page; covered: what lies on the free part all the same, x, y, width
+    /// and height of each in one list.
+    void place(const QRect &seen, const QRect &free, bool small, const QVariantList &covered = {});
 
     /// Closer (positive) or farther, in steps of a zoom button.
     Q_INVOKABLE void zoom(int steps);
@@ -80,6 +81,7 @@ private:
     QRect m_seen;
     QRect m_free;
     bool m_small = false;
+    QVariantList m_covered;
     bool m_shown = false;
     bool m_connecting = false;
     /// The map that is ready came with a connection made here.

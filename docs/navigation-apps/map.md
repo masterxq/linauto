@@ -46,6 +46,7 @@ With liblinauto-car override `mapSurface()`, `mapView()` and `mapZoom()`.
 | `shown` | b | the map is seen |
 | `seen` | ai | x, y, width, height of the part that is seen, in logical pixels |
 | `free` | ai | the part of it that nothing covers: keep the vehicle, a route or a place in there |
+| `covered` | ai | what lies on the free part all the same, buttons and a question: x, y, width, height of each, one after the other |
 | `small` | b | a tile of the start page: fewer labels, no touches |
 | `night` | b | night colours |
 

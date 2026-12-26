@@ -35,6 +35,7 @@ closing the socket.
 | `road` | the road the car is on |
 | `destination` | name or address |
 | `off_route` | `true`: the car shows that a new route is being looked for |
+| `off_title`, `off_text` | with `off_route`: shown instead, in the language of the user, such as "No network" and what happens next |
 | `units` | `metric` (default) or `imperial`: how distances are shown |
 | `speed` | speed to show, in m/s |
 | `limit` | `{"kmh": 50}`: the speed allowed here; `{"kmh": null}`: the end of all limits; null: not known, no sign |

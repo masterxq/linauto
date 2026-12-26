@@ -75,7 +75,8 @@ Whole words while typing: [completions](#completions).
 Texts the driver can take over while typing instead of writing them out, in any template whose text input
 names a `typing` field: `search`, the `input` of an action and the `input` of a result. Taking one over only
 changes the text in the field. It chooses nothing, sends nothing off and leaves the input open. The host
-knows nothing about the words; which ones fit is up to the application.
+knows nothing about the words of the application; which ones fit is up to the application. The host may fill
+free places with suggestions of its own, so a text taken over need not be one of `entries`.
 
 `completions` (a{sv}, a key of the template beside `type`):
 

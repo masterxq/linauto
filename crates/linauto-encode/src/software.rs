@@ -29,7 +29,7 @@ impl SoftwareEncoder {
         let complexity = if s.width * s.height > 800 * 480 { Complexity::Low } else { Complexity::Medium };
         let cfg = EncoderConfig::new()
             .profile(Profile::Baseline)
-            .usage_type(UsageType::ScreenContentRealTime)
+            .usage_type(UsageType::CameraVideoRealTime)
             .rate_control_mode(RateControlMode::Bitrate)
             .bitrate(BitRate::from_bps(s.bitrate))
             .max_frame_rate(FrameRate::from_hz(s.fps as f32))

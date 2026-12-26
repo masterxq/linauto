@@ -5,7 +5,9 @@
 // floods of Invalidated, an application leaving the bus, images, callers
 // that are not the host.
 #include "applist.h"
+#include "car.h"
 #include "carapps.h"
+#include "carmap.h"
 #include "cartemplate.h"
 #include "host.h"
 #include "hostinterface.h"
@@ -31,6 +33,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <sys/socket.h>
 #include <unistd.h>
 
 using namespace Linauto;
@@ -79,6 +82,9 @@ public:
     QStringList closed;
     int goodbyes = 0;
     QString imageMode = QStringLiteral("png");
+    int maps = 0;
+    QVariantMap view;
+    int zoomed = 0;
 
 protected:
     QVariantMap hello(const QVariantMap &host) override
@@ -171,9 +177,62 @@ protected:
     {
         ++goodbyes;
     }
+    void mapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &v) override
+    {
+        if (connection.isValid())
+            ++maps;
+        view = v;
+    }
+    void mapView(const QVariantMap &v) override
+    {
+        view = v;
+    }
+    void mapZoom(int steps) override
+    {
+        zoomed += steps;
+    }
 
 public:
     int m_keep = -1;
+};
+
+/// The compositor, as far as the map goes.
+class FakeCar : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.linauto.Car1")
+    Q_PROPERTY(bool MapReady MEMBER ready)
+
+public:
+    bool ready = false;
+    bool shown = false;
+    int connections = 0;
+    QDBusConnection bus{QString()};
+
+    void setReady(bool on)
+    {
+        ready = on;
+        auto msg = QDBusMessage::createSignal(QStringLiteral("/org/linauto/Car"), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"));
+        msg << QStringLiteral("org.linauto.Car1") << QVariantMap{{QStringLiteral("MapReady"), on}} << QStringList();
+        bus.send(msg);
+    }
+
+public Q_SLOTS:
+    QDBusUnixFileDescriptor MapConnection()
+    {
+        ++connections;
+        int fds[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0)
+            return {};
+        QDBusUnixFileDescriptor fd(fds[1]);
+        ::close(fds[0]);
+        ::close(fds[1]);
+        return fd;
+    }
+    void ShowMap(bool on)
+    {
+        shown = on;
+    }
 };
 
 }
@@ -705,6 +764,61 @@ private Q_SLOTS:
         }
     }
 
+    void mapOfTheNavigation()
+    {
+        FakeCar compositor;
+        compositor.bus = m_appBus;
+        QVERIFY(m_appBus.registerObject(QStringLiteral("/org/linauto/Car"), &compositor, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties));
+        QVERIFY(m_appBus.registerService(QStringLiteral("org.linauto.Car")));
+        const QString file = m_dir.path() + QStringLiteral("/data/applications/org.linauto.Way.desktop");
+        QFile desktop(file);
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nType=Application\nName=Way\nExec=true\nX-Linauto-Car=template\nX-Linauto-BusName=org.linauto.TestApp\n"
+                      "X-Linauto-Api=1\nX-Linauto-Categories=navigation;\n");
+        desktop.close();
+        m_session->simulate({{QStringLiteral("Connected"), false}});
+        m_session->simulate({{QStringLiteral("Connected"), true}});
+        const auto cleaned = qScopeGuard([&] {
+            QFile::remove(file);
+            m_appBus.unregisterObject(QStringLiteral("/org/linauto/Car"));
+            m_appBus.unregisterService(QStringLiteral("org.linauto.Car"));
+        });
+
+        Car car;
+        CarMap map(&car, m_apps, m_settings);
+        QCOMPARE(map.app(), QStringLiteral("org.linauto.Way"));
+        // It is not left alone after a while without calls.
+        QCOMPARE(m_apps->keptApp(), map.app());
+        // Nothing starts before there is a place for the map.
+        QTest::qWait(100);
+        QCOMPARE(m_app->maps, 0);
+
+        map.place(QRect(100, 0, 700, 480), QRect(100, 80, 600, 400), false);
+        QTRY_COMPARE(m_app->maps, 1);
+        QTRY_VERIFY(compositor.shown);
+        QVERIFY(!map.ready());
+        compositor.setReady(true);
+        QTRY_VERIFY(map.ready());
+        QCOMPARE(m_app->view.value(QStringLiteral("free")).toList(), (QVariantList{100, 80, 600, 400}));
+        QCOMPARE(m_app->view.value(QStringLiteral("shown")).toBool(), true);
+
+        // What changes follows; the map stays.
+        map.place(QRect(100, 0, 700, 480), QRect(400, 0, 400, 480), false);
+        QTRY_COMPARE(m_app->view.value(QStringLiteral("free")).toList(), (QVariantList{400, 0, 400, 480}));
+        map.zoom(1);
+        map.zoom(1);
+        QTRY_COMPARE(m_app->zoomed, 2);
+        map.place(QRect(), QRect(), false);
+        QTRY_VERIFY(!compositor.shown);
+        QCOMPARE(m_app->maps, 1);
+
+        // The map ends: a new connection.
+        map.place(QRect(100, 0, 700, 480), QRect(100, 0, 700, 480), false);
+        compositor.setReady(false);
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->maps, 2, 5000);
+        QCOMPARE(compositor.connections, 2);
+    }
+
     void goodbyeWhenTheCarLeaves()
     {
         CarScreen *s = openRoot();
@@ -744,6 +858,26 @@ private Q_SLOTS:
         QCOMPARE(r.value(QStringLiteral("title")).toString().size(), o.limits.title + 1);
         QCOMPARE(r.value(QStringLiteral("actions")).toList().size(), o.limits.rowActions);
         QVERIFY(!warnings.isEmpty());
+    }
+
+    void map()
+    {
+        QVariantList buttons;
+        for (int i = 0; i < 9; ++i)
+            buttons << QVariant(Action(QString::number(i), QStringLiteral("B")).icon(QStringLiteral("go-up")));
+        const QVariantMap t = CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("map")},
+                                                              {QStringLiteral("buttons"), buttons},
+                                                              {QStringLiteral("alert"), QVariantMap{{QStringLiteral("title"), QStringLiteral("5 min\u202E faster")},
+                                                                                                    {QStringLiteral("actions"), buttons}}},
+                                                              {QStringLiteral("attribution"), QStringLiteral("Somebody")}},
+                                                  CarTemplate::Options());
+        QCOMPARE(t.value(QStringLiteral("type")).toString(), QStringLiteral("map"));
+        QCOMPARE(t.value(QStringLiteral("buttons")).toList().size(), 5);
+        const QVariantMap alert = t.value(QStringLiteral("alert")).toMap();
+        QCOMPARE(alert.value(QStringLiteral("title")).toString(), QStringLiteral("5 min faster"));
+        QCOMPARE(alert.value(QStringLiteral("actions")).toList().size(), 2);
+        // Without a question there is none.
+        QVERIFY(!CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("map")}}, CarTemplate::Options()).contains(QStringLiteral("alert")));
     }
 
     void unknownAndBroken()

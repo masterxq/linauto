@@ -17,11 +17,11 @@ use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
-use smithay::backend::renderer::element::utils::{CropRenderElement, Relocate, RelocateRenderElement};
+use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
 use smithay::backend::renderer::element::{render_elements, Element, Id, Kind, RenderElement, UnderlyingStorage};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::utils::CommitCounter;
+use smithay::backend::renderer::utils::{CommitCounter, DamageSet};
 use smithay::backend::renderer::element::AsRenderElements;
 use smithay::backend::renderer::{Bind, ExportMem, ImportAll, Renderer as RendererTrait};
 use smithay::desktop::space::SpaceRenderElements;
@@ -29,7 +29,7 @@ use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::pixman;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform};
 use smithay::wayland::compositor::{with_states, RectangleKind, SurfaceAttributes};
 use smithay::wayland::dmabuf::get_dmabuf;
 
@@ -198,7 +198,6 @@ const KEEPALIVE: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(1000);
 
 type WholeElement<R> = SpaceRenderElements<R, WaylandSurfaceRenderElement<R>>;
-type PartElement<R> = CropRenderElement<WaylandSurfaceRenderElement<R>>;
 render_elements! {
     GlesElement<=GlesRenderer>;
     Whole=WholeElement<GlesRenderer>,
@@ -698,11 +697,68 @@ fn input_parts(surface: &WlSurface) -> Option<Vec<Rectangle<i32, Logical>>> {
 }
 
 /// A part of a surface in the picture; parts that touch still do.
-fn physical(part: &Rectangle<i32, Logical>, surface: Point<i32, Physical>, scale: f64) -> Rectangle<i32, Physical> {
+fn physical(part: &Rectangle<i32, Logical>, scale: f64) -> Rectangle<i32, Physical> {
     let at = |v: i32| (v as f64 * scale).round() as i32;
     let (x, y) = (at(part.loc.x), at(part.loc.y));
     let size = (at(part.loc.x + part.size.w) - x, at(part.loc.y + part.size.h) - y);
-    Rectangle::new((x + surface.x, y + surface.y).into(), size.into())
+    Rectangle::new((x, y).into(), size.into())
+}
+
+/// A surface that is drawn in parts only: blending the empty rest over the
+/// map would cost as much as drawing the map itself. In one draw call, which
+/// a mobile GPU takes far better than a part each.
+struct PartElement<R: RendererTrait> {
+    element: WaylandSurfaceRenderElement<R>,
+    /// Relative to the element.
+    parts: Vec<Rectangle<i32, Physical>>,
+}
+
+impl<R: RendererTrait + ImportAll> Element for PartElement<R> {
+    fn id(&self) -> &Id {
+        self.element.id()
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.element.current_commit()
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.element.src()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.element.geometry(scale)
+    }
+    fn transform(&self) -> Transform {
+        self.element.transform()
+    }
+    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+        self.element.damage_since(scale, commit)
+    }
+    fn alpha(&self) -> f32 {
+        self.element.alpha()
+    }
+    fn kind(&self) -> Kind {
+        self.element.kind()
+    }
+}
+
+impl<R> RenderElement<R> for PartElement<R>
+where
+    R: RendererTrait + ImportAll,
+    R::TextureId: Clone + 'static,
+{
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque: &[Rectangle<i32, Physical>],
+    ) -> Result<(), R::Error> {
+        let parts: Vec<_> = damage.iter().flat_map(|d| self.parts.iter().filter_map(|p| p.intersection(*d))).filter(|r| !r.is_empty()).collect();
+        if parts.is_empty() {
+            return Ok(());
+        }
+        self.element.draw(frame, src, dst, &parts, opaque)
+    }
 }
 
 /// What is to be seen, front to back; the map lies below everything.
@@ -718,21 +774,13 @@ where
     let scale = output.current_scale().fractional_scale();
     let open = layer_map_for_output(output)
         .layers()
-        .find_map(|l| Some((Id::from_wayland_resource(l.wl_surface()), l.wl_surface().clone())).zip(input_parts(l.wl_surface())));
+        .find_map(|l| Some(Id::from_wayland_resource(l.wl_surface())).zip(input_parts(l.wl_surface())));
     let mut all = Vec::new();
     for e in scene {
         match (&open, e) {
-            (Some(((id, surface), parts)), SpaceRenderElements::Surface(e)) if e.id() == id => {
-                // Blending the empty part over the map would cost as much
-                // as drawing the map itself.
-                let at = e.geometry(scale.into()).loc;
-                for part in parts {
-                    let again = with_states(surface, |s| {
-                        WaylandSurfaceRenderElement::from_surface(renderer, surface, s, at.to_f64(), 1.0, Kind::Unspecified)
-                    })
-                    .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
-                    all.extend(again.and_then(|e| CropRenderElement::from_element(e, scale, physical(part, at, scale))).map(E::from));
-                }
+            (Some((id, parts)), SpaceRenderElements::Surface(element)) if element.id() == id => {
+                let parts = parts.iter().map(|r| physical(r, scale)).collect();
+                all.push(PartElement { element, parts }.into());
             }
             (_, e) => all.push(e.into()),
         }

@@ -3,7 +3,9 @@ import QtQuick
 
 // The frame around what the rotary controller of the car selects.
 Rectangle {
-    readonly property real gap: Theme.px(knob.zooming ? -10 : 5)
+    // Around the map it lies inside, there is nothing beside it.
+    readonly property bool inside: knob.map !== null && knob.rect.height >= knob.map.height && knob.rect.width >= knob.map.width
+    readonly property real gap: Theme.px(inside ? -6 : 5)
     visible: knob.rect.width > 0
     x: knob.rect.x - gap
     y: knob.rect.y - gap

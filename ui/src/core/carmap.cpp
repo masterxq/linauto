@@ -212,6 +212,12 @@ void CarMap::sendView()
         client->call(QStringLiteral("MapView"), {v}, CarApps::CallTimeout, [](const QDBusMessage &) {});
 }
 
+void CarMap::zoom(int steps)
+{
+    if (CarAppClient *client = m_apps->client(m_app); client && client->state() == CarAppClient::Ready)
+        client->call(QStringLiteral("MapZoom"), {steps}, CarApps::CallTimeout, [](const QDBusMessage &) {});
+}
+
 // --- what the guiding application says --------------------------------------
 
 void CarMap::follow()

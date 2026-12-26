@@ -553,6 +553,9 @@ Window {
         }
     }
 
+    KnobFrame {}
+    Binding { target: knob; property: "map"; value: win.section === "map" && carMap.ready ? mapSurface.hole : null }
+
     // While an application window is projected: a rail of its own beside it.
     Loader {
         active: layerShell && car.activeApp !== ""

@@ -50,6 +50,9 @@ public:
     /// page.
     void place(const QRect &seen, const QRect &free, bool small);
 
+    /// Closer (positive) or farther, in steps of a zoom button.
+    Q_INVOKABLE void zoom(int steps);
+
     /// Distance, duration and arrival as a driver reads them.
     Q_INVOKABLE static QString distanceText(double meters, bool imperial = false);
     Q_INVOKABLE static QString durationText(double seconds);

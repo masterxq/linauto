@@ -114,6 +114,7 @@ public Q_SLOTS:
     Q_SCRIPTABLE QString ResolveConversation(const QString &conversation_id);
     Q_SCRIPTABLE void MapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &view);
     Q_SCRIPTABLE void MapView(const QVariantMap &view);
+    Q_SCRIPTABLE void MapZoom(int steps);
     Q_SCRIPTABLE Q_NOREPLY void ScreenClosed(const QString &path);
     Q_SCRIPTABLE Q_NOREPLY void Goodbye();
 
@@ -148,6 +149,8 @@ protected:
     virtual void mapSurface(const QDBusUnixFileDescriptor &connection, const QVariantMap &view);
     /// Where the map is seen, what covers it, day or night.
     virtual void mapView(const QVariantMap &view);
+    /// Closer (positive) or farther, in steps of a zoom button.
+    virtual void mapZoom(int steps);
     /// The host left; the default does nothing.
     virtual void goodbye();
 

@@ -145,6 +145,23 @@ Item {
                         font.pixelSize: Theme.px(21)
                         wrapMode: Text.Wrap
                     }
+                    Text {
+                        Layout.topMargin: Theme.px(16)
+                        visible: carMap.app !== ""
+                        text: i18nc("@title", "Zoom buttons on the map")
+                        color: Theme.muted
+                        font.pixelSize: Theme.px(26)
+                        font.weight: Font.DemiBold
+                    }
+                    Segmented {
+                        visible: carMap.app !== ""
+                        current: settings.zoomButtons
+                        options: [
+                            { value: false, text: i18nc("@option zoom buttons", "Off") },
+                            { value: true, text: i18nc("@option zoom buttons", "On") }
+                        ]
+                        onChosen: value => settings.zoomButtons = value
+                    }
                     CarButton {
                         Layout.topMargin: Theme.px(16)
                         icon: "view-statistics"

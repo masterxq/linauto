@@ -119,6 +119,13 @@
       <annotation name="org.qtproject.QtDBus.QtTypeName.In0" value="QVariantMap"/>
     </method>
 
+    <!-- Closer (positive) or farther, in steps of a zoom button: from the
+         rotary controller of the car, or a button of the host for displays
+         that take one finger only. -->
+    <method name="MapZoom">
+      <arg name="steps" type="i" direction="in"/>
+    </method>
+
     <!-- The screen at path left the host's stack. -->
     <method name="ScreenClosed">
       <arg name="path" type="s" direction="in"/>

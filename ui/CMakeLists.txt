@@ -69,7 +69,7 @@ if(TUXLING)
     target_compile_definitions(linauto-host PUBLIC TUXLING)
 endif()
 
-add_executable(linauto-ui src/main.cpp src/shellcheck.cpp src/mapsurface.cpp)
+add_executable(linauto-ui src/main.cpp src/shellcheck.cpp src/mapsurface.cpp src/knob.cpp)
 qt_add_resources(linauto-ui "qml"
     PREFIX "/linauto"
     BASE qml
@@ -128,6 +128,7 @@ qt_add_resources(linauto-ui "qml"
         qml/VoiceButton.qml
         qml/MapPage.qml
         qml/MapHole.qml
+        qml/KnobFrame.qml
         qml/TurnCard.qml
         qml/TurnBar.qml
         qml/TripCard.qml

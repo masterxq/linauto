@@ -565,6 +565,10 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
                 out.insert(single, action(a, c));
         out.insert(K("buttons"), actions(m.value(K("buttons")), options.limits.mapButtons, c, K("map")));
         out.insert(K("note"), clean(m.value(K("note")), 120, false, &c, K("note")));
+        if (const QVariantMap alert = map(m.value(K("alert"))); !alert.isEmpty())
+            out.insert(K("alert"), QVariantMap{{K("title"), clean(alert.value(K("title")), 60, false, &c, K("alert title"))},
+                                               {K("text"), clean(alert.value(K("text")), options.limits.line, false, &c, K("alert text"))},
+                                               {K("actions"), actions(alert.value(K("actions")), options.limits.buttons, c, K("alert"))}});
         out.insert(K("attribution"), clean(m.value(K("attribution")), 120, false, &c, K("attribution")));
         return out;
     }

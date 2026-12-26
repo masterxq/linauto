@@ -55,7 +55,7 @@ Item {
     onVisibleChanged: if (visible) open()
     Component.onCompleted: {
         open();
-        for (const i of [turn, trip, buttons, searchButton, music, panelBox])
+        for (const i of [turn, trip, buttons, searchButton, music, panelBox, alert])
             mapSurface.addControl(i);
     }
     Connections {
@@ -147,7 +147,7 @@ Item {
             id: buttonTap
             enabled: button.action.enabled !== false
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: page.run(button.action)
+            onTapped: button.action.zoom ? carMap.zoom(button.action.zoom) : page.run(button.action)
         }
     }
     MapButton {
@@ -165,6 +165,8 @@ Item {
         anchors.bottom: parent.bottom
         anchors.margins: page.gap
         spacing: Theme.px(14)
+        MapButton { visible: settings.zoomButtons; action: ({ icon: "zoom-in", zoom: 1 }) }
+        MapButton { visible: settings.zoomButtons; action: ({ icon: "zoom-out", zoom: -1 }) }
         Repeater {
             model: page.c.buttons || []
             delegate: MapButton {
@@ -228,6 +230,65 @@ Item {
         style: Text.Outline
         styleColor: Theme.surface
         font.pixelSize: Theme.px(17)
+    }
+
+    // A question of the application that needs an answer soon; gone by
+    // itself with the next state of the map.
+    Rectangle {
+        id: alert
+        readonly property var a: page.c.alert || ({})
+        visible: !!a.title && !page.full
+        anchors.right: buttons.left
+        anchors.rightMargin: page.gap
+        y: page.gap
+        width: Math.min(Theme.px(620), page.width - buttons.width - 3 * page.gap)
+        height: alertColumn.implicitHeight + Theme.px(44)
+        radius: Theme.px(26)
+        color: Theme.surface
+        ColumnLayout {
+            id: alertColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.px(22)
+            spacing: Theme.px(6)
+            Text {
+                Layout.fillWidth: true
+                text: alert.a.title || ""
+                textFormat: Text.PlainText
+                color: Theme.text
+                font.pixelSize: Theme.px(36)
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: alert.a.text || ""
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.pixelSize: Theme.px(26)
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+            RowLayout {
+                Layout.topMargin: Theme.px(12)
+                spacing: Theme.px(14)
+                uniformCellSizes: true
+                Repeater {
+                    model: alert.a.actions || []
+                    delegate: CarButton {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        text: modelData.title
+                        icon: modelData.icon
+                        style: modelData.style === "primary" ? "primary" : "normal"
+                        onClicked: page.run(modelData)
+                    }
+                }
+            }
+        }
     }
 
     // The other screens of the application.

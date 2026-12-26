@@ -29,6 +29,8 @@ class Settings : public QObject
     /// The navigation application of the car (CarMap), or empty while none
     /// was chosen.
     Q_PROPERTY(QString navigationApp READ navigationApp WRITE setNavigationApp NOTIFY changed)
+    /// Zoom buttons on the map, for displays that take one finger only.
+    Q_PROPERTY(bool zoomButtons READ zoomButtons WRITE setZoomButtons NOTIFY changed)
     /// Locale for dates and times in the chosen language.
     Q_PROPERTY(QString localeName READ localeName NOTIFY changed)
     /// Whether messages are read aloud (Speak); only what the car display
@@ -69,6 +71,8 @@ public:
     void setMusicApp(const QString &id);
     QString navigationApp() const;
     void setNavigationApp(const QString &id);
+    bool zoomButtons() const;
+    void setZoomButtons(bool on);
     /// The account an application showed last in the car; empty: all of them
     /// or none chosen.
     QString account(const QString &appId) const;

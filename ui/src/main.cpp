@@ -20,6 +20,7 @@
 #include "privacy.h"
 #include "settings.h"
 #include "mapsurface.h"
+#include "knob.h"
 #include "shellcheck.h"
 #include "sms.h"
 #include "speechinput.h"
@@ -287,6 +288,8 @@ int main(int argc, char **argv)
     MusicApps musicApps(&carApps, &media, &settings);
     CarMap carMap(&car, &carApps, &settings);
     MapSurface mapSurface(&carMap);
+    Knob knob;
+    QObject::connect(&knob, &Knob::zoom, &carMap, &CarMap::zoom);
     // Microphone and speech of the car; without a car (simulator) the
     // names may be others.
     SpeechInput speechInput;
@@ -319,6 +322,7 @@ int main(int argc, char **argv)
     ctx->setContextProperty(QStringLiteral("musicApps"), &musicApps);
     ctx->setContextProperty(QStringLiteral("carMap"), &carMap);
     ctx->setContextProperty(QStringLiteral("mapSurface"), &mapSurface);
+    ctx->setContextProperty(QStringLiteral("knob"), &knob);
     ctx->setContextProperty(QStringLiteral("appList"), &appList);
     ctx->setContextProperty(QStringLiteral("settings"), &settings);
     ctx->setContextProperty(QStringLiteral("privacy"), &privacy);
@@ -357,6 +361,7 @@ int main(int argc, char **argv)
 
     placeWindow(window, car, layerShell, parser.value(windowOpt));
     mapSurface.setWindow(window, [&car, layerShell] { return layerShell ? car.pictureMargins() : QMargins(); });
+    knob.setWindow(window);
     window->show();
 
     if (parser.isSet(screenshotOpt)) {

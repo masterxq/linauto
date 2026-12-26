@@ -182,6 +182,20 @@ void Settings::setVoice(bool on)
     Q_EMIT changed();
 }
 
+bool Settings::zoomButtons() const
+{
+    return m_config->group(QStringLiteral("Navigation")).readEntry("ZoomButtons", false);
+}
+
+void Settings::setZoomButtons(bool on)
+{
+    if (on == zoomButtons())
+        return;
+    m_config->group(QStringLiteral("Navigation")).writeEntry("ZoomButtons", on);
+    m_config->sync();
+    Q_EMIT changed();
+}
+
 // The defaults are those of the session service (session.toml).
 bool Settings::connection(const char *key, bool fallback) const
 {

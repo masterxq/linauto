@@ -276,6 +276,12 @@ void CarAppService::MapView(const QVariantMap &view)
         mapView(unpacked(view));
 }
 
+void CarAppService::MapZoom(int steps)
+{
+    if (fromHost())
+        mapZoom(steps);
+}
+
 void CarAppService::ScreenClosed(const QString &path)
 {
     if (calledFromDBus() && message().service() != m_host)
@@ -337,6 +343,10 @@ void CarAppService::mapSurface(const QDBusUnixFileDescriptor &, const QVariantMa
 }
 
 void CarAppService::mapView(const QVariantMap &)
+{
+}
+
+void CarAppService::mapZoom(int)
 {
 }
 

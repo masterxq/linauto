@@ -27,5 +27,13 @@
     <method name="Guide">
       <arg name="socket" type="h" direction="out"/>
     </method>
+
+    <!-- For the car user interface only: what the guiding application says,
+         one JSON object per line:
+         {"event": "guidance", "app": "<desktop entry or empty>", "guidance": {...}}.
+         Since version 2. -->
+    <method name="Follow">
+      <arg name="socket" type="h" direction="out"/>
+    </method>
   </interface>
 </node>

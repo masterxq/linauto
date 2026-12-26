@@ -95,9 +95,13 @@ struct Guide {
     app: String,
     lines: Lines,
     guidance: Option<Guidance>,
+    /// The same as the application sent it, for those who follow.
+    said: Value,
 }
 
 struct Inner {
+    /// Told what the guide says.
+    followers: Vec<Lines>,
     guide: Option<Guide>,
     next_id: u64,
     /// A car is connected; whether it shows turns.
@@ -118,6 +122,23 @@ impl Inner {
         self.shown.send_if_modified(|s| std::mem::replace(s, shown.clone()) != shown);
     }
 
+    /// Who guides and what was said last. A follower that is gone or does
+    /// not read is forgotten.
+    fn tell(&mut self) {
+        if self.followers.is_empty() {
+            return;
+        }
+        let event = self.said();
+        self.followers.retain(|f| f.send(&event));
+    }
+
+    fn said(&self) -> Value {
+        match &self.guide {
+            Some(g) => json!({ "event": "guidance", "app": g.app, "guidance": g.said }),
+            None => json!({ "event": "guidance", "app": "", "guidance": null }),
+        }
+    }
+
     fn car_event(&self) -> Value {
         json!({ "event": "car", "connected": self.car.is_some(), "cluster": self.car == Some(true) })
     }
@@ -132,7 +153,7 @@ pub struct Navigation {
 
 impl Default for Navigation {
     fn default() -> Self {
-        let inner = Inner { guide: None, next_id: 0, car: None, shown: watch::Sender::default() };
+        let inner = Inner { followers: Vec::new(), guide: None, next_id: 0, car: None, shown: watch::Sender::default() };
         Self { inner: Arc::new(Mutex::new(inner)), changed: Arc::default() }
     }
 }
@@ -178,8 +199,18 @@ impl Navigation {
             log::info!("navigation: guidance by {} ended: {reason}", g.app);
             g.lines.send(&json!({ "event": "stopped", "reason": reason }));
             i.publish();
+            i.tell();
             self.changed.notify_one();
         }
+    }
+
+    /// A socket that gets what the guide says, starting with the last.
+    fn follow(&self) -> std::io::Result<std::os::fd::OwnedFd> {
+        let (lines, fd) = Lines::open(|_| {})?;
+        let mut i = self.lock();
+        lines.send(&i.said());
+        i.followers.push(lines);
+        Ok(fd)
     }
 
     fn start(&self, app: String) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -191,8 +222,9 @@ impl Navigation {
         let (lines, fd) = Lines::open(move |line| hub.received(id, line))?;
         log::info!("navigation: {app} guides");
         lines.send(&i.car_event());
-        i.guide = Some(Guide { id, app, lines, guidance: None });
+        i.guide = Some(Guide { id, app, lines, guidance: None, said: Value::Null });
         i.publish();
+        i.tell();
         self.changed.notify_one();
         Ok(fd)
     }
@@ -205,8 +237,8 @@ impl Navigation {
         };
         match line {
             Some(Ok(v)) => match v["cmd"].as_str() {
-                Some("guidance") => match serde_json::from_value::<Guidance>(v) {
-                    Ok(n) => g.guidance = Some(n),
+                Some("guidance") => match serde_json::from_value::<Guidance>(v.clone()) {
+                    Ok(n) => (g.guidance, g.said) = (Some(n), v),
                     Err(e) => return fail(g, e.to_string()),
                 },
                 Some("stop") => {
@@ -222,6 +254,7 @@ impl Navigation {
             }
         }
         i.publish();
+        i.tell();
         self.changed.notify_one();
     }
 }
@@ -234,7 +267,7 @@ impl Iface {
     /// Grows when something is added.
     #[zbus(property(emits_changed_signal = "const"))]
     fn api_version(&self) -> u32 {
-        1
+        2
     }
 
     /// Desktop entry of the application that guides, or empty.
@@ -256,6 +289,19 @@ impl Iface {
     async fn guide(&self, #[zbus(header)] header: zbus::message::Header<'_>, #[zbus(connection)] conn: &Connection) -> zbus::fdo::Result<zbus::OwnedFd> {
         let app = crate::access::app_of_sender(conn, &header).await;
         let fd = self.0.start(app).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        Ok(fd.into())
+    }
+
+    /// What the guiding application says, for the car user interface (the
+    /// owner of `org.linauto.Host`) only. Returns a stream socket with one
+    /// JSON object per line, the last guidance first.
+    async fn follow(&self, #[zbus(header)] header: zbus::message::Header<'_>, #[zbus(connection)] conn: &Connection) -> zbus::fdo::Result<zbus::OwnedFd> {
+        let host = zbus::names::BusName::try_from("org.linauto.Host").map_err(zbus::Error::from)?;
+        let owner = zbus::fdo::DBusProxy::new(conn).await?.get_name_owner(host).await?;
+        if header.sender().is_none_or(|s| *s != *owner) {
+            return Err(zbus::fdo::Error::AccessDenied("for the car user interface only".into()));
+        }
+        let fd = self.0.follow().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         Ok(fd.into())
     }
 }
@@ -704,6 +750,9 @@ mod tests {
         let second = open("org.example.Second");
         settle().await;
         assert_eq!(read(&mut first), [json!({ "event": "stopped", "reason": "replaced" })]);
+        let mut follower = BufReader::new(std::os::unix::net::UnixStream::from(n.follow().unwrap()));
+        follower.get_ref().set_nonblocking(true).unwrap();
+        second.get_ref().write_all(b"{\"cmd\":\"guidance\",\"to_next_m\":7}\n").unwrap();
         // The first one leaving late changes nothing.
         drop(first);
         settle().await;
@@ -711,5 +760,8 @@ mod tests {
         drop(second);
         settle().await;
         assert!(n.current().is_none());
+        let l = read(&mut follower);
+        assert_eq!(l[0], json!({ "event": "guidance", "app": "org.example.Second", "guidance": null }));
+        assert_eq!((&l[1]["guidance"]["to_next_m"], &l.last().unwrap()["app"]), (&json!(7), &json!("")));
     }
 }

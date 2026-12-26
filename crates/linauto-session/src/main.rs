@@ -62,7 +62,7 @@ fn parse_args() -> Result<Options> {
             "-c" | "--config" => o.config = Some(args.next().context("--config needs a path")?.into()),
             "--duration" => o.duration = Some(args.next().context("--duration needs seconds")?.parse()?),
             "-h" | "--help" => {
-                println!("usage: linauto-session [--config FILE] [--duration SECONDS]");
+                println!("usage: linauto-session [--config FILE] [--duration SECONDS]\n       linauto-session --vehicle-access list | allow APP | deny APP | allow --all | deny --all");
                 std::process::exit(0);
             }
             other => anyhow::bail!("unknown argument {other}"),
@@ -72,8 +72,19 @@ fn parse_args() -> Result<Options> {
 }
 
 fn main() -> ExitCode {
-    linauto_capture::logtee::init("info");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--vehicle-access") {
+        let default = Config::load(None).map_or(true, |c| c.vehicle.location == config::LocationAccess::Allow);
+        return match rt.block_on(access::command(&args[1..], default)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    linauto_capture::logtee::init("info");
     match rt.block_on(async {
         let opts = parse_args()?;
         let cfg = Config::load(opts.config.as_deref())?;

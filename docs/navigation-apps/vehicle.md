@@ -4,9 +4,10 @@ Description: [org.linauto.Vehicle1.xml](../../data/dbus/org.linauto.Vehicle1.xml
 
 | Member | Purpose |
 |---|---|
-| property `ApiVersion` (u) | 1 |
+| property `ApiVersion` (u) | 2 |
 | property `Sensors` (as) | sensors the connected car offers; empty without a car |
 | `Subscribe(a{su}) → h` | sensors with the shortest time between two values in milliseconds, 0 for every value |
+| `ShowPermission(s activation_token)` | since 2: opens the settings where the user switches which applications read position and movement |
 
 Ask for what you need: the car is asked for most sensors only when an application wants them.
 
@@ -31,8 +32,7 @@ from, as far as it says: `satellites_only`, `dead_reckoned` (goes on without sat
 | `silent` | no value for 5 s from a sensor that sends all the time | the last value is old |
 | `absent` | this car does not have it, or it is broken | use another source |
 | `no_car` | no car connected | |
-| `asking` | the user is being asked for the permission | go on without |
-| `denied` | the user does not allow it | go on without |
+| `denied` | the user switched it off | go on without, say so where it matters, with a button that calls `ShowPermission` |
 | `unknown` | this version of linauto does not know the name | |
 
 **`value`** carries the time and the fields of the sensor. A field the car does not send is missing; it is
@@ -47,7 +47,7 @@ is unknown. Several values that arrived together have the same time, in the orde
 
 ## Sensors
 
-| Sensor | Permission | Fields | Kind |
+| Sensor | Can be switched off | Fields | Kind |
 |---|---|---|---|
 | `location` | yes | `lat`, `lon`, `accuracy` (m), `altitude` (m), `speed`, `course` | stream |
 | `speed` | yes | `speed`; negative in reverse if the car does so | stream |
@@ -81,16 +81,19 @@ second), gear, night, driving status, acceleration, rotation and satellites, one
 well. Neither offers lights, compass, wheels, odometer or fuel, and one does not send the gear it offers.
 An application has to work with the position alone, and with none.
 
-## Permission
+## Who may read
 
-Position and everything a way can be worked out from need the permission of the user. linauto asks once per
-application with a notification on the phone; the subscription is valid meanwhile and the values start when
-the user allows them. Without an answer within five minutes the status becomes `denied`; the next
-subscription asks again. The answers are in `~/.config/linauto/vehicle-access.toml`; a change counts from the next
-subscription on. `[vehicle] location` in `session.toml` answers for everybody.
+Every application may, without a question and without anything to declare. The settings of the phone ("Car",
+"Position of the car") list the applications that have read position or movement, with a switch for each and one
+for all. A switch counts at once: the sensors of the table above become `denied`, or start again. The choices
+are in `~/.config/linauto/vehicle-access.toml`, also changed by `linauto-session --vehicle-access`; `[vehicle]
+location` in `session.toml` counts while the user has chosen nothing for all.
 
-The application is known by the systemd unit it runs in (`app-<desktop entry>-….scope`, as launchers of desktops
-create it). A program started from a shell counts as the terminal, one outside any application is not allowed.
+This is an overview and a switch, not a protection from malicious programs: a program that runs unconfined as
+the same user can change that file or take the name of another application. The name comes from the systemd unit
+(`app-<desktop entry>-….scope`, as launchers of desktops create it); a program outside any application is listed
+by the name of its executable. Sandboxed applications (Flatpak) reach linauto only if their sandbox lets them talk
+to `org.linauto.Session`.
 
 ## Reading too slowly
 

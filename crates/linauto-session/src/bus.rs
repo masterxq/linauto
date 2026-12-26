@@ -59,6 +59,7 @@ struct SessionIface {
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
     settings: watch::Sender<u64>,
     details: crate::details::Shared,
+    vehicle: crate::vehicle::Vehicle,
 }
 
 #[interface(name = "org.linauto.Session1")]
@@ -131,8 +132,9 @@ impl SessionIface {
     }
 
     /// The settings page changed what the user chose for the ways to the
-    /// car; it counts from now on.
+    /// car or the applications that read its position; it counts from now on.
     fn reload_settings(&self) {
+        self.vehicle.reload();
         self.settings.send_modify(|n| *n += 1);
     }
 }
@@ -146,7 +148,7 @@ pub async fn serve(
     vehicle: crate::vehicle::Vehicle,
     navigation: crate::navigation::Navigation,
 ) -> Result<Connection> {
-    let iface = SessionIface { state: state.borrow().clone(), requests, settings, details };
+    let iface = SessionIface { state: state.borrow().clone(), requests, settings, details, vehicle: vehicle.clone() };
     let (mut offered, mut shown) = (vehicle.offered(), navigation.shown());
     let conn = zbus::connection::Builder::session()
         .name(BUS_NAME)

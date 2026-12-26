@@ -369,7 +369,7 @@ flowchart LR
 flowchart LR
     car["Car<br/>sensors, instrument cluster"]
     subgraph session["linauto-session"]
-        vehicle["Vehicle<br/>last values, subscriptions,<br/>permission"]
+        vehicle["Vehicle<br/>last values, subscriptions,<br/>switches of the user"]
         navigation["Navigation<br/>who guides, last guidance"]
         cluster["Cluster<br/>what this car was told"]
     end
@@ -393,18 +393,17 @@ flowchart LR
   it. The protocol has no message to end a sensor again; it goes on until the car disconnects.
 - **They outlive the car.** Subscriptions and the guidance last over connections: the application is told
   that the car went, and the next car gets the current guidance at once.
-- **Permission.** Position and everything a way can be worked out from need the permission of the user, per
-  application. The application is known by its systemd unit. That keeps honest programs apart and tells
-  the user who reads; it does not stop a malicious program that runs unconfined as the same user, which
-  can start other programs and change files. Sandboxed applications reach linauto only if their sandbox
-  lets them talk to `org.linauto.Session`.
+- **A switch, no question.** Applications may read position and movement; the settings list those that did, with
+  a switch for each and one for all. The application is known by its systemd unit. That is an overview, no
+  protection: a malicious program that runs unconfined as the same user can start other programs and change files.
+  Sandboxed applications reach linauto only if their sandbox lets them talk to `org.linauto.Session`.
 
 ## Interfaces
 
 | Interface | Owner | Purpose |
 |---|---|---|
 | `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `Disconnect` |
-| `org.linauto.Vehicle1` (`org.linauto.Session`) | linauto-session | `Sensors`, `Subscribe`: what the car measures ([navigation-apps/vehicle.md](navigation-apps/vehicle.md)) |
+| `org.linauto.Vehicle1` (`org.linauto.Session`) | linauto-session | `Sensors`, `Subscribe`, `ShowPermission`: what the car measures ([navigation-apps/vehicle.md](navigation-apps/vehicle.md)) |
 | `org.linauto.Navigation1` (`org.linauto.Session`) | linauto-session | `ActiveGuide`, `Cluster`, `Guide`: turns in the instrument cluster ([navigation-apps/guidance.md](navigation-apps/guidance.md)) |
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, signals `HomeRequested`, `Key` |
 | `org.linauto.Host1` (`org.linauto.Host`) | linauto-ui | `Connected`, `Context`, `ContextChanged`, `Open` (screen of an application), `ResolveCaller` (for the session), `ShowSection`, `Screenshot` (diagnostics) |

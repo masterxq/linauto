@@ -231,16 +231,15 @@ impl Default for Policy {
     }
 }
 
-/// Who may read position and movement of the car.
+/// Whether applications may read position and movement of the car, unless
+/// the user chose in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LocationAccess {
-    /// The user is asked once per application.
+    /// "ask" is what older versions had.
     #[default]
-    Ask,
-    /// Every program of the user.
+    #[serde(alias = "ask")]
     Allow,
-    /// Nobody.
     Deny,
 }
 

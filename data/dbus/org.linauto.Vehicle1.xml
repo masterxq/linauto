@@ -25,5 +25,13 @@
       <arg name="sensors" type="a{su}" direction="in"/>
       <arg name="socket" type="h" direction="out"/>
     </method>
+
+    <!-- Since 2. Opens the settings of the phone where the user switches which
+         applications read position and movement. For a button of an
+         application whose sensors are "denied". activation_token: of the tap
+         on the button (xdg-activation), or empty. -->
+    <method name="ShowPermission">
+      <arg name="activation_token" type="s" direction="in"/>
+    </method>
   </interface>
 </node>

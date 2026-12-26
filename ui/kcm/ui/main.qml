@@ -14,6 +14,8 @@ KCM.SimpleKCM {
         { value: 2, text: i18ndc("linauto", "@item:inlistbox read aloud", "Never") }
     ]
 
+    Component.onCompleted: Qt.callLater(kcm.ready)
+
     Kirigami.FormLayout {
         QQC2.ComboBox {
             Kirigami.FormData.label: i18ndc("linauto", "@label", "Colours in the car:")
@@ -62,6 +64,12 @@ KCM.SimpleKCM {
             text: i18ndc("linauto", "@option:check", "Go on with what played last")
             checked: kcm.settings.resumeMusic
             onToggled: kcm.settings.resumeMusic = checked
+        }
+        QQC2.Button {
+            Kirigami.FormData.label: i18ndc("linauto", "@label", "Position of the car:")
+            text: i18ndc("linauto", "@action:button", "Applications …")
+            icon.name: "mark-location-symbolic"
+            onClicked: kcm.openVehicle()
         }
         Kirigami.Separator {
             Kirigami.FormData.isSection: true

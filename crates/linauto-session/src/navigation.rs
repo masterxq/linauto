@@ -254,7 +254,7 @@ impl Iface {
     /// per line in both directions; closing it ends the guidance. It lasts
     /// over several connections of the car.
     async fn guide(&self, #[zbus(header)] header: zbus::message::Header<'_>, #[zbus(connection)] conn: &Connection) -> zbus::fdo::Result<zbus::OwnedFd> {
-        let app = crate::access::app_of_sender(conn, &header).await.unwrap_or_else(|| "unknown".into());
+        let app = crate::access::app_of_sender(conn, &header).await;
         let fd = self.0.start(app).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         Ok(fd.into())
     }

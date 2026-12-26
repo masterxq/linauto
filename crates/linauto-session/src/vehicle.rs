@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, watch};
 use zbus::{interface, Connection};
 
-use crate::access::{self, Access};
+use crate::access;
 use crate::config::LocationAccess;
 use crate::lines::Lines;
 
@@ -234,14 +234,15 @@ struct Want {
 struct Client {
     id: u64,
     app: String,
-    access: Access,
+    /// May read position and movement.
+    allowed: bool,
     wants: Vec<Want>,
     lines: Lines,
 }
 
 impl Client {
     fn may(&self, s: &Sensor) -> bool {
-        !s.private || self.access == Access::Allowed
+        !s.private || self.allowed
     }
 }
 
@@ -256,8 +257,8 @@ struct Inner {
 impl Inner {
     fn status(&self, c: &Client, w: &Want, now: Instant) -> &'static str {
         let Some(s) = w.sensor else { return "unknown" };
-        if s.private && c.access != Access::Allowed {
-            return if c.access == Access::Asking { "asking" } else { "denied" };
+        if !c.may(s) {
+            return "denied";
         }
         let Some(car) = &self.car else { return "no_car" };
         let slot = car.slots.get(&s.code);
@@ -423,7 +424,7 @@ impl Vehicle {
         self.lock().refresh(Instant::now());
     }
 
-    fn subscribe(&self, app: String, access: Access, wants: HashMap<String, u32>) -> std::io::Result<std::os::fd::OwnedFd> {
+    fn subscribe(&self, app: String, allowed: bool, wants: HashMap<String, u32>) -> std::io::Result<std::os::fd::OwnedFd> {
         let mut i = self.lock();
         let id = i.next_id;
         i.next_id += 1;
@@ -438,28 +439,38 @@ impl Vehicle {
             .map(|(name, ms)| Want { sensor: by_name(&name), name, interval: Duration::from_millis(ms.into()), status: "", sent: None, fresh: false })
             .collect();
         wants.sort_by(|a, b| a.name.cmp(&b.name));
-        let private = if wants.iter().any(|w| w.sensor.is_some_and(|s| s.private)) { format!(" (position and movement: {access:?})") } else { String::new() };
+        let private = if wants.iter().any(|w| w.sensor.is_some_and(|s| s.private)) { format!(" (position and movement: {})", if allowed { "allowed" } else { "denied" }) } else { String::new() };
         log::info!("vehicle: {app} reads {}{private}", wants.iter().map(|w| w.name.as_str()).collect::<Vec<_>>().join(", "));
         lines.send(&i.car.as_ref().map_or_else(|| json!({ "event": "car", "connected": false }), Car::event));
-        i.clients.push(Client { id, app, access, wants, lines });
+        i.clients.push(Client { id, app, allowed, wants, lines });
         i.refresh(Instant::now());
         i.ask_car();
         Ok(fd)
     }
 
-    /// The user decided. Without an answer the question counts as denied
-    /// until the application subscribes again.
-    fn decided(&self, app: &str, answer: Option<bool>) {
+    /// Whether an application may read position and movement.
+    fn allows(&self, app: &str, choices: &access::Choices) -> bool {
+        choices.allows(app, self.policy == LocationAccess::Allow)
+    }
+
+    /// The user changed the choices: they count at once, also for those who
+    /// read already.
+    pub fn reload(&self) {
+        let choices = access::Choices::load();
+        self.judge(|app| self.allows(app, &choices));
+    }
+
+    fn judge(&self, allows: impl Fn(&str) -> bool) {
         let mut i = self.lock();
-        for c in i.clients.iter_mut().filter(|c| c.app == app) {
-            c.access = if answer == Some(true) { Access::Allowed } else { Access::Denied };
+        for c in &mut i.clients {
+            let allowed = allows(&c.app);
+            if c.allowed != allowed {
+                log::info!("vehicle: {} {} read position and movement", c.app, if allowed { "may" } else { "may no longer" });
+                c.allowed = allowed;
+            }
         }
         i.refresh(Instant::now());
         i.ask_car();
-    }
-
-    fn asking(&self, app: &str) -> bool {
-        self.lock().clients.iter().any(|c| c.app == app && c.access == Access::Asking)
     }
 }
 
@@ -471,7 +482,7 @@ impl Iface {
     /// Grows when something is added.
     #[zbus(property(emits_changed_signal = "const"))]
     fn api_version(&self) -> u32 {
-        1
+        2
     }
 
     /// Sensors the connected car offers; empty without a car. A car may
@@ -496,27 +507,20 @@ impl Iface {
         }
         let private = sensors.keys().any(|n| by_name(n).is_some_and(|s| s.private));
         let app = access::app_of_sender(conn, &header).await;
-        let access = match (self.0.policy, app.as_deref()) {
-            _ if !private => Access::Denied,
-            (LocationAccess::Allow, _) => Access::Allowed,
-            (LocationAccess::Deny, _) | (_, None) => Access::Denied,
-            (LocationAccess::Ask, Some(app)) => match access::decision(app) {
-                Some(true) => Access::Allowed,
-                Some(false) => Access::Denied,
-                None => Access::Asking,
-            },
-        };
-        let app = app.unwrap_or_else(|| "a program that is no application".into());
-        let asked = self.0.asking(&app);
-        let fd = self.0.subscribe(app.clone(), access, sensors).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
-        if access == Access::Asking && !asked {
-            let (hub, conn) = (self.0.clone(), conn.clone());
-            tokio::spawn(async move {
-                let answer = access::ask(&conn, &app).await;
-                hub.decided(&app, answer);
-            });
+        if private {
+            access::note(&app);
         }
+        let allowed = self.0.allows(&app, &access::Choices::load());
+        let fd = self.0.subscribe(app, allowed, sensors).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         Ok(fd.into())
+    }
+
+    /// Opens the page of the settings on the phone where the user switches
+    /// which applications read position and movement. For a button of an
+    /// application that is switched off; `activation_token` as in
+    /// org.freedesktop.Application, or empty.
+    async fn show_permission(&self, activation_token: String) -> zbus::fdo::Result<()> {
+        access::show_settings(&activation_token).map_err(|e| zbus::fdo::Error::Failed(format!("the settings do not open: {e}")))
     }
 }
 
@@ -528,8 +532,8 @@ mod tests {
     struct App(BufReader<std::os::unix::net::UnixStream>);
 
     impl App {
-        fn new(v: &Vehicle, access: Access, wants: &[(&str, u32)]) -> Self {
-            let fd = v.subscribe("org.example.Maps".into(), access, wants.iter().map(|(n, i)| (n.to_string(), *i)).collect()).unwrap();
+        fn new(v: &Vehicle, allowed: bool, wants: &[(&str, u32)]) -> Self {
+            let fd = v.subscribe("org.example.Maps".into(), allowed, wants.iter().map(|(n, i)| (n.to_string(), *i)).collect()).unwrap();
             let s = std::os::unix::net::UnixStream::from(fd);
             s.set_nonblocking(true).unwrap();
             Self(BufReader::new(s))
@@ -569,8 +573,8 @@ mod tests {
 
     #[tokio::test]
     async fn missing_and_silent_are_told_apart() {
-        let (v, mut demand) = Vehicle::new(LocationAccess::Ask);
-        let mut app = App::new(&v, Access::Allowed, &[("speed", 0), ("lights", 0), ("gear", 0), ("warp", 0)]);
+        let (v, mut demand) = Vehicle::new(LocationAccess::Allow);
+        let mut app = App::new(&v, true, &[("speed", 0), ("lights", 0), ("gear", 0), ("warp", 0)]);
         let l = app.lines().await;
         assert_eq!(l[0], json!({ "event": "car", "connected": false }));
         let s = |a: &str, b: &str| (a.to_string(), b.to_string());
@@ -607,37 +611,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn position_and_movement_need_the_permission() {
-        let (v, mut demand) = Vehicle::new(LocationAccess::Ask);
+    async fn position_and_movement_can_be_switched_off() {
+        let (v, mut demand) = Vehicle::new(LocationAccess::Allow);
         v.connected(car(&[sensor_type::LOCATION, sensor_type::PARKING_BRAKE]));
-        let mut app = App::new(&v, Access::Asking, &[("location", 0), ("parking_brake", 0)]);
+        let mut app = App::new(&v, false, &[("location", 0), ("parking_brake", 0)]);
         assert_eq!(drain(&mut demand), [sensor_type::PARKING_BRAKE]);
         let here = SensorEvent::Location { latitude_e7: 5_000_000, longitude_e7: 5_000_000, accuracy_e3: Some(4000), altitude_e2: None, speed_e3: None, bearing_e6: Some(-90_000_000) };
         v.sample(&here, Arrival::now());
         v.sample(&SensorEvent::ParkingBrake(true), Arrival::now());
         let l = app.lines().await;
         assert!(l.iter().all(|v| v.get("lat").is_none()));
-        assert!(statuses(&l).contains(&("location".into(), "asking".into())));
+        assert!(statuses(&l).contains(&("location".into(), "denied".into())));
         assert!(l.iter().any(|v| v["sensor"] == "parking_brake" && v["on"] == true));
 
-        v.decided("org.example.Maps", Some(true));
+        v.judge(|_| true);
         assert!(drain(&mut demand).contains(&sensor_type::LOCATION));
         let l = app.lines().await;
         let value = l.iter().find(|v| v["event"] == "value").unwrap();
         assert_eq!((&value["lat"], &value["accuracy"], &value["course"]), (&json!(0.5), &json!(4.0), &json!(270.0)));
         assert!(value.get("speed").is_none());
 
-        v.decided("org.example.Maps", Some(false));
+        v.judge(|_| false);
         v.sample(&here, Arrival::now());
         assert_eq!(app.lines().await, [json!({ "event": "status", "sensor": "location", "status": "denied" })]);
     }
 
     #[tokio::test]
     async fn rates_and_repeated_states() {
-        let (v, _demand) = Vehicle::new(LocationAccess::Ask);
+        let (v, _demand) = Vehicle::new(LocationAccess::Allow);
         v.connected(car(&[sensor_type::SPEED, sensor_type::GEAR]));
-        let mut all = App::new(&v, Access::Allowed, &[("speed", 0), ("gear", 0)]);
-        let mut slow = App::new(&v, Access::Allowed, &[("speed", 1000)]);
+        let mut all = App::new(&v, true, &[("speed", 0), ("gear", 0)]);
+        let mut slow = App::new(&v, true, &[("speed", 1000)]);
         let start = Arrival::now();
         for n in 0..30 {
             let at = Arrival { at: start.at + Duration::from_millis(100 * n), ..start };
@@ -652,15 +656,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_application_that_leaves_or_does_not_read() {
-        let (v, _demand) = Vehicle::new(LocationAccess::Ask);
+        let (v, _demand) = Vehicle::new(LocationAccess::Allow);
         v.connected(car(&[sensor_type::SPEED]));
-        let mut app = App::new(&v, Access::Allowed, &[("speed", 0)]);
+        let mut app = App::new(&v, true, &[("speed", 0)]);
         app.lines().await;
         drop(app);
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(v.lock().clients.is_empty());
 
-        let _hung = App::new(&v, Access::Allowed, &[("speed", 0)]);
+        let _hung = App::new(&v, true, &[("speed", 0)]);
         for n in 0..5000 {
             v.sample(&speed(n), Arrival::now());
             tokio::task::yield_now().await;

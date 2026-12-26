@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: linauto\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 02:32+0100\n"
+"POT-Creation-Date: 2026-12-26 07:40+0100\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -27,173 +27,215 @@ msgctxt "@item:inlistbox read aloud"
 msgid "Never"
 msgstr "Nie"
 
-#: kcm/ui/main.qml:19
+#: kcm/ui/main.qml:21
 #, kde-format
 msgctxt "@label"
 msgid "Colours in the car:"
 msgstr "Farben im Auto:"
 
-#: kcm/ui/main.qml:20
+#: kcm/ui/main.qml:22
 #, kde-format
 msgctxt "@item:inlistbox theme"
 msgid "Follow the car"
 msgstr "Wie das Auto"
 
-#: kcm/ui/main.qml:20
+#: kcm/ui/main.qml:22
 #, kde-format
 msgctxt "@item:inlistbox theme"
 msgid "Day"
 msgstr "Tag"
 
-#: kcm/ui/main.qml:20
+#: kcm/ui/main.qml:22
 #, kde-format
 msgctxt "@item:inlistbox theme"
 msgid "Night"
 msgstr "Nacht"
 
-#: kcm/ui/main.qml:26
+#: kcm/ui/main.qml:28
 #, kde-format
 msgctxt "@label"
 msgid "Language in the car:"
 msgstr "Sprache im Auto:"
 
-#: kcm/ui/main.qml:27
+#: kcm/ui/main.qml:29
 #, kde-format
 msgctxt "@item:inlistbox language"
 msgid "Language of the phone"
 msgstr "Sprache des Telefons"
 
-#: kcm/ui/main.qml:32
+#: kcm/ui/main.qml:34
 #, kde-format
 msgctxt "@label"
 msgid "Read messages aloud:"
 msgstr "Nachrichten vorlesen:"
 
-#: kcm/ui/main.qml:40
+#: kcm/ui/main.qml:42
 #, kde-format
 msgctxt "@label"
 msgid "Voice in the car:"
 msgstr "Sprechen im Auto:"
 
-#: kcm/ui/main.qml:41
+#: kcm/ui/main.qml:43
 #, kde-format
 msgctxt "@option:check"
 msgid "Voice commands and dictation"
 msgstr "Sprachbefehle und Diktieren"
 
-#: kcm/ui/main.qml:46
+#: kcm/ui/main.qml:48
 #, kde-format
 msgctxt "@action:button"
 msgid "Practise voice commands …"
 msgstr "Sprachbefehle üben …"
 
-#: kcm/ui/main.qml:52
+#: kcm/ui/main.qml:54
 #, kde-format
 msgctxt "@label"
 msgid "Media in the car opens:"
 msgstr "Medien öffnet im Auto:"
 
-#: kcm/ui/main.qml:56
+#: kcm/ui/main.qml:58
 #, kde-format
 msgctxt "@item:inlistbox music application"
 msgid "Ask in the car"
 msgstr "Im Auto fragen"
 
-#: kcm/ui/main.qml:61
+#: kcm/ui/main.qml:63
 #, kde-format
 msgctxt "@label"
 msgid "When the car connects:"
 msgstr "Beim Einsteigen:"
 
-#: kcm/ui/main.qml:62
+#: kcm/ui/main.qml:64
 #, kde-format
 msgctxt "@option:check"
 msgid "Go on with what played last"
 msgstr "Weiterspielen, was zuletzt lief"
 
-#: kcm/ui/main.qml:68
+#: kcm/ui/main.qml:69
+#, kde-format
+msgctxt "@label"
+msgid "Position of the car:"
+msgstr "Position des Autos:"
+
+#: kcm/ui/main.qml:70
+#, kde-format
+msgctxt "@action:button"
+msgid "Applications …"
+msgstr "Anwendungen …"
+
+#: kcm/ui/main.qml:76
 #, kde-format
 msgctxt "@title:group"
 msgid "Connection to the car"
 msgstr "Verbindung zum Auto"
 
-#: kcm/ui/main.qml:71
+#: kcm/ui/main.qml:79
 #, kde-format
 msgctxt "@label"
 msgid "Without a cable:"
 msgstr "Ohne Kabel:"
 
-#: kcm/ui/main.qml:72
+#: kcm/ui/main.qml:80
 #, kde-format
 msgctxt "@option:check"
 msgid "Connect over the Wi-Fi of the car"
 msgstr "Über das WLAN des Autos verbinden"
 
-#: kcm/ui/main.qml:79
+#: kcm/ui/main.qml:87
 #, kde-format
 msgctxt "@label"
 msgid "When a cable is plugged in:"
 msgstr "Wenn ein Kabel steckt:"
 
-#: kcm/ui/main.qml:80
+#: kcm/ui/main.qml:88
 #, kde-format
 msgctxt "@item:inlistbox cable"
 msgid "Use the cable"
 msgstr "Das Kabel benutzen"
 
-#: kcm/ui/main.qml:80
+#: kcm/ui/main.qml:88
 #, kde-format
 msgctxt "@item:inlistbox cable"
 msgid "Stay wireless, only charge"
 msgstr "Kabellos bleiben, nur laden"
 
-#: kcm/ui/main.qml:86
+#: kcm/ui/main.qml:94
 #, kde-format
 msgctxt "@label"
 msgid "Switch on for the car:"
 msgstr "Fürs Auto einschalten:"
 
-#: kcm/ui/main.qml:87
+#: kcm/ui/main.qml:95
 #, kde-format
 msgctxt "@option:check"
 msgid "Wi-Fi, when the car connects without a cable"
 msgstr "WLAN, wenn das Auto sich ohne Kabel verbindet"
 
-#: kcm/ui/main.qml:92
+#: kcm/ui/main.qml:100
 #, kde-format
 msgctxt "@option:check"
 msgid "Bluetooth, when the car is connected by cable"
 msgstr "Bluetooth, wenn das Auto per Kabel verbunden ist"
 
-#: kcm/ui/main.qml:100
+#: kcm/ui/main.qml:108
 #, kde-format
 msgctxt "@info"
 msgid "What was switched on for the car is switched off again when the connection ends. Phone calls in the car need Bluetooth."
 msgstr "Was fürs Auto eingeschaltet wurde, wird nach dem Ende der Verbindung wieder ausgeschaltet. Telefonate im Auto brauchen Bluetooth."
 
-#: kcm/ui/main.qml:107
+#: kcm/ui/main.qml:115
 #, kde-format
 msgctxt "@info a car without a name"
 msgid "a car"
 msgstr "einem Auto"
 
-#: kcm/ui/main.qml:107
+#: kcm/ui/main.qml:115
 #, kde-format
 msgctxt "@label size of the user interface on a car, %1 is its name"
 msgid "Size on %1:"
 msgstr "Größe auf %1:"
 
-#: kcm/ui/main.qml:112 qml/SettingsPage.qml:115
+#: kcm/ui/main.qml:120 qml/SettingsPage.qml:115
 #, kde-format
 msgctxt "@info size in percent"
 msgid "%1 %"
 msgstr "%1 %"
 
-#: kcm/ui/main.qml:121
+#: kcm/ui/main.qml:129
 #, kde-format
 msgctxt "@info"
 msgid "What the car display shows of notifications, messages and calls is set in the notification settings, for all applications and per application (\"In the car\"). Only what is shown is read aloud. In the car itself, settings can only become stricter."
 msgstr "Was die Anzeige im Auto von Benachrichtigungen, Nachrichten und Anrufen zeigt, wird in den Benachrichtigungseinstellungen festgelegt, für alle Anwendungen und je Anwendung („Im Auto“). Vorgelesen wird nur, was angezeigt wird. Im Auto selbst lassen sich Einstellungen nur verschärfen."
+
+#: kcm/ui/VehiclePage.qml:11
+#, kde-format
+msgctxt "@title:window"
+msgid "Position of the car"
+msgstr "Position des Autos"
+
+#: kcm/ui/VehiclePage.qml:20
+#, kde-format
+msgctxt "@info"
+msgid "The car often knows better than the phone where it is. Navigation gets its position from there by itself."
+msgstr "Das Auto weiß oft besser als das Telefon, wo es ist. Ein Navi bekommt seine Position von dort, ohne dass du etwas einstellen musst."
+
+#: kcm/ui/VehiclePage.qml:24
+#, kde-format
+msgctxt "@option:check"
+msgid "Allow for applications"
+msgstr "Für Anwendungen erlauben"
+
+#: kcm/ui/VehiclePage.qml:32
+#, kde-format
+msgctxt "@info %1 is a technical message"
+msgid "The list is not available: %1"
+msgstr "Die Liste ist nicht verfügbar: %1"
+
+#: kcm/ui/VehiclePage.qml:54
+#, kde-format
+msgctxt "@info"
+msgid "No application has read the position of the car yet"
+msgstr "Noch keine Anwendung hat die Position des Autos gelesen"
 
 #: kcm/ui/VoicePage.qml:12
 #, kde-format
@@ -483,19 +525,19 @@ msgctxt "@info"
 msgid "These contacts sound alike; tap one to give it another name:"
 msgstr "Diese Kontakte klingen ähnlich; tippe auf einen, um ihm einen anderen Namen zu geben:"
 
-#: qml/AccountList.qml:49 qml/AppChooser.qml:66
+#: qml/AppChooser.qml:11
+#, kde-format
+msgctxt "@info"
+msgid "What should this place open from now on? You can change it in the settings."
+msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
+
+#: qml/AppChooser.qml:66
 #, kde-format
 msgctxt "@info"
 msgid "%1 new"
 msgid_plural "%1 new"
 msgstr[0] "%1 neu"
 msgstr[1] "%1 neu"
-
-#: qml/AppChooser.qml:11
-#, kde-format
-msgctxt "@info"
-msgid "What should this place open from now on? You can change it in the settings."
-msgstr "Was soll dieser Platz ab jetzt öffnen? Ändern lässt es sich in den Einstellungen."
 
 #: qml/AppsPage.qml:77 qml/TopBar.qml:25
 #, kde-format
@@ -588,7 +630,7 @@ msgctxt "@info"
 msgid "Continue on the phone"
 msgstr "Am Telefon fortsetzen"
 
-#: qml/DiagnosticsPage.qml:18
+#: qml/DiagnosticsPage.qml:21
 #, kde-format
 msgctxt "@title"
 msgid "Way of the picture"
@@ -702,8 +744,8 @@ msgctxt "@info charge in percent"
 msgid "%1 %"
 msgstr "%1 %"
 
-#: qml/InfoCard.qml:97 src/core/diagnostics.cpp:161
-#: src/core/diagnostics.cpp:198
+#: qml/InfoCard.qml:97 src/core/diagnostics.cpp:163
+#: src/core/diagnostics.cpp:200
 #, kde-format
 msgctxt "@title"
 msgid "Car"
@@ -1053,7 +1095,7 @@ msgctxt "@info:placeholder"
 msgid "Search"
 msgstr "Suchen"
 
-#: qml/TemplateList.qml:212
+#: qml/TemplateList.qml:214
 #, kde-format
 msgctxt "@info"
 msgid "%1 entry hidden by the visibility setting"
@@ -1061,19 +1103,19 @@ msgid_plural "%1 entries hidden by the visibility setting"
 msgstr[0] "%1 Eintrag durch die Sichtbarkeitseinstellung verborgen"
 msgstr[1] "%1 Einträge durch die Sichtbarkeitseinstellung verborgen"
 
-#: qml/TemplateList.qml:330 src/core/host.cpp:394 src/core/host.cpp:419
+#: qml/TemplateList.qml:332 src/core/host.cpp:394 src/core/host.cpp:419
 #, kde-format
 msgctxt "@info"
 msgid "Content hidden"
 msgstr "Inhalt ausgeblendet"
 
-#: qml/TemplateList.qml:331
+#: qml/TemplateList.qml:333
 #, kde-format
 msgctxt "@info"
 msgid "Nothing here"
 msgstr "Nichts vorhanden"
 
-#: qml/TemplateList.qml:359
+#: qml/TemplateList.qml:361
 #, kde-format
 msgctxt "@info"
 msgid "Nothing chosen"
@@ -1326,79 +1368,79 @@ msgctxt "@info sound format, %1 sample rate"
 msgid "%1 kHz mono"
 msgstr "%1 kHz Mono"
 
-#: src/core/diagnostics.cpp:124
+#: src/core/diagnostics.cpp:126
 #, kde-format
 msgctxt "@info a step done by a hardware block"
 msgid "Hardware"
 msgstr "Hardware"
 
-#: src/core/diagnostics.cpp:125
+#: src/core/diagnostics.cpp:127
 #, kde-format
 msgctxt "@info a step done by the processor"
 msgid "Software"
 msgstr "Software"
 
-#: src/core/diagnostics.cpp:143
+#: src/core/diagnostics.cpp:145
 #, kde-format
 msgctxt "@title step of the picture"
 msgid "User interface"
 msgstr "Oberfläche"
 
-#: src/core/diagnostics.cpp:144
+#: src/core/diagnostics.cpp:146
 #, kde-format
 msgctxt "@title step of the picture: the windows are put together"
 msgid "Composition"
 msgstr "Zusammensetzen"
 
-#: src/core/diagnostics.cpp:145
+#: src/core/diagnostics.cpp:147
 #, kde-format
 msgctxt "@info the picture is passed on without composition"
 msgid "direct"
 msgstr "direkt"
 
-#: src/core/diagnostics.cpp:146
+#: src/core/diagnostics.cpp:148
 #, kde-format
 msgctxt "@info"
 msgid "without copying"
 msgstr "ohne Umkopieren"
 
-#: src/core/diagnostics.cpp:149
+#: src/core/diagnostics.cpp:151
 #, kde-format
 msgctxt "@title step of the picture"
 msgid "Colour conversion"
 msgstr "Farbwandlung"
 
-#: src/core/diagnostics.cpp:152
+#: src/core/diagnostics.cpp:154
 #, kde-format
 msgctxt "@title step of the picture"
 msgid "Encoder"
 msgstr "Encoder"
 
-#: src/core/diagnostics.cpp:158
+#: src/core/diagnostics.cpp:160
 #, kde-format
 msgctxt "@title step of the picture"
 msgid "Transfer"
 msgstr "Übertragung"
 
-#: src/core/diagnostics.cpp:158
+#: src/core/diagnostics.cpp:160
 #, kde-format
 msgctxt "@info"
 msgid "Wi-Fi"
 msgstr "WLAN"
 
-#: src/core/diagnostics.cpp:158
+#: src/core/diagnostics.cpp:160
 #, kde-format
 msgctxt "@info"
 msgid "Network"
 msgstr "Netzwerk"
 
-#: src/core/diagnostics.cpp:159
+#: src/core/diagnostics.cpp:161
 #, kde-format
 msgctxt "@info data rate"
 msgid "%1 Mbit/s"
 msgstr "%1 Mbit/s"
 
-#: src/core/diagnostics.cpp:159
+#: src/core/diagnostics.cpp:161
 #, kde-format
 msgctxt "@info"
 msgid "%1 picture under way"
@@ -1406,193 +1448,193 @@ msgid_plural "%1 pictures under way"
 msgstr[0] "%1 Bild unterwegs"
 msgstr[1] "%1 Bilder unterwegs"
 
-#: src/core/diagnostics.cpp:162
+#: src/core/diagnostics.cpp:164
 #, kde-format
 msgctxt "@info the part of the picture the car shows"
 msgid "visible %1"
 msgstr "sichtbar %1"
 
-#: src/core/diagnostics.cpp:162
+#: src/core/diagnostics.cpp:164
 #, kde-format
 msgctxt "@info"
 msgid "up to %1 pictures/s"
 msgstr "bis %1 Bilder/s"
 
-#: src/core/diagnostics.cpp:168
+#: src/core/diagnostics.cpp:170
 #, kde-format
 msgctxt "@title"
 msgid "Picture"
 msgstr "Bild"
 
-#: src/core/diagnostics.cpp:169
+#: src/core/diagnostics.cpp:171
 #, kde-format
 msgctxt "@label"
 msgid "Pictures sent"
 msgstr "Bilder gesendet"
 
-#: src/core/diagnostics.cpp:170
+#: src/core/diagnostics.cpp:172
 #, kde-format
 msgctxt "@label"
 msgid "Pictures/s now"
 msgstr "Bilder/s gerade"
 
-#: src/core/diagnostics.cpp:171
+#: src/core/diagnostics.cpp:173
 #, kde-format
 msgctxt "@label pictures passed on without composition"
 msgid "Direct"
 msgstr "Davon direkt"
 
-#: src/core/diagnostics.cpp:172
+#: src/core/diagnostics.cpp:174
 #, kde-format
 msgctxt "@label"
 msgid "Encoder busy"
 msgstr "Encoder besetzt"
 
-#: src/core/diagnostics.cpp:173
+#: src/core/diagnostics.cpp:175
 #, kde-format
 msgctxt "@label"
 msgid "Errors"
 msgstr "Fehler"
 
-#: src/core/diagnostics.cpp:174
+#: src/core/diagnostics.cpp:176
 #, kde-format
 msgctxt "@label how often the way of the picture was set up again"
 msgid "Set up again"
 msgstr "Weg neu aufgebaut"
 
-#: src/core/diagnostics.cpp:175
+#: src/core/diagnostics.cpp:177
 #, kde-format
 msgctxt "@label how often a slower way had to be taken"
 msgid "Steps down"
 msgstr "Rückstufungen"
 
-#: src/core/diagnostics.cpp:179
+#: src/core/diagnostics.cpp:181
 #, kde-format
 msgctxt "@info hours and minutes"
 msgid "%1:%2 h"
 msgstr "%1:%2 h"
 
-#: src/core/diagnostics.cpp:181
+#: src/core/diagnostics.cpp:183
 #, kde-format
 msgctxt "@title"
 msgid "Connection"
 msgstr "Verbindung"
 
-#: src/core/diagnostics.cpp:182
+#: src/core/diagnostics.cpp:184
 #, kde-format
 msgctxt "@label"
 msgid "Connected for"
 msgstr "Verbunden seit"
 
-#: src/core/diagnostics.cpp:183
+#: src/core/diagnostics.cpp:185
 #, kde-format
 msgctxt "@label during this drive"
 msgid "Connected again"
 msgstr "Neu verbunden"
 
-#: src/core/diagnostics.cpp:184
+#: src/core/diagnostics.cpp:186
 #, kde-format
 msgctxt "@label"
 msgid "Music"
 msgstr "Musik"
 
-#: src/core/diagnostics.cpp:185
+#: src/core/diagnostics.cpp:187
 #, kde-format
 msgctxt "@label"
 msgid "Announcements"
 msgstr "Ansagen"
 
-#: src/core/diagnostics.cpp:186
+#: src/core/diagnostics.cpp:188
 #, kde-format
 msgctxt "@label"
 msgid "Microphone"
 msgstr "Mikrofon"
 
-#: src/core/diagnostics.cpp:186
+#: src/core/diagnostics.cpp:188
 #, kde-format
 msgctxt "@info microphone"
 msgid "on"
 msgstr "an"
 
-#: src/core/diagnostics.cpp:186
+#: src/core/diagnostics.cpp:188
 #, kde-format
 msgctxt "@info microphone"
 msgid "off"
 msgstr "aus"
 
-#: src/core/diagnostics.cpp:191
+#: src/core/diagnostics.cpp:193
 #, kde-format
 msgctxt "@info a value of the car"
 msgid "reported"
 msgstr "gemeldet"
 
-#: src/core/diagnostics.cpp:191
+#: src/core/diagnostics.cpp:193
 #, kde-format
 msgctxt "@info a value of the car"
 msgid "not reported"
 msgstr "nicht gemeldet"
 
-#: src/core/diagnostics.cpp:194
+#: src/core/diagnostics.cpp:196
 #, kde-format
 msgctxt "@info"
 msgid "Night"
 msgstr "Nacht"
 
-#: src/core/diagnostics.cpp:194
+#: src/core/diagnostics.cpp:196
 #, kde-format
 msgctxt "@info"
 msgid "Day"
 msgstr "Tag"
 
-#: src/core/diagnostics.cpp:199
+#: src/core/diagnostics.cpp:201
 #, kde-format
 msgctxt "@label"
 msgid "Day or night"
 msgstr "Tag oder Nacht"
 
-#: src/core/diagnostics.cpp:199
+#: src/core/diagnostics.cpp:201
 #, kde-format
 msgctxt "@info day or night, from the car"
 msgid "%1 (car)"
 msgstr "%1 (Auto)"
 
-#: src/core/diagnostics.cpp:200
+#: src/core/diagnostics.cpp:202
 #, kde-format
 msgctxt "@info day or night, from the height of the sun"
 msgid "%1 (sun)"
 msgstr "%1 (Sonnenstand)"
 
-#: src/core/diagnostics.cpp:201
+#: src/core/diagnostics.cpp:203
 #, kde-format
 msgctxt "@label"
 msgid "Restrictions"
 msgstr "Einschränkungen"
 
-#: src/core/diagnostics.cpp:201
+#: src/core/diagnostics.cpp:203
 #, kde-format
 msgctxt "@info no restrictions"
 msgid "none"
 msgstr "keine"
 
-#: src/core/diagnostics.cpp:202
+#: src/core/diagnostics.cpp:204
 #, kde-format
 msgctxt "@label"
 msgid "Speed"
 msgstr "Geschwindigkeit"
 
-#: src/core/diagnostics.cpp:203
+#: src/core/diagnostics.cpp:205
 #, kde-format
 msgctxt "@label"
 msgid "Position"
 msgstr "Position"
 
-#: src/core/diagnostics.cpp:204
+#: src/core/diagnostics.cpp:206
 #, kde-format
 msgctxt "@label"
 msgid "Charge or fuel"
 msgstr "Ladestand oder Tank"
 
-#: src/core/diagnostics.cpp:205
+#: src/core/diagnostics.cpp:207
 #, kde-format
 msgctxt "@label pixels per inch"
 msgid "Density"

@@ -7,7 +7,7 @@
         "Name": "Car",
         "Name[de]": "Auto"
     },
-    "X-KDE-Keywords": "car,Android Auto,linauto,read aloud,language",
-    "X-KDE-Keywords[de]": "Auto,Fahrzeug,Android Auto,linauto,Vorlesen,Sprache",
+    "X-KDE-Keywords": "car,Android Auto,linauto,read aloud,language,position,navigation",
+    "X-KDE-Keywords[de]": "Auto,Fahrzeug,Android Auto,linauto,Vorlesen,Sprache,Position,Standort,Navigation",
     "X-KDE-System-Settings-Parent-Category": "applications"
 }

@@ -120,12 +120,11 @@ project_while_locked = true
 # Applications can read what the car measures (org.linauto.Vehicle1), see
 # docs/navigation-apps.
 [vehicle]
-# Position and movement of the car:
-# ask:   the user is asked once per application, with a notification on the
-#        phone; the answers are in ~/.config/linauto/vehicle-access.toml
-# allow: every program of the user
-# deny:  nobody
-location = "ask"
+# Whether applications may read position and movement of the car: allow | deny.
+# The settings on the phone ("Car", "Position of the car") list who read and
+# switch single applications or all of them; what is chosen there counts
+# before this.
+location = "allow"
 
 # Turns of a navigation application in the instrument cluster of the car
 # (org.linauto.Navigation1).

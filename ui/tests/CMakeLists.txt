@@ -19,3 +19,6 @@ if(DBUS_RUN_SESSION)
     add_test(NAME carappstest COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:carappstest>)
     set_tests_properties(carappstest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+# Every text in every language.
+add_test(NAME catalogtest COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-catalog.sh ${CMAKE_CURRENT_SOURCE_DIR}/..)

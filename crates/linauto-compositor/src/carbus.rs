@@ -46,6 +46,12 @@ pub struct Publisher {
 }
 
 impl Publisher {
+    /// Without a bus.
+    #[cfg(test)]
+    pub fn detached() -> Self {
+        Self { tx: watch::channel(Windows::default()).0, events: mpsc::unbounded_channel().0 }
+    }
+
     pub fn publish(&self, active: String, all: Vec<String>, back: bool) {
         self.tx.send_if_modified(|w| {
             let changed = w.active != active || w.all != all || w.back != back;

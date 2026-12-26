@@ -11,6 +11,8 @@ mod gpu;
 mod gpuconv;
 mod input;
 mod map;
+#[cfg(test)]
+mod maptest;
 mod pace;
 mod render;
 mod shell;
@@ -29,8 +31,8 @@ use smithay::input::SeatState;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{EventLoop, Interest, LoopSignal, Mode as CMode, PostAction};
-use smithay::reexports::wayland_server::Display;
+use smithay::reexports::calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode as CMode, PostAction};
+use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::Transform;
 use smithay::wayland::compositor::CompositorState;
 use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState};
@@ -144,6 +146,64 @@ fn write_all_waiting(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Resul
     Ok(())
 }
 
+/// The state with the globals the clients see.
+fn new_state(
+    loop_handle: LoopHandle<'static, State>,
+    dh: DisplayHandle,
+    gpu: Option<gpu::Gpu>,
+    bus: carbus::Publisher,
+    to_session: std::sync::mpsc::Sender<ToSession>,
+    opts: &Options,
+    socket_name: String,
+) -> Result<State> {
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "car");
+    seat.add_keyboard(Default::default(), 400, 40)?;
+    seat.add_touch();
+    let mut dmabuf_state = DmabufState::new();
+    let dmabuf_global = match &gpu {
+        Some(g) => {
+            let feedback = DmabufFeedbackBuilder::new(g.node.dev_id(), g.formats.iter().copied()).build()?;
+            Some(dmabuf_state.create_global_with_default_feedback::<State>(&dh, &feedback))
+        }
+        None => None,
+    };
+
+    Ok(State {
+        start: std::time::Instant::now(),
+        loop_handle,
+        display: dh.clone(),
+        socket_name,
+        space: Space::default(),
+        hidden: Vec::new(),
+        map: map::Map::default(),
+        popups: PopupManager::default(),
+        compositor_state: CompositorState::new::<State>(&dh),
+        xdg_shell_state: XdgShellState::new::<State>(&dh),
+        xdg_decoration_state: XdgDecorationState::new::<State>(&dh),
+        layer_shell_state: WlrLayerShellState::new::<State>(&dh),
+        shm_state: ShmState::new::<State>(&dh, vec![]),
+        dmabuf_state,
+        dmabuf_global,
+        output_manager_state: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        fractional_scale_state: FractionalScaleManagerState::new::<State>(&dh),
+        viewporter_state: ViewporterState::new::<State>(&dh),
+        scale_option: opts.scale,
+        #[cfg(feature = "tuxling")]
+        back_navigation_state: backnav::BackNavigationState::new(&dh),
+        seat_state,
+        seat,
+        output: None,
+        render: render::Renderer::new(gpu)?,
+        clock: None,
+        frame_scheduled: false,
+        shell: shell::Shell::new(opts.shell.clone()),
+        touch_slots: Vec::new(),
+        bus,
+        to_session,
+    })
+}
+
 fn main() -> Result<()> {
     linauto_capture::logtee::init("info");
     linauto_capture::logtee::history_from_env("compositor");
@@ -187,11 +247,6 @@ fn main() -> Result<()> {
     })
     .map_err(|e| e.error)?;
 
-    let mut seat_state = SeatState::new();
-    let mut seat = seat_state.new_wl_seat(&dh, "car");
-    seat.add_keyboard(Default::default(), 400, 40)?;
-    seat.add_touch();
-
     let (bus, bus_rx) = carbus::start();
     event_loop.handle().insert_source(bus_rx, |ev, _, state| {
         if let smithay::reexports::calloop::channel::Event::Msg(cmd) = ev {
@@ -229,48 +284,7 @@ fn main() -> Result<()> {
             Err(e) => return Err(e),
         },
     };
-    let mut dmabuf_state = DmabufState::new();
-    let dmabuf_global = match &gpu {
-        Some(g) => {
-            let feedback = DmabufFeedbackBuilder::new(g.node.dev_id(), g.formats.iter().copied()).build()?;
-            Some(dmabuf_state.create_global_with_default_feedback::<State>(&dh, &feedback))
-        }
-        None => None,
-    };
-
-    let mut st = State {
-        start: std::time::Instant::now(),
-        loop_handle: event_loop.handle(),
-        display: dh.clone(),
-        socket_name,
-        space: Space::default(),
-        hidden: Vec::new(),
-        map: map::Map::default(),
-        popups: PopupManager::default(),
-        compositor_state: CompositorState::new::<State>(&dh),
-        xdg_shell_state: XdgShellState::new::<State>(&dh),
-        xdg_decoration_state: XdgDecorationState::new::<State>(&dh),
-        layer_shell_state: WlrLayerShellState::new::<State>(&dh),
-        shm_state: ShmState::new::<State>(&dh, vec![]),
-        dmabuf_state,
-        dmabuf_global,
-        output_manager_state: OutputManagerState::new_with_xdg_output::<State>(&dh),
-        fractional_scale_state: FractionalScaleManagerState::new::<State>(&dh),
-        viewporter_state: ViewporterState::new::<State>(&dh),
-        scale_option: opts.scale,
-        #[cfg(feature = "tuxling")]
-        back_navigation_state: backnav::BackNavigationState::new(&dh),
-        seat_state,
-        seat,
-        output: None,
-        render: render::Renderer::new(gpu)?,
-        clock: None,
-        frame_scheduled: false,
-        shell: shell::Shell::new(opts.shell),
-        touch_slots: Vec::new(),
-        bus,
-        to_session: session_writer(ipc.try_clone()?),
-    };
+    let mut st = new_state(event_loop.handle(), dh, gpu, bus, session_writer(ipc.try_clone()?), &opts, socket_name)?;
 
     let signal = event_loop.get_signal();
     let mut decoder = Decoder::<ToCompositor>::default();

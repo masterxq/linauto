@@ -18,6 +18,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Logical, Point};
+use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::state::{ClientState, State};
@@ -30,6 +31,8 @@ pub struct Map {
     shown: bool,
     /// It has drawn something.
     ready: bool,
+    /// Its picture is a DMA-BUF.
+    pub dmabuf: Option<bool>,
 }
 
 /// Whether the client of a surface was let in as the map.
@@ -114,14 +117,19 @@ impl State {
 
     /// After a commit of its surface.
     pub fn map_committed(&mut self) {
-        let has_buffer = self
+        let dmabuf = self
             .map
             .window
             .as_ref()
             .and_then(|w| w.toplevel())
-            .and_then(|t| with_renderer_surface_state(t.wl_surface(), |s| s.buffer().is_some()))
-            .unwrap_or(false);
-        self.set_map_ready(has_buffer);
+            .and_then(|t| with_renderer_surface_state(t.wl_surface(), |s| s.buffer().map(|b| get_dmabuf(b).is_ok())))
+            .flatten();
+        if let Some(dmabuf) = dmabuf.filter(|d| self.map.dmabuf != Some(*d)) {
+            // A map drawn into shared memory costs a copy per picture.
+            log::info!("map in {}", if dmabuf { "DMA-BUFs" } else { "shared memory" });
+        }
+        self.map.dmabuf = dmabuf;
+        self.set_map_ready(dmabuf.is_some());
     }
 
     fn set_map_ready(&mut self, ready: bool) {

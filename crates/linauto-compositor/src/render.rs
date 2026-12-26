@@ -417,6 +417,14 @@ impl Renderer {
         self.input_at = None;
     }
 
+    /// Whether the picture would go to the encoder as a client drew it.
+    #[cfg(test)]
+    pub fn passes_on(&mut self, output: &Output, space: &Space<Window>, map: Option<&Window>) -> bool {
+        let (gpu, t) = (self.gpu.as_mut().unwrap(), self.target.as_ref().unwrap());
+        let elements = elements(&mut gpu.renderer, output, space, map).unwrap();
+        direct_frame(&mut gpu.renderer, &elements, t, output.current_scale().fractional_scale()).is_some()
+    }
+
     pub fn period(&self) -> Duration {
         if self.target.is_some() { self.pace.period() } else { Duration::from_millis(100) }
     }

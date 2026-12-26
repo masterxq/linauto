@@ -1,3 +1,13 @@
+linauto (0.15.0) unstable; urgency=medium
+
+  * Navigation applications get position and movement of the car without a
+    question first. The settings ("Car", "Position of the car") list the
+    applications that read them, with a switch for each and one for all;
+    applications denied earlier stay denied.
+  * org.linauto.Vehicle1: ShowPermission opens that page.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 07:45:00 +0100
+
 linauto (0.14.0) unstable; urgency=medium
 
   * Navigation applications can read what the car measures (position, speed,

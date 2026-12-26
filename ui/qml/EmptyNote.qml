@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 // Centred note for empty lists.
 ColumnLayout {
+    id: note
     property string text
     property string icon
     spacing: Theme.px(16)
@@ -17,7 +18,7 @@ ColumnLayout {
     Text {
         textFormat: Text.PlainText
         Layout.alignment: Qt.AlignHCenter
-        Layout.preferredWidth: Math.min(implicitWidth, Theme.px(620))
+        Layout.preferredWidth: Math.min(implicitWidth, Theme.px(620), note.parent ? note.parent.width : Infinity)
         text: parent.text
         color: Theme.muted
         font.pixelSize: Theme.px(26)

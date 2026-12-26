@@ -9,8 +9,11 @@
 #include <QDir>
 #include <QMediaDevices>
 #include <QStandardPaths>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 static const QString Service = QStringLiteral("org.linauto.Speech");
 static const QString Path = QStringLiteral("/org/linauto/Speech");
@@ -18,6 +21,10 @@ static const QString Interface = QStringLiteral("org.linauto.Speech1");
 static const int QuitAfter = 90 * 1000;
 /// An output that plays nothing for this long is given up (ms).
 static const int StallAfter = 5000;
+/// Silence before speech on an output of the phone (ms): amplifiers and
+/// Bluetooth devices swallow or crackle over the first sound after a pause,
+/// and music needs a moment to fade.
+static const int LeadIn = 300;
 /// Longest text read at once (characters).
 static const int MaxText = 4000;
 
@@ -133,6 +140,11 @@ uint SpeechService::begin(const QVariantMap &options)
     if (calledFromDBus())
         m_callers.setWatchedServices({m_caller});
     m_sinkName = options.value(QStringLiteral("sink")).toString();
+    m_role = options.value(QStringLiteral("role")).toString().toLatin1();
+    // It becomes part of a list of properties.
+    if (m_role.isEmpty() || std::any_of(m_role.begin(), m_role.end(), [](char c) { return !std::isalnum(uchar(c)); }))
+        m_role = "Assistant";
+    m_leadIn = 0;
     m_complete = false;
     m_speaker->setCurrent(++m_id);
     return m_id;
@@ -146,6 +158,7 @@ uint SpeechService::Speak(const QString &text, const QString &language, const QV
         return 0;
     }
     const uint id = begin(options);
+    m_leadIn = LeadIn;
     const double speed = options.value(QStringLiteral("speed"), 1.0).toDouble();
     QMetaObject::invokeMethod(
         m_speaker, [s = m_speaker, id, text = text.left(MaxText), language, speed] { s->speak(id, text, language, speed); }, Qt::QueuedConnection);
@@ -203,14 +216,21 @@ void SpeechService::feed(const QByteArray &pcm, int sampleRate)
         QAudioDevice device = QMediaDevices::defaultAudioOutput();
         if (!m_sinkName.isEmpty())
             for (const QAudioDevice &d : QMediaDevices::audioOutputs())
-                if (QString::fromUtf8(d.id()) == m_sinkName)
+                if (QString::fromUtf8(d.id()) == m_sinkName) {
                     device = d;
+                    // A car: always ready, and it lowers its music itself.
+                    m_leadIn = 0;
+                }
         QAudioFormat format;
         format.setSampleRate(sampleRate);
         format.setChannelCount(1);
         format.setSampleFormat(QAudioFormat::Int16);
         if (device.isNull())
             return end(QStringLiteral("no audio output"));
+        // QAudioSink has no interface for the role. PipeWire reads this when a
+        // stream connects.
+        if (!m_ownProps)
+            qputenv("PIPEWIRE_PROPS", "{ media.role = " + m_role + " }");
         m_sink = new QAudioSink(device, format, this);
         m_sink->setBufferSize(sampleRate * 2 / 4); // 250 ms
         m_out = m_sink->start();
@@ -221,6 +241,8 @@ void SpeechService::feed(const QByteArray &pcm, int sampleRate)
         m_progress.start();
         m_pump.start();
     }
+    if (m_leadIn > 0)
+        m_queue += QByteArray(2 * (sampleRate * std::exchange(m_leadIn, 0) / 1000), '\0');
     m_queue += pcm;
     pump();
 }

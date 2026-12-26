@@ -64,7 +64,9 @@ public:
 public Q_SLOTS:
     /// Reads text aloud; returns the id of the request. Options: "sink"
     /// (s, name of the audio output, default: the default output), "speed"
-    /// (d, 1: natural speed).
+    /// (d, 1: natural speed), "role" (s, media role of the stream, by which
+    /// the sound server lowers music: "Navigation" for announcements of a
+    /// route, default "Assistant").
     Q_SCRIPTABLE uint Speak(const QString &text, const QString &language, const QVariantMap &options);
     /// Plays a short sound: "listen", "done" or "error". Same options.
     Q_SCRIPTABLE uint Chime(const QString &name, const QVariantMap &options);
@@ -91,6 +93,11 @@ private:
     QString m_caller;
     QDBusServiceWatcher m_callers;
     QString m_sinkName;
+    QByteArray m_role;
+    /// The environment sets properties of streams already (checks).
+    const bool m_ownProps = qEnvironmentVariableIsSet("PIPEWIRE_PROPS");
+    /// Silence before the first sound (ms).
+    int m_leadIn = 0;
     QAudioSink *m_sink = nullptr;
     QIODevice *m_out = nullptr;
     QByteArray m_queue;

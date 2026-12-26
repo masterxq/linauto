@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-capture"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-compositor"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-encode"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "libc",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-hu-sim"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-ident"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "linauto-protocol",
@@ -773,14 +773,14 @@ dependencies = [
 
 [[package]]
 name = "linauto-ipc"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "linauto-protocol"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "log",
  "openssl",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-session"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "linauto-usbd"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "libc",

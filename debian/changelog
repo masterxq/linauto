@@ -1,3 +1,12 @@
+linauto (0.15.1) unstable; urgency=medium
+
+  * Speech output: streams have a media role (option "role", "Assistant" if
+    not given), by which the sound server lowers music on the phone; a short
+    silence before speech without a car, so that its start is not cut off or
+    crackles.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sat, 26 Dec 2026 08:05:00 +0100
+
 linauto (0.15.0) unstable; urgency=medium
 
   * Navigation applications get position and movement of the car without a

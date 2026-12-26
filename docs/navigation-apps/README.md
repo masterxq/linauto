@@ -38,7 +38,10 @@ for line in socket.socket(fileno=fd.take()).makefile():
 ## Other ways to the car
 
 - **Sound:** play announcements with the PipeWire property `media.role=Navigation` on the sink
-  `linauto.guidance`; the car then lowers the music.
+  `linauto.guidance`; the car then lowers the music. Without a car they go to the default output, and by the
+  role the sound server lowers music there if it has a policy for roles (tuxling has). Or let
+  `org.linauto.Speech1` speak them: `Speak(text, language, {"sink": "linauto.guidance", "role": "Navigation"})`
+  does both.
 - **Picture:** `X-Linauto-Car=projection` in the desktop entry shows the window of the application in the car
   ([../architecture.md](../architecture.md)).
 

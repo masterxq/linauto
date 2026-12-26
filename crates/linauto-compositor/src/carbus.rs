@@ -15,6 +15,8 @@ pub enum Command {
     ShowHome,
     Back,
     Activate(String, oneshot::Sender<bool>),
+    MapConnection(oneshot::Sender<Option<std::os::fd::OwnedFd>>),
+    ShowMap(bool),
     Diagnostics(oneshot::Sender<Details>),
 }
 
@@ -26,6 +28,8 @@ struct Windows {
     /// Parts of the encoded picture outside the output, in logical
     /// pixels: top, right, bottom, left.
     margins: (i32, i32, i32, i32),
+    /// The map has a picture.
+    map: bool,
 }
 
 /// Signals for the user interface.
@@ -56,6 +60,10 @@ impl Publisher {
         self.tx.send_if_modified(|w| std::mem::replace(&mut w.margins, margins) != margins);
     }
 
+    pub fn map_ready(&self, ready: bool) {
+        self.tx.send_if_modified(|w| std::mem::replace(&mut w.map, ready) != ready);
+    }
+
     /// The car's home key while no application window is shown.
     pub fn home_requested(&self) {
         let _ = self.events.send(Event::HomeRequested);
@@ -64,6 +72,16 @@ impl Publisher {
     /// A key of the car without a meaning in the compositor.
     pub fn key(&self, code: u32) {
         let _ = self.events.send(Event::Key(code));
+    }
+}
+
+/// Only the car user interface, the owner of `org.linauto.Host`.
+async fn from_host(conn: &zbus::Connection, header: &zbus::message::Header<'_>) -> zbus::fdo::Result<()> {
+    let name = zbus::names::BusName::try_from("org.linauto.Host").map_err(zbus::Error::from)?;
+    let owner = zbus::fdo::DBusProxy::new(conn).await?.get_name_owner(name).await?;
+    match header.sender() {
+        Some(s) if *s == *owner => Ok(()),
+        _ => Err(zbus::fdo::Error::AccessDenied("for the car user interface only".into())),
     }
 }
 
@@ -93,6 +111,34 @@ impl CarIface {
         rx.await.unwrap_or(false)
     }
 
+    /// A Wayland connection for the application that draws the map. Its
+    /// window lies below the car user interface, as large as the output;
+    /// the connection before ends. Only for the car user interface.
+    async fn map_connection(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<zbus::OwnedFd> {
+        from_host(conn, &header).await?;
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::MapConnection(tx));
+        let fd = rx.await.ok().flatten().ok_or_else(|| zbus::fdo::Error::Failed("no connection".into()))?;
+        Ok(fd.into())
+    }
+
+    /// Whether the user interface leaves room for the map at the moment.
+    /// Otherwise it is not composed and gets no frame callbacks.
+    async fn show_map(
+        &self,
+        shown: bool,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<()> {
+        from_host(conn, &header).await?;
+        let _ = self.commands.send(Command::ShowMap(shown));
+        Ok(())
+    }
+
     /// Technical details of how the pictures are made, for display. The
     /// entries are not a stable interface.
     async fn diagnostics(&self) -> Details {
@@ -116,6 +162,12 @@ impl CarIface {
     #[zbus(property)]
     fn back_available(&self) -> bool {
         self.windows.back
+    }
+
+    /// The map has drawn a picture. False again when its program ended.
+    #[zbus(property)]
+    fn map_ready(&self) -> bool {
+        self.windows.map
     }
 
     /// Parts of the picture sent to the car that lie outside the output
@@ -182,6 +234,9 @@ pub fn start() -> (Publisher, channel::Channel<Command>) {
                 }
                 if old.back != new.back {
                     let _ = i.back_available_changed(iref.signal_emitter()).await;
+                }
+                if old.map != new.map {
+                    let _ = i.map_ready_changed(iref.signal_emitter()).await;
                 }
                 if old.margins != new.margins {
                     let _ = i.picture_margins_changed(iref.signal_emitter()).await;

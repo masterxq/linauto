@@ -10,6 +10,8 @@ mod carbus;
 mod gpu;
 mod gpuconv;
 mod input;
+mod map;
+mod pace;
 mod render;
 mod shell;
 mod state;
@@ -203,6 +205,11 @@ fn main() -> Result<()> {
                     let ok = state.activate_app(&app);
                     let _ = reply.send(ok);
                 }
+                carbus::Command::ShowMap(shown) => state.show_map(shown),
+                carbus::Command::MapConnection(reply) => {
+                    let fd = state.map_connection().inspect_err(|e| log::error!("connection for the map: {e:#}")).ok();
+                    let _ = reply.send(fd);
+                }
                 carbus::Command::Diagnostics(reply) => {
                     let _ = reply.send(state.render.details());
                 }
@@ -238,6 +245,7 @@ fn main() -> Result<()> {
         socket_name,
         space: Space::default(),
         hidden: Vec::new(),
+        map: map::Map::default(),
         popups: PopupManager::default(),
         compositor_state: CompositorState::new::<State>(&dh),
         xdg_shell_state: XdgShellState::new::<State>(&dh),
@@ -329,13 +337,19 @@ mod tests {
 /// Tolerance of the picture clock against the time of the previous frame.
 const CLOCK_SLACK: Duration = Duration::from_millis(2);
 
+/// A deadline missed by more than this was missed because of a picture.
+const LATE: Duration = Duration::from_millis(3);
+/// Time for the clients then, with the fences of their buffers.
+const BREATH: Duration = Duration::from_millis(5);
+
 /// Starts the picture clock unless it runs. The period follows the
-/// configured frame rate and counts from the previous deadline, so that the
-/// time a picture takes does not lower the rate; after an overrun the next
-/// picture is due at once, without catching up on the missed ones. A commit
-/// may produce a frame between two deadlines (State::schedule_frame); the
-/// next deadline then passes if it comes too early. The clock ends while
-/// no pictures are wanted.
+/// pace of the pictures ([`pace::Pace`]) and counts from the previous
+/// deadline, so that the time a picture takes does not lower the rate; after
+/// an overrun the next picture is due shortly, without catching up on the
+/// missed ones. A commit may produce a frame between two deadlines
+/// (State::schedule_frame); the clock then goes on from that one. What
+/// clients drew until the deadline is taken in first. The clock ends while no
+/// pictures are wanted.
 fn start_clock(state: &mut State) {
     if state.clock.is_some() {
         return;
@@ -345,11 +359,19 @@ fn start_clock(state: &mut State) {
             state.clock = None;
             return TimeoutAction::Drop;
         }
-        if state.render.since_last_frame().saturating_add(CLOCK_SLACK) >= state.render.period() {
-            state.produce_frame();
+        let period = state.render.period();
+        let since = state.render.since_last_frame();
+        let now = std::time::Instant::now();
+        // Making the last picture took too long: what clients drew in the
+        // meantime comes first, or this picture shows the old state again.
+        if now > deadline + LATE {
+            return TimeoutAction::ToInstant(now + BREATH);
         }
-        let next = deadline + state.render.period();
-        TimeoutAction::ToInstant(next.max(std::time::Instant::now()))
+        if since.saturating_add(CLOCK_SLACK) < period {
+            return TimeoutAction::ToInstant(now + period - since);
+        }
+        state.queue_frame();
+        TimeoutAction::ToInstant(deadline + period)
     });
     match token {
         Ok(t) => state.clock = Some(t),

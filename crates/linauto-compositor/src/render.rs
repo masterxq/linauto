@@ -22,7 +22,9 @@ use smithay::backend::renderer::element::{Element, Id, RenderElement, Underlying
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::CommitCounter;
-use smithay::backend::renderer::{Bind, ExportMem};
+use smithay::backend::renderer::element::AsRenderElements;
+use smithay::backend::renderer::{Bind, ExportMem, ImportAll, Renderer as RendererTrait};
+use smithay::desktop::space::SpaceRenderElements;
 use smithay::desktop::{layer_map_for_output, Space, Window};
 use smithay::output::Output;
 use smithay::reexports::pixman;
@@ -31,6 +33,7 @@ use smithay::wayland::dmabuf::get_dmabuf;
 
 use crate::gpu::{Gpu, Picture, frame_of};
 use crate::gpuconv::GpuConverter;
+use crate::pace::Pace;
 
 /// NV12 buffers of the GPU conversion: one with the encoder, one being
 /// written.
@@ -104,6 +107,7 @@ pub struct Renderer {
     pub target: Option<Target>,
     pub running: bool,
     pub credit: u32,
+    pace: Pace,
     pub keyframe: bool,
     /// Client buffers covering the picture go to the encoder directly.
     pub direct_allowed: bool,
@@ -191,7 +195,8 @@ const KEEPALIVE: Duration = Duration::from_secs(1);
 /// head unit decoders may hold back a few pictures before displaying.
 const SETTLE: Duration = Duration::from_millis(1000);
 
-type GlesElement = smithay::desktop::space::SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>;
+type SceneElement<R> = SpaceRenderElements<R, WaylandSurfaceRenderElement<R>>;
+type GlesElement = SceneElement<GlesRenderer>;
 
 impl Renderer {
     pub fn new(gpu: Option<Gpu>) -> Result<Self> {
@@ -201,6 +206,7 @@ impl Renderer {
             target: None,
             running: false,
             credit: 0,
+            pace: Pace::new(30),
             keyframe: true,
             direct_allowed: true,
             last_sent: None,
@@ -228,6 +234,7 @@ impl Renderer {
         self.summary();
         self.stats = Stats { since: Some(Instant::now()), ..Stats::default() };
         self.faults = 0;
+        self.pace = Pace::new(g.fps);
         self.setup(g, encoder, converter)
     }
 
@@ -411,10 +418,7 @@ impl Renderer {
     }
 
     pub fn period(&self) -> Duration {
-        self.target
-            .as_ref()
-            .map(|t| Duration::from_micros(1_000_000 / t.geometry.fps.max(1) as u64))
-            .unwrap_or(Duration::from_millis(100))
+        if self.target.is_some() { self.pace.period() } else { Duration::from_millis(100) }
     }
 
     /// Time since the last picture went to the session: the frame rate
@@ -431,7 +435,7 @@ impl Renderer {
     /// Renders the scene; encodes and returns messages for the session if
     /// a picture is due. `rendered` is called once the scene is rendered,
     /// before encoding.
-    pub fn frame(&mut self, output: &Output, space: &Space<Window>, rendered: &mut dyn FnMut()) -> Result<Vec<ToSession>> {
+    pub fn frame(&mut self, output: &Output, space: &Space<Window>, map: Option<&Window>, rendered: &mut dyn FnMut()) -> Result<Vec<ToSession>> {
         let Some(t) = self.target.as_mut() else { return Ok(Vec::new()) };
         if !self.running || self.credit == 0 {
             return Ok(Vec::new());
@@ -443,18 +447,11 @@ impl Renderer {
                 t.pipeline.begin_cpu_access()?;
                 let rendered = (|| {
                     let mut fb = self.pixman.bind(image)?;
-                    let res = smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<PixmanRenderer>, _, _>(
-                        output,
-                        &mut self.pixman,
-                        &mut fb,
-                        1.0,
-                        t.age,
-                        [space],
-                        &[],
-                        &mut t.damage,
-                        [0.0, 0.0, 0.0, 1.0],
-                    )
-                    .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
+                    let elements = elements(&mut self.pixman, output, space, map)?;
+                    let res = t
+                        .damage
+                        .render_output(&mut self.pixman, &mut fb, t.age, &elements, [0.0, 0.0, 0.0, 1.0])
+                        .map_err(|e| anyhow::anyhow!("rendering: {e:?}"))?;
                     anyhow::Ok(res.damage.is_some_and(|d| !d.is_empty()))
                 })();
                 let ended = t.pipeline.end_cpu_access();
@@ -465,7 +462,7 @@ impl Renderer {
             }
             Surface::Gpu(_) => {
                 let gpu = self.gpu.as_mut().context("GPU target without a GPU")?;
-                gpu_frame(gpu, t, output, space, self.direct_allowed)?
+                gpu_frame(gpu, t, output, space, map, self.direct_allowed)?
             }
         };
         self.render_time.add(render_start);
@@ -476,7 +473,10 @@ impl Renderer {
         if damaged {
             self.last_damage = Some(Instant::now());
         }
-        let settling = self.last_damage.is_some_and(|d| d.elapsed() < SETTLE);
+        // Not while pictures change all the time: a client that is a little
+        // late gets its picture as soon as it comes, instead of the old one
+        // once more and its own a period later.
+        let settling = self.last_damage.is_some_and(|d| d.elapsed() < SETTLE && d.elapsed() > 2 * self.pace.period());
         let due = damaged || settling || self.keyframe || self.last_sent.is_none_or(|l| l.elapsed() >= KEEPALIVE);
         if !due {
             return Ok(Vec::new());
@@ -551,6 +551,7 @@ impl Renderer {
                 s.cpu += step.cpu;
             }
         }
+        self.pace.took(started.elapsed());
         if encoded.is_none() {
             self.stats.dropped += 1;
         }
@@ -568,7 +569,8 @@ impl Renderer {
                 out.push(ToSession::CodecConfig(c));
             }
             out.push(ToSession::Picture {
-                timestamp_us: self.start.elapsed().as_micros() as u64,
+                // Of the picture, whatever time the encoder took.
+                timestamp_us: started.duration_since(self.start).as_micros() as u64,
                 keyframe: u.keyframe,
                 data: u.data,
             });
@@ -656,8 +658,8 @@ impl Renderer {
 }
 
 /// Sends frame callbacks so clients draw their next frame.
-pub fn send_frames(output: &Output, space: &Space<Window>, now: Duration) {
-    for w in space.elements() {
+pub fn send_frames(output: &Output, space: &Space<Window>, map: Option<&Window>, now: Duration) {
+    for w in space.elements().chain(map) {
         w.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
     for l in layer_map_for_output(output).layers() {
@@ -665,12 +667,27 @@ pub fn send_frames(output: &Output, space: &Space<Window>, now: Duration) {
     }
 }
 
+/// What is to be seen, front to back; the map lies below everything.
+fn elements<R>(renderer: &mut R, output: &Output, space: &Space<Window>, map: Option<&Window>) -> Result<Vec<SceneElement<R>>>
+where
+    R: RendererTrait + ImportAll,
+    R::TextureId: Clone + 'static,
+{
+    let mut all: Vec<SceneElement<R>> = smithay::desktop::space::space_render_elements(renderer, [space], output, 1.0)
+        .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
+    if let Some(m) = map {
+        let scale = output.current_scale().fractional_scale();
+        let below = m.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, (0, 0).into(), scale.into(), 1.0);
+        all.extend(below.into_iter().map(SpaceRenderElements::Surface));
+    }
+    Ok(all)
+}
+
 /// Renders the scene on the GPU, or picks the client buffer that alone
 /// makes the picture. Returns whether the picture changed.
-fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Window>, direct_allowed: bool) -> Result<(bool, Picked)> {
+fn gpu_frame(gpu: &mut Gpu, t: &mut Target, output: &Output, space: &Space<Window>, map: Option<&Window>, direct_allowed: bool) -> Result<(bool, Picked)> {
     let scale = output.current_scale().fractional_scale();
-    let elements: Vec<GlesElement> = smithay::desktop::space::space_render_elements(&mut gpu.renderer, [space], output, 1.0)
-        .map_err(|e| anyhow::anyhow!("render elements: {e:?}"))?;
+    let elements: Vec<GlesElement> = elements(&mut gpu.renderer, output, space, map)?;
     let converter = t.pipeline.hardware_conversion();
     if direct_allowed && converter {
         if let Some((frame, dmabuf, key)) = direct_frame(&mut gpu.renderer, &elements, t, scale) {

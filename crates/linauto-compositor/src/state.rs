@@ -53,6 +53,8 @@ pub struct ClientState {
     /// Program and process of the client, from the socket credentials.
     pub name: String,
     pub pid: Option<i32>,
+    /// Let in to draw the map, see [`crate::map`].
+    pub map: bool,
 }
 
 impl ClientState {
@@ -65,7 +67,7 @@ impl ClientState {
             }
             None => "client".into(),
         };
-        Self { compositor_state: CompositorClientState::default(), name, pid }
+        Self { compositor_state: CompositorClientState::default(), name, pid, map: false }
     }
 }
 
@@ -106,6 +108,7 @@ pub struct State {
     pub space: Space<Window>,
     /// Application windows that are not shown (home screen visible).
     pub hidden: Vec<Window>,
+    pub map: crate::map::Map,
     pub popups: PopupManager,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -169,6 +172,7 @@ impl State {
 
     /// Sizes all application windows to the application area.
     pub fn arrange_windows(&mut self) {
+        self.arrange_map();
         let area = self.app_area();
         let windows: Vec<Window> = self.space.elements().cloned().chain(self.hidden.iter().cloned()).collect();
         for w in &windows {
@@ -294,6 +298,14 @@ impl State {
         if self.frame_scheduled || !r.running || r.credit == 0 || r.since_last_frame() < r.period() {
             return;
         }
+        self.queue_frame();
+    }
+
+    /// Produces a frame once everything that waits is taken in.
+    pub fn queue_frame(&mut self) {
+        if self.frame_scheduled {
+            return;
+        }
         self.frame_scheduled = true;
         self.loop_handle.insert_idle(|state| {
             state.frame_scheduled = false;
@@ -320,16 +332,17 @@ impl State {
         // encoder they would come late by its time, and clients take a
         // window without a callback for 100 ms as hidden (Qt then repaints
         // all of it, which a slow encoder answers with the next delay).
+        let map = self.visible_map().cloned();
         let (space, now) = (&self.space, self.start.elapsed());
         let mut display = self.display.clone();
         let mut sent = false;
         let mut rendered = || {
-            crate::render::send_frames(&output, space, now);
+            crate::render::send_frames(&output, space, map.as_ref(), now);
             // The event loop writes to the clients only after this frame.
             let _ = display.flush_clients();
             sent = true;
         };
-        match self.render.frame(&output, space, &mut rendered) {
+        match self.render.frame(&output, space, map.as_ref(), &mut rendered) {
             Ok(msgs) => {
                 for m in msgs {
                     let _ = self.to_session.send(m);
@@ -338,8 +351,22 @@ impl State {
             Err(e) => log::error!("{e:#}"),
         }
         self.check_dmabuf_global();
+        self.follow_pace();
         if rendering && !sent {
-            crate::render::send_frames(&output, &self.space, self.start.elapsed());
+            crate::render::send_frames(&output, &self.space, map.as_ref(), self.start.elapsed());
+        }
+    }
+
+    /// Clients pace their animations by the refresh rate of the output: it
+    /// is the rate at which pictures are made at the moment.
+    fn follow_pace(&mut self) {
+        let Some(o) = &self.output else { return };
+        let refresh = (1000.0 / self.render.period().as_secs_f64()).round() as i32;
+        if let Some(mode) = o.current_mode().filter(|m| self.render.target.is_some() && (m.refresh - refresh).abs() > 100) {
+            let new = smithay::output::Mode { refresh, ..mode };
+            o.change_current_state(Some(new), None, None, None);
+            o.set_preferred(new);
+            o.delete_mode(mode);
         }
     }
 
@@ -417,16 +444,19 @@ impl CompositorHandler for State {
                 root = parent;
             }
             if let Some(window) =
-                self.space.elements().chain(self.hidden.iter()).find(|w| w.toplevel().unwrap().wl_surface() == &root)
+                self.space.elements().chain(self.hidden.iter()).chain(self.map_window()).find(|w| w.toplevel().unwrap().wl_surface() == &root)
             {
                 window.on_commit();
+            }
+            if self.map_window().is_some_and(|w| w.toplevel().unwrap().wl_surface() == &root) {
+                self.map_committed();
             }
         }
         self.popups.commit(surface);
 
         // Initial configure of toplevels.
         if let Some(window) =
-            self.space.elements().chain(self.hidden.iter()).find(|w| w.toplevel().unwrap().wl_surface() == surface).cloned()
+            self.space.elements().chain(self.hidden.iter()).chain(self.map_window()).find(|w| w.toplevel().unwrap().wl_surface() == surface).cloned()
         {
             let t = window.toplevel().unwrap();
             if !t.is_initial_configure_sent() {
@@ -507,6 +537,9 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        if self.take_map_window(&surface) {
+            return;
+        }
         let area = self.app_area();
         surface.with_pending_state(|s| {
             s.size = Some(area.size);
@@ -518,6 +551,9 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.drop_map_window(&surface) {
+            return;
+        }
         let gone: Vec<Window> = self
             .space
             .elements()
@@ -650,5 +686,5 @@ pub fn surface_under(state: &State, point: Point<f64, Logical>) -> Option<(WlSur
             return Some((s, (sloc + loc).to_f64()));
         }
     }
-    from_layer(Layer::Bottom).or_else(|| from_layer(Layer::Background))
+    from_layer(Layer::Bottom).or_else(|| from_layer(Layer::Background)).or_else(|| state.map_under(point))
 }

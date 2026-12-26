@@ -20,6 +20,7 @@ use linauto_protocol::tls::{PeerVerify, TlsConfig};
 
 mod cluster;
 mod drive;
+mod gesture;
 mod usb;
 
 enum Conn {
@@ -53,6 +54,9 @@ impl Conn {
 #[derive(Debug, Clone)]
 enum Action {
     Tap(u32, u32),
+    Gesture(gesture::Gesture),
+    /// Steps of the rotary controller, negative to the left.
+    Turn(i32),
     Key(u32),
     Night(bool),
     /// Position of the car: latitude and longitude in 1e-7 degrees.
@@ -90,6 +94,8 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
             let (x, y) = arg.split_once(',').context("tap needs x,y")?;
             Action::Tap(x.parse()?, y.parse()?)
         }
+        "drag" | "hold" | "pinch" => Action::Gesture(gesture::Gesture::parse(what, arg)?),
+        "turn" => Action::Turn(arg.parse()?),
         "key" => Action::Key(arg.parse()?),
         "night" => Action::Night(arg == "1" || arg == "on"),
         "position" => {
@@ -136,6 +142,7 @@ fn main() -> Result<()> {
     let mut usb_target: Option<String> = None;
     let (mut cert, mut key, mut ca): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
     let mut video_out: Option<PathBuf> = None;
+    let mut video_times: Option<PathBuf> = None;
     let mut audio_dir: Option<PathBuf> = None;
     let mut script = Vec::new();
     let mut tone = true;
@@ -166,6 +173,7 @@ fn main() -> Result<()> {
             "--key" => key = Some(v()?.into()),
             "--ca" => ca = Some(v()?.into()),
             "--video-out" => video_out = Some(v()?.into()),
+            "--video-times" => video_times = Some(v()?.into()),
             "--audio-dir" => audio_dir = Some(v()?.into()),
             "--no-tone" => tone = false,
             "--profile" => profile = v()?,
@@ -208,7 +216,7 @@ fn main() -> Result<()> {
             "-h" | "--help" => {
                 println!(
                     "usage: linauto-hu-sim --cert PEM --key PEM [--ca PEM] [--listen ADDR | --usb auto|VID:PID|port:PATH]\n\
-                     \x20      [--video-out FILE] [--profile small|wide|padded]\
+                     \x20      [--video-out FILE] [--video-times FILE] [--profile small|wide|padded]\
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
@@ -216,11 +224,13 @@ fn main() -> Result<()> {
                      \x20      [--dead-reckoned] [--no-cluster]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
-                     actions: tap:X,Y key:CODE night:on|off position:LAT,LON fuel:PERCENT,KM driving:BITS focus:STATE native:on|off bye\n\
+                     actions: tap:X,Y drag:X,Y,X2,Y2,MS hold:X,Y,MS pinch:X,Y,FROM,TO,DEGREES,MS (two fingers, distances in pixels)\n\
+                     \x20        turn:STEPS (rotary controller) key:CODE night:on|off position:LAT,LON fuel:PERCENT,KM driving:BITS focus:STATE native:on|off bye\n\
                      \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      \x20        speed:M/S gear:CODE brake:on|off indicator:none|left|right sensor-error:TYPE,STATE\n\
                      \x20        nav-focus:car|phone (who guides) nav-wanted:on|off\n\
+                     --video-times: arrival, time stamp (seconds) and size of every picture\n\
                      --sensors: sensor types the car offers; others are refused. Sensors the phone does not ask for are not sent\n\
                      --drive: drives round a block, starting at sea unless --drive-start is given; offers 1,3,7,8,10,13,19,20,21\n\
                      \x20 unless --sensors is given (17: lights with the turn indicator); --tunnel: no position on a part of the way\n\
@@ -313,9 +323,11 @@ fn main() -> Result<()> {
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
     let mut video = video_out.map(File::create).transpose()?;
+    let mut video_times = video_times.map(File::create).transpose()?;
     let mut audio: HashMap<u8, File> = HashMap::new();
     let mut counts: HashMap<u8, (u64, u64)> = HashMap::new();
     let mut next_action = 0;
+    let mut gestures: Vec<(Instant, gesture::Gesture)> = Vec::new();
     // With something to say the microphone is silent otherwise, without the
     // tone.
     let talks = script.iter().any(|a| matches!(a.1, Action::Say(_)));
@@ -341,13 +353,16 @@ fn main() -> Result<()> {
         if n > 0 {
             for ev in hu.feed(&buf[..n])? {
                 match &ev {
-                    SimEvent::MediaData { channel, data, .. } => {
+                    SimEvent::MediaData { channel, timestamp, data } => {
                         let c = counts.entry(*channel).or_default();
                         c.0 += 1;
                         c.1 += data.len() as u64;
                         if *channel == linauto_protocol::sim::CH_VIDEO {
                             if let Some(f) = video.as_mut() {
                                 f.write_all(data)?;
+                            }
+                            if let Some(f) = video_times.as_mut() {
+                                writeln!(f, "{:.4} {:.4} {}", t0.elapsed().as_secs_f64(), *timestamp as f64 / 1e6, data.len())?;
                             }
                         } else if let Some(dir) = &audio_dir {
                             let f = match audio.entry(*channel) {
@@ -438,6 +453,8 @@ fn main() -> Result<()> {
                     hu.send_touch(touch_action::DOWN, x, y)?;
                     hu.send_touch(touch_action::UP, x, y)?;
                 }
+                Action::Gesture(g) => gestures.push((Instant::now(), g)),
+                Action::Turn(steps) => hu.send_relative(steps)?,
                 Action::Key(k) => {
                     hu.send_key(k, true)?;
                     hu.send_key(k, false)?;
@@ -460,6 +477,12 @@ fn main() -> Result<()> {
                 Action::Hang => return hung(&sock, t0, reset_at),
             }
         }
+        for (since, g) in &mut gestures {
+            for (action, index, fingers) in g.advance(since.elapsed()) {
+                hu.send_touches(action, index, &fingers)?;
+            }
+        }
+        gestures.retain(|(_, g)| !g.done());
         if last_report.elapsed() >= Duration::from_secs(5) {
             let mut v: Vec<_> = counts.iter().collect();
             v.sort();

@@ -516,13 +516,26 @@ impl HeadUnit {
     }
 
     pub fn send_touch(&mut self, action: i32, x: u32, y: u32) -> Result<(), Error> {
+        self.send_touches(action, 0, &[(x, y)])
+    }
+
+    /// All fingers on the screen; `index`: the one the action is about.
+    pub fn send_touches(&mut self, action: i32, index: u32, fingers: &[(u32, u32)]) -> Result<(), Error> {
+        let pointers = fingers.iter().zip(0..).map(|(&(x, y), id)| TouchPointer { x, y, id }).collect();
         let report = InputReport {
             timestamp: 0,
-            touch: Some(TouchReport { pointers: vec![TouchPointer { x, y, id: 0 }], action_index: Some(0), action: Some(action) }),
+            touch: Some(TouchReport { pointers, action_index: Some(index), action: Some(action) }),
             keys: None,
             relative: None,
             touchpad: None,
         };
+        self.send(CH_INPUT, input::REPORT, &report)
+    }
+
+    /// Steps of the rotary controller.
+    pub fn send_relative(&mut self, delta: i32) -> Result<(), Error> {
+        let deltas = vec![RelativeDelta { code: crate::ids::keycode::ROTARY_CONTROLLER, delta }];
+        let report = InputReport { timestamp: 0, touch: None, keys: None, relative: Some(RelativeReport { deltas }), touchpad: None };
         self.send(CH_INPUT, input::REPORT, &report)
     }
 

@@ -59,7 +59,131 @@ pub mod sensor {
     pub const ERROR: u16 = 0x8004;
 }
 
-/// Media codec identifiers.
+/// Navigation status channel (instrument cluster of the car).
+pub mod navigation {
+    /// Car to phone: send what is known (again), or nothing for now.
+    pub const START: u16 = 0x8001;
+    pub const STOP: u16 = 0x8002;
+    pub const STATUS: u16 = 0x8003;
+    /// Older form: one turn and the distance to it.
+    pub const TURN: u16 = 0x8004;
+    pub const DISTANCE: u16 = 0x8005;
+    /// Newer form: steps with lanes, distances and the time of arrival.
+    pub const STATE: u16 = 0x8006;
+    pub const POSITION: u16 = 0x8007;
+}
+
+/// Who guides: the navigation of the car or that of the phone.
+pub mod nav_focus {
+    pub const NATIVE: i32 = 1;
+    pub const PROJECTED: i32 = 2;
+}
+
+pub mod navigation_status {
+    pub const UNAVAILABLE: i32 = 0;
+    pub const ACTIVE: i32 = 1;
+    pub const INACTIVE: i32 = 2;
+    pub const REROUTING: i32 = 3;
+}
+
+/// What an instrument cluster shows of a turn.
+pub mod cluster_type {
+    /// Pictures the phone draws.
+    pub const IMAGE: i32 = 1;
+    /// Pictures of its own, chosen by the kind of the turn.
+    pub const ENUM: i32 = 2;
+}
+
+/// Manoeuvres of the newer navigation messages.
+pub mod maneuver {
+    pub const UNKNOWN: i32 = 0;
+    pub const DEPART: i32 = 1;
+    pub const NAME_CHANGE: i32 = 2;
+    pub const KEEP_LEFT: i32 = 3;
+    pub const KEEP_RIGHT: i32 = 4;
+    pub const SLIGHT_LEFT: i32 = 5;
+    pub const SLIGHT_RIGHT: i32 = 6;
+    pub const TURN_LEFT: i32 = 7;
+    pub const TURN_RIGHT: i32 = 8;
+    pub const SHARP_LEFT: i32 = 9;
+    pub const SHARP_RIGHT: i32 = 10;
+    pub const U_TURN_LEFT: i32 = 11;
+    pub const U_TURN_RIGHT: i32 = 12;
+    pub const ON_RAMP_LEFT: i32 = 15;
+    pub const ON_RAMP_RIGHT: i32 = 16;
+    pub const OFF_RAMP_LEFT: i32 = 23;
+    pub const OFF_RAMP_RIGHT: i32 = 24;
+    pub const FORK_LEFT: i32 = 25;
+    pub const FORK_RIGHT: i32 = 26;
+    pub const MERGE_LEFT: i32 = 27;
+    pub const MERGE_RIGHT: i32 = 28;
+    pub const MERGE: i32 = 29;
+    pub const ROUNDABOUT_ENTER: i32 = 30;
+    pub const ROUNDABOUT_EXIT: i32 = 31;
+    pub const ROUNDABOUT_CLOCKWISE: i32 = 32;
+    pub const ROUNDABOUT_CLOCKWISE_ANGLE: i32 = 33;
+    pub const ROUNDABOUT_COUNTERCLOCKWISE: i32 = 34;
+    pub const ROUNDABOUT_COUNTERCLOCKWISE_ANGLE: i32 = 35;
+    pub const STRAIGHT: i32 = 36;
+    pub const FERRY: i32 = 37;
+    pub const FERRY_TRAIN: i32 = 38;
+    pub const DESTINATION: i32 = 39;
+    pub const DESTINATION_LEFT: i32 = 41;
+    pub const DESTINATION_RIGHT: i32 = 42;
+}
+
+/// Kinds of turns of the older navigation messages; the side is sent
+/// separately.
+pub mod turn_event {
+    pub const UNKNOWN: i32 = 0;
+    pub const DEPART: i32 = 1;
+    pub const NAME_CHANGE: i32 = 2;
+    pub const SLIGHT_TURN: i32 = 3;
+    pub const TURN: i32 = 4;
+    pub const SHARP_TURN: i32 = 5;
+    pub const U_TURN: i32 = 6;
+    pub const ON_RAMP: i32 = 7;
+    pub const OFF_RAMP: i32 = 8;
+    pub const FORK: i32 = 9;
+    pub const MERGE: i32 = 10;
+    pub const ROUNDABOUT_ENTER: i32 = 11;
+    pub const ROUNDABOUT_EXIT: i32 = 12;
+    pub const ROUNDABOUT: i32 = 13;
+    pub const STRAIGHT: i32 = 14;
+    pub const FERRY: i32 = 16;
+    pub const FERRY_TRAIN: i32 = 17;
+    pub const DESTINATION: i32 = 19;
+}
+
+pub mod turn_side {
+    pub const LEFT: i32 = 1;
+    pub const RIGHT: i32 = 2;
+    pub const UNSPECIFIED: i32 = 3;
+}
+
+pub mod lane_shape {
+    pub const UNKNOWN: i32 = 0;
+    pub const STRAIGHT: i32 = 1;
+    pub const SLIGHT_LEFT: i32 = 2;
+    pub const SLIGHT_RIGHT: i32 = 3;
+    pub const LEFT: i32 = 4;
+    pub const RIGHT: i32 = 5;
+    pub const SHARP_LEFT: i32 = 6;
+    pub const SHARP_RIGHT: i32 = 7;
+    pub const U_TURN_LEFT: i32 = 8;
+    pub const U_TURN_RIGHT: i32 = 9;
+}
+
+/// Units of a displayed distance; `_P1`: with one decimal.
+pub mod distance_unit {
+    pub const METERS: i32 = 1;
+    pub const KILOMETERS: i32 = 2;
+    pub const KILOMETERS_P1: i32 = 3;
+    pub const MILES: i32 = 4;
+    pub const MILES_P1: i32 = 5;
+    pub const FEET: i32 = 6;
+}
+
 pub mod bluetooth {
     pub const PAIRING_REQUEST: u16 = 0x8001;
     pub const PAIRING_RESPONSE: u16 = 0x8002;
@@ -74,6 +198,7 @@ pub mod pairing_method {
     pub const PIN: i32 = 4;
 }
 
+/// Media codec identifiers.
 pub mod codec {
     pub const AUDIO_PCM: i32 = 1;
     pub const AUDIO_AAC_LC: i32 = 2;
@@ -141,7 +266,54 @@ pub mod sensor_type {
     pub const PARKING_BRAKE: i32 = 7;
     pub const GEAR: i32 = 8;
     pub const NIGHT_MODE: i32 = 10;
+    pub const ENVIRONMENT: i32 = 11;
     pub const DRIVING_STATUS: i32 = 13;
+    pub const DEAD_RECKONING: i32 = 14;
+    pub const LIGHT: i32 = 17;
+    pub const ACCELEROMETER: i32 = 19;
+    pub const GYROSCOPE: i32 = 20;
+    pub const SATELLITES: i32 = 21;
+}
+
+/// State of a sensor in a sensor error message.
+pub mod sensor_error {
+    pub const OK: i32 = 1;
+    pub const TRANSIENT: i32 = 2;
+    pub const PERMANENT: i32 = 3;
+}
+
+/// Gears; 1 to 10 are the forward gears.
+pub mod gear {
+    pub const NEUTRAL: i32 = 0;
+    pub const DRIVE: i32 = 100;
+    pub const PARK: i32 = 101;
+    pub const REVERSE: i32 = 102;
+}
+
+pub mod head_light {
+    pub const OFF: i32 = 1;
+    pub const ON: i32 = 2;
+    pub const HIGH: i32 = 3;
+}
+
+pub mod turn_indicator {
+    pub const NONE: i32 = 1;
+    pub const LEFT: i32 = 2;
+    pub const RIGHT: i32 = 3;
+}
+
+/// Bits that tell what the position of the car is made from.
+pub mod location_source {
+    pub const PRIOR_LOCATIONS: u32 = 1;
+    pub const GYROSCOPE: u32 = 2;
+    pub const ACCELEROMETER: u32 = 4;
+    pub const COMPASS: u32 = 8;
+    pub const WHEEL_SPEED: u32 = 16;
+    pub const STEERING_ANGLE: u32 = 32;
+    pub const CAR_SPEED: u32 = 64;
+    pub const DEAD_RECKONED: u32 = 128;
+    /// Satellites only.
+    pub const RAW: u32 = 256;
 }
 
 /// Bits of the driving status sensor.

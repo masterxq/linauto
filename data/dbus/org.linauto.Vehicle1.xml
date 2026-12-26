@@ -1,0 +1,29 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+  org.linauto.Vehicle1: what the car measures, for applications. Session bus,
+  bus name org.linauto.Session, object /org/linauto/Session.
+  Documentation: docs/navigation-apps/vehicle.md
+-->
+<node>
+  <interface name="org.linauto.Vehicle1">
+    <!-- Grows when something is added. -->
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+
+    <!-- Names of the sensors the connected car offers; empty without a car.
+         A car may offer a sensor and never send a value. -->
+    <property name="Sensors" type="as" access="read"/>
+
+    <!-- Subscribes to sensors: names with the shortest time between two
+         values in milliseconds (0: every value). Returns a stream socket
+         with one JSON object per line; closing it ends the subscription. -->
+    <method name="Subscribe">
+      <arg name="sensors" type="a{su}" direction="in"/>
+      <arg name="socket" type="h" direction="out"/>
+    </method>
+  </interface>
+</node>

@@ -17,7 +17,9 @@ option(LINAUTO_CAR_DEMO "Build the example application" ON)
 
 set(LINAUTO_CAR_INTERFACES
     ${CMAKE_CURRENT_SOURCE_DIR}/../data/dbus/org.linauto.CarApp1.xml
-    ${CMAKE_CURRENT_SOURCE_DIR}/../data/dbus/org.linauto.Host1.xml)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../data/dbus/org.linauto.Host1.xml
+    ${CMAKE_CURRENT_SOURCE_DIR}/../data/dbus/org.linauto.Navigation1.xml
+    ${CMAKE_CURRENT_SOURCE_DIR}/../data/dbus/org.linauto.Vehicle1.xml)
 
 add_library(linauto-car STATIC
     src/carappservice.cpp

@@ -143,9 +143,43 @@ pub async fn serve(
     requests: tokio::sync::mpsc::UnboundedSender<Request>,
     settings: watch::Sender<u64>,
     details: crate::details::Shared,
+    vehicle: crate::vehicle::Vehicle,
+    navigation: crate::navigation::Navigation,
 ) -> Result<Connection> {
     let iface = SessionIface { state: state.borrow().clone(), requests, settings, details };
-    let conn = zbus::connection::Builder::session().name(BUS_NAME).serve_at(OBJECT_PATH, iface).build().await?;
+    let (mut offered, mut shown) = (vehicle.offered(), navigation.shown());
+    let conn = zbus::connection::Builder::session()
+        .name(BUS_NAME)
+        .serve_at(OBJECT_PATH, iface)
+        .serve_at(OBJECT_PATH, crate::vehicle::Iface(vehicle))
+        .serve_at(OBJECT_PATH, crate::navigation::Iface(navigation))
+        .build()
+        .await?;
+    let c = conn.clone();
+    tokio::spawn(async move {
+        let server = c.object_server();
+        let Ok(v) = server.interface::<_, crate::vehicle::Iface>(OBJECT_PATH).await else { return };
+        let Ok(n) = server.interface::<_, crate::navigation::Iface>(OBJECT_PATH).await else { return };
+        let mut old = shown.borrow_and_update().clone();
+        loop {
+            tokio::select! {
+                Ok(()) = offered.changed() => {
+                    let _ = v.get().await.sensors_changed(v.signal_emitter()).await;
+                }
+                Ok(()) = shown.changed() => {
+                    let new = shown.borrow_and_update().clone();
+                    if old.guide != new.guide {
+                        let _ = n.get().await.active_guide_changed(n.signal_emitter()).await;
+                    }
+                    if old.cluster != new.cluster {
+                        let _ = n.get().await.cluster_changed(n.signal_emitter()).await;
+                    }
+                    old = new;
+                }
+                else => return,
+            }
+        }
+    });
     let c = conn.clone();
     tokio::spawn(async move {
         let Ok(iref) = c.object_server().interface::<_, SessionIface>(OBJECT_PATH).await else { return };

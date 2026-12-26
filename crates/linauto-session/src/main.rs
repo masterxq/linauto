@@ -9,6 +9,7 @@ mod audio;
 #[path = "audio_none.rs"]
 mod audio;
 mod audio_api;
+mod access;
 mod bluetooth;
 mod bus;
 mod capture;
@@ -18,14 +19,17 @@ mod details;
 mod defaultsink;
 mod daylight;
 mod dnd;
+mod lines;
 mod media;
 #[cfg(feature = "pipewire")]
 mod micbuffer;
 mod mpris;
+mod navigation;
 mod ping;
 mod router;
 mod stream;
 mod transport;
+mod vehicle;
 mod video;
 mod wireless;
 
@@ -346,6 +350,11 @@ struct Shared {
     /// Technical details of the connection for the user interface.
     details: details::Shared,
     drive: details::Drive,
+    /// Values of the car for applications, and the sensors they want.
+    vehicle: vehicle::Vehicle,
+    sensors_wanted: mpsc::UnboundedReceiver<i32>,
+    /// The application that guides.
+    navigation: navigation::Navigation,
 }
 
 impl Shared {
@@ -365,7 +374,9 @@ async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     let (req_tx, req_rx) = mpsc::unbounded_channel();
     let (settings_tx, settings_rx) = watch::channel(0u64);
     let details = details::Shared::default();
-    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx, details.clone()).await {
+    let (vehicle, sensors_wanted) = vehicle::Vehicle::new(cfg.vehicle.location);
+    let navigation = navigation::Navigation::default();
+    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx, details.clone(), vehicle.clone(), navigation.clone()).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::warn!("session bus not available: {e}");
@@ -388,7 +399,7 @@ async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default() };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default(), vehicle, sensors_wanted, navigation };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -734,6 +745,8 @@ async fn session(
     if let Some(c) = cap {
         capture::finish(&c, &r);
     }
+    sh.vehicle.disconnected();
+    sh.navigation.car(None);
     if sh.details.lock().unwrap().take().is_some() {
         sh.drive.ended(Instant::now());
     }
@@ -790,6 +803,8 @@ async fn session_inner(
     let mut inhibitor = None;
     let mut pinger: Option<ping::Pinger> = None;
     let mut daylight = daylight::Daylight::new(started);
+    let mut cluster: Option<navigation::Cluster> = None;
+    while sh.sensors_wanted.try_recv().is_ok() {}
     let mut sent = 0u64;
 
     loop {
@@ -797,8 +812,10 @@ async fn session_inner(
             inhibitor = Some(bus::inhibit_sleep().await);
         }
         let mut events = Vec::new();
+        let mut arrival = vehicle::Arrival::now();
         tokio::select! {
             r = rd.read(&mut buf) => {
+                arrival = vehicle::Arrival::now();
                 let n = r.context("reading from car")?;
                 if n == 0 {
                     anyhow::ensure!(closing_since.is_some(), "car closed the connection");
@@ -831,6 +848,16 @@ async fn session_inner(
                 match req {
                     bluetooth::Request::Pair { address, method } => phone.bluetooth_pair(&address, method)?,
                     bluetooth::Request::AuthResult { status } => phone.bluetooth_auth_result(status)?,
+                }
+            }
+            Some(sensor) = sh.sensors_wanted.recv() => {
+                if closing_since.is_none() {
+                    phone.request_sensor(sensor)?;
+                }
+            }
+            _ = sh.navigation.changed(), if cluster.is_some() => {
+                if let Some(c) = cluster.as_mut().filter(|_| closing_since.is_none()) {
+                    c.update(&mut phone, sh.navigation.current(), Instant::now())?;
                 }
             }
             Some(ev) = audio_rx.recv() => {
@@ -912,6 +939,10 @@ async fn session_inner(
                 }
                 if let Some(p) = pinger.as_mut().filter(|_| closing_since.is_none()) {
                     p.tick(&mut phone)?;
+                }
+                sh.vehicle.tick();
+                if let Some(c) = cluster.as_mut().filter(|_| closing_since.is_none()) {
+                    c.update(&mut phone, sh.navigation.current(), Instant::now())?;
                 }
                 if let Some(d) = sh.details.lock().unwrap().as_mut() {
                     d.sent = sent;
@@ -1056,6 +1087,13 @@ async fn session_inner(
                     if let Some(s) = &services.sensors {
                         phone.open_channel(s.channel)?;
                     }
+                    sh.vehicle.connected(services.sensors.clone());
+                    if let Some(n) = services.navigation.as_ref().filter(|_| cfg.navigation.enabled) {
+                        log::info!("  navigation channel {}: cluster type {}, a message every {} ms", n.channel, n.cluster_type, n.min_interval_ms);
+                        phone.open_channel(n.channel)?;
+                        cluster = Some(navigation::Cluster::new(cfg.navigation.messages, n.min_interval_ms));
+                    }
+                    sh.navigation.car(Some(cluster.is_some()));
                     if let Some(b) = services.bluetooth.as_ref().filter(|b| cfg.bluetooth.enabled && !b.address.is_empty()) {
                         phone.open_channel(b.channel)?;
                     }
@@ -1148,57 +1186,69 @@ async fn session_inner(
                         forward_input(i, touch_size, src);
                     }
                 }
-                Event::Sensor(s) => match s {
-                    SensorEvent::NightMode(n) => {
-                        // Cars may repeat their sensors many times a second.
-                        let first = daylight.report();
-                        state_tx.send_if_modified(|st| {
-                            let new = st.night_mode != n;
-                            if new || first {
-                                log::info!("night mode {n}");
-                            }
-                            st.night_mode = n;
-                            new
-                        });
+                Event::SensorAnswered { sensor_type, status } => sh.vehicle.answered(sensor_type, status),
+                Event::SensorFailed { sensor_type, error } => sh.vehicle.failed(sensor_type, error),
+                Event::NavigationWanted(wanted) => {
+                    log::info!("navigation messages wanted by the car: {wanted}");
+                    if let Some(c) = cluster.as_mut() {
+                        c.wanted(wanted);
+                        c.update(&mut phone, sh.navigation.current(), Instant::now())?;
                     }
-                    SensorEvent::DrivingStatus(d) => {
-                        state_tx.send_if_modified(|st| {
-                            let new = st.driving_status != d;
-                            if new {
-                                log::info!("driving status {d}");
-                                st.driving_status = d;
-                            }
-                            new
-                        });
-                    }
-                    SensorEvent::Location { latitude_e7, longitude_e7, .. } => {
-                        if let Some(n) = daylight.position(latitude_e7, longitude_e7, Instant::now(), std::time::SystemTime::now()) {
+                }
+                Event::Sensor(s) => {
+                    sh.vehicle.sample(&s, arrival);
+                    match s {
+                        SensorEvent::NightMode(n) => {
+                            // Cars may repeat their sensors many times a second.
+                            let first = daylight.report();
                             state_tx.send_if_modified(|st| {
                                 let new = st.night_mode != n;
+                                if new || first {
+                                    log::info!("night mode {n}");
+                                }
+                                st.night_mode = n;
+                                new
+                            });
+                        }
+                        SensorEvent::DrivingStatus(d) => {
+                            state_tx.send_if_modified(|st| {
+                                let new = st.driving_status != d;
                                 if new {
-                                    log::info!("night mode {n} (by the sun: the car has not reported it)");
-                                    st.night_mode = n;
+                                    log::info!("driving status {d}");
+                                    st.driving_status = d;
                                 }
                                 new
                             });
                         }
-                    }
-                    SensorEvent::Fuel { level, range } => {
-                        // Each value counts until the car sends another one.
-                        let level = level.filter(|l| (0..=100).contains(l));
-                        let range = range.filter(|r| *r >= 0);
-                        state_tx.send_if_modified(|st| {
-                            let new = (level.or(st.charge), range.or(st.range));
-                            let changed = new != (st.charge, st.range);
-                            if st.charge.is_none() && st.range.is_none() && changed {
-                                log::info!("the car reports its charge or fuel: {level:?} percent, range {range:?} km");
+                        SensorEvent::Location { latitude_e7, longitude_e7, .. } => {
+                            if let Some(n) = daylight.position(latitude_e7, longitude_e7, Instant::now(), std::time::SystemTime::now()) {
+                                state_tx.send_if_modified(|st| {
+                                    let new = st.night_mode != n;
+                                    if new {
+                                        log::info!("night mode {n} (by the sun: the car has not reported it)");
+                                        st.night_mode = n;
+                                    }
+                                    new
+                                });
                             }
-                            (st.charge, st.range) = new;
-                            changed
-                        });
+                        }
+                        SensorEvent::Fuel { level, range, .. } => {
+                            // Each value counts until the car sends another one.
+                            let level = level.filter(|l| (0..=100).contains(l));
+                            let range = range.filter(|r| *r >= 0);
+                            state_tx.send_if_modified(|st| {
+                                let new = (level.or(st.charge), range.or(st.range));
+                                let changed = new != (st.charge, st.range);
+                                if st.charge.is_none() && st.range.is_none() && changed {
+                                    log::info!("the car reports its charge or fuel: {level:?} percent, range {range:?} km");
+                                }
+                                (st.charge, st.range) = new;
+                                changed
+                            });
+                        }
+                        _ => {}
                     }
-                    other => log::debug!("sensor {other:?}"),
-                },
+                }
                 Event::PingAnswered { timestamp } => {
                     if let Some(p) = pinger.as_mut() {
                         p.answered(timestamp);
@@ -1211,7 +1261,12 @@ async fn session_inner(
                         r.on_focus(&mut phone, state, unsolicited)?;
                     }
                 }
-                Event::NavFocus(f) => log::info!("navigation focus {f}"),
+                Event::NavFocus(f) => {
+                    log::info!("navigation focus {f}");
+                    if cluster.as_mut().is_some_and(|c| c.on_focus(f)) {
+                        sh.navigation.stop("car");
+                    }
+                }
                 Event::MicResponse { status } => log::info!("microphone response {status}"),
                 Event::MicData { data, .. } => {
                     if let Some(a) = audio.as_ref() {

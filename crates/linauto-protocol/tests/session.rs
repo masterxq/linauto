@@ -184,7 +184,7 @@ fn full_session() {
     assert!(pair.phone_events.contains(&Event::AudioFocus { state: focus_state::GAIN, unsolicited: false }));
     assert!(pair.phone_events.contains(&Event::AudioFocus { state: focus_state::LOSS_TRANSIENT, unsolicited: true }));
     assert!(pair.phone_events.contains(&Event::Sensor(SensorEvent::NightMode(true))));
-    assert!(pair.phone_events.contains(&Event::Sensor(SensorEvent::Fuel { level: Some(64), range: Some(210) })));
+    assert!(pair.phone_events.contains(&Event::Sensor(SensorEvent::Fuel { level: Some(64), range: Some(210), low: None })));
     assert!(pair.car.send_microphone(42, &[1, 2, 3, 4]).unwrap());
     pair.pump().unwrap();
     assert!(pair.phone_events.contains(&Event::MicData { timestamp: 42, data: vec![1, 2, 3, 4] }));

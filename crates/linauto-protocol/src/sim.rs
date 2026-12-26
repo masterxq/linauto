@@ -6,7 +6,7 @@
 
 use prost::Message as _;
 
-use crate::ids::{self, audio_stream, bluetooth, codec, control, input, media, sensor, sensor_type};
+use crate::ids::{self, audio_stream, bluetooth, codec, control, input, media, navigation, sensor, sensor_type};
 use crate::link::{Link, LinkEvent, Message, Role};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
@@ -41,6 +41,11 @@ pub struct HeadUnitConfig {
     /// Night mode is offered, but not reported when the phone asks for it
     /// (as some cars do now and then).
     pub night_silent: bool,
+    /// What the position is made from, see [`ids::location_source`].
+    pub location_source: u32,
+    /// Navigation status service: shortest time between two messages in
+    /// milliseconds and the type of the cluster ([`ids::cluster_type`]).
+    pub navigation: Option<(i32, i32)>,
 }
 
 /// When a simulated head unit grants projected video focus. Video units
@@ -74,6 +79,8 @@ impl HeadUnitConfig {
             bluetooth: None,
             bluetooth_paired: false,
             night_silent: false,
+            location_source: ids::location_source::RAW,
+            navigation: Some((500, ids::cluster_type::ENUM)),
         }
     }
 
@@ -127,6 +134,7 @@ pub const CH_SYSTEM_AUDIO: u8 = 6;
 pub const CH_INPUT: u8 = 8;
 pub const CH_MICROPHONE: u8 = 9;
 pub const CH_BLUETOOTH: u8 = 10;
+pub const CH_NAVIGATION: u8 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimEvent {
@@ -155,6 +163,13 @@ pub enum SimEvent {
     /// The phone asked for a Bluetooth pairing; already answered.
     BluetoothPairingRequested { address: String, method: i32 },
     AudioFocusRequested(i32),
+    /// The phone asked who guides ([`ids::nav_focus`]); already granted.
+    NavFocusRequested(i32),
+    NavStatus(i32),
+    NavTurn(NavTurn),
+    NavTurnDistance(NavTurnDistance),
+    NavState(NavState),
+    NavPosition(NavPosition),
     MicrophoneRequested(bool),
     MicAcked,
     ByeBye { reason: i32 },
@@ -176,12 +191,13 @@ pub struct HeadUnit {
     video_start_projected: bool,
     /// A video stream was started.
     video_started: bool,
+    sensors_requested: Vec<i32>,
 }
 
 impl HeadUnit {
     pub fn new(cfg: HeadUnitConfig) -> Result<Self, Error> {
         let link = Link::new(Role::HeadUnit, &cfg.tls)?;
-        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false, video_projected: false, video_start_projected: false, video_started: false })
+        Ok(Self { cfg, link, sessions: [0; 256], mic_open: false, ack_media: true, video_needs_config: false, video_projected: false, video_start_projected: false, video_started: false, sensors_requested: Vec::new() })
     }
 
     /// Sends the version request that opens a session.
@@ -276,6 +292,17 @@ impl HeadUnit {
                 let state = if r.request == ids::focus_request::RELEASE { ids::focus_state::LOSS } else { ids::focus_state::GAIN };
                 self.send(0, control::AUDIO_FOCUS_NOTIFICATION, &AudioFocusNotification { state, unsolicited: Some(false) })?;
             }
+            (0, control::NAV_FOCUS_REQUEST) => {
+                let r: NavFocus = decode(&m.payload)?;
+                let focus = r.focus.unwrap_or(ids::nav_focus::NATIVE);
+                ev.push(SimEvent::NavFocusRequested(focus));
+                self.send_nav_focus(focus)?;
+            }
+            (CH_NAVIGATION, navigation::STATUS) => ev.push(SimEvent::NavStatus(decode::<NavStatus>(&m.payload)?.status)),
+            (CH_NAVIGATION, navigation::TURN) => ev.push(SimEvent::NavTurn(decode(&m.payload)?)),
+            (CH_NAVIGATION, navigation::DISTANCE) => ev.push(SimEvent::NavTurnDistance(decode(&m.payload)?)),
+            (CH_NAVIGATION, navigation::STATE) => ev.push(SimEvent::NavState(decode(&m.payload)?)),
+            (CH_NAVIGATION, navigation::POSITION) => ev.push(SimEvent::NavPosition(decode(&m.payload)?)),
             (0, control::BYEBYE_REQUEST) => {
                 let r: ByeByeRequest = decode(&m.payload)?;
                 ev.push(SimEvent::ByeBye { reason: r.reason });
@@ -303,7 +330,13 @@ impl HeadUnit {
             (CH_SENSORS, sensor::REQUEST) => {
                 let r: SensorRequest = decode(&m.payload)?;
                 ev.push(SimEvent::SensorRequested(r.sensor_type));
-                self.send(CH_SENSORS, sensor::RESPONSE, &StatusReply { status: 0 })?;
+                let offered = self.cfg.sensors.contains(&r.sensor_type);
+                let status = if offered { ids::status::SUCCESS } else { ids::status::INVALID_SENSOR };
+                self.send(CH_SENSORS, sensor::RESPONSE, &StatusReply { status })?;
+                if !offered {
+                    return Ok(());
+                }
+                self.sensors_requested.push(r.sensor_type);
                 match r.sensor_type {
                     sensor_type::NIGHT_MODE if !self.cfg.night_silent => self.send_night_mode(false)?,
                     sensor_type::DRIVING_STATUS => self.send_driving_status(ids::driving_status::UNRESTRICTED)?,
@@ -392,7 +425,7 @@ impl HeadUnit {
         let mut services = vec![
             ServiceEntry {
                 id: CH_SENSORS as i32,
-                sensors: Some(SensorService { sensors: c.sensors.iter().map(|&t| SensorEntry { sensor_type: t }).collect() }),
+                sensors: Some(SensorService { sensors: c.sensors.iter().map(|&t| SensorEntry { sensor_type: t }).collect(), location_source: Some(c.location_source) }),
                 ..Default::default()
             },
             ServiceEntry {
@@ -459,6 +492,13 @@ impl HeadUnit {
                 ..Default::default()
             });
         }
+        if let Some((interval, cluster_type)) = c.navigation {
+            services.push(ServiceEntry {
+                id: CH_NAVIGATION as i32,
+                navigation_status: Some(NavigationService { min_interval_ms: Some(interval), cluster_type: Some(cluster_type) }),
+                ..Default::default()
+            });
+        }
         DiscoveryResponse {
             services,
             vehicle: Some(VehicleInfo {
@@ -495,6 +535,31 @@ impl HeadUnit {
             touchpad: None,
         };
         self.send(CH_INPUT, input::REPORT, &report)
+    }
+
+    /// The phone asked for this sensor.
+    pub fn sensor_requested(&self, sensor_type: i32) -> bool {
+        self.sensors_requested.contains(&sensor_type)
+    }
+
+    /// Sends sensor values, whether they were asked for or not.
+    pub fn send_sensors(&mut self, batch: &SensorBatch) -> Result<(), Error> {
+        self.send(CH_SENSORS, sensor::BATCH, batch)
+    }
+
+    /// Reports the state of a sensor, see [`ids::sensor_error`].
+    pub fn send_sensor_error(&mut self, sensor_type: i32, error: i32) -> Result<(), Error> {
+        self.send(CH_SENSORS, sensor::ERROR, &SensorFailure { sensor_type, error })
+    }
+
+    /// Tells who guides, see [`ids::nav_focus`].
+    pub fn send_nav_focus(&mut self, focus: i32) -> Result<(), Error> {
+        self.send(0, control::NAV_FOCUS_NOTIFICATION, &NavFocus { focus: Some(focus) })
+    }
+
+    /// Asks for navigation messages (again), or for none.
+    pub fn send_navigation_wanted(&mut self, wanted: bool) -> Result<(), Error> {
+        self.send(CH_NAVIGATION, if wanted { navigation::START } else { navigation::STOP }, &Empty {})
     }
 
     pub fn send_night_mode(&mut self, night: bool) -> Result<(), Error> {

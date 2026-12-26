@@ -17,6 +17,8 @@ pub struct Config {
     pub bluetooth: Bluetooth,
     pub wireless: Wireless,
     pub policy: Policy,
+    pub vehicle: Vehicle,
+    pub navigation: Navigation,
     pub capture: Capture,
     pub history: History,
     pub device_name: String,
@@ -34,6 +36,8 @@ impl Default for Config {
             bluetooth: Bluetooth::default(),
             wireless: Wireless::default(),
             policy: Policy::default(),
+            vehicle: Vehicle::default(),
+            navigation: Navigation::default(),
             capture: Capture::default(),
             history: History::default(),
             device_name: String::new(),
@@ -227,6 +231,52 @@ impl Default for Policy {
     }
 }
 
+/// Who may read position and movement of the car.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LocationAccess {
+    /// The user is asked once per application.
+    #[default]
+    Ask,
+    /// Every program of the user.
+    Allow,
+    /// Nobody.
+    Deny,
+}
+
+/// Values of the car for applications (`org.linauto.Vehicle1`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Vehicle {
+    pub location: LocationAccess,
+}
+
+/// The messages a car gets for its instrument cluster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClusterMessages {
+    #[default]
+    Both,
+    /// One turn and the distance to it (older cars).
+    Turn,
+    /// Steps with lanes, distances and the time of arrival.
+    State,
+}
+
+/// Turns in the instrument cluster of the car (`org.linauto.Navigation1`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Navigation {
+    pub enabled: bool,
+    pub messages: ClusterMessages,
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self { enabled: true, messages: ClusterMessages::Both }
+    }
+}
+
 /// Text file with the log lines from info level up, kept across restarts.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -341,7 +391,7 @@ impl MediaChoice {
     }
 }
 
-fn config_home() -> PathBuf {
+pub fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))

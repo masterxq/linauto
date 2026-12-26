@@ -117,6 +117,24 @@ require_unlock = false
 # Keep projecting while the phone is locked.
 project_while_locked = true
 
+# Applications can read what the car measures (org.linauto.Vehicle1), see
+# docs/navigation-apps.
+[vehicle]
+# Position and movement of the car:
+# ask:   the user is asked once per application, with a notification on the
+#        phone; the answers are in ~/.config/linauto/vehicle-access.toml
+# allow: every program of the user
+# deny:  nobody
+location = "ask"
+
+# Turns of a navigation application in the instrument cluster of the car
+# (org.linauto.Navigation1).
+[navigation]
+enabled = true
+# both | turn (one turn and its distance, for older cars) | state (steps with
+# lanes, distances and the time of arrival)
+messages = "both"
+
 [history]
 # Text file with what the journal shows from info level up: cars, video
 # modes, the way the pictures are made, every fallback and error, and a

@@ -1,0 +1,31 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+
+  org.linauto.Navigation1: turns of a navigation application in the
+  instrument cluster of the car. Session bus, bus name org.linauto.Session,
+  object /org/linauto/Session.
+  Documentation: docs/navigation-apps/guidance.md
+-->
+<node>
+  <interface name="org.linauto.Navigation1">
+    <!-- Grows when something is added. -->
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+
+    <!-- Desktop entry of the application that guides, or empty. -->
+    <property name="ActiveGuide" type="s" access="read"/>
+
+    <!-- The connected car takes turns for its instrument cluster. -->
+    <property name="Cluster" type="b" access="read"/>
+
+    <!-- The caller guides from now on; one that guided before is told and
+         disconnected. Returns a stream socket for one JSON object per line
+         in both directions; closing it ends the guidance. -->
+    <method name="Guide">
+      <arg name="socket" type="h" direction="out"/>
+    </method>
+  </interface>
+</node>

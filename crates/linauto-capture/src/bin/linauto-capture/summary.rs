@@ -194,6 +194,15 @@ pub fn summarize(path: &Path, recs: &[Record], tail: Option<&str>) -> Vec<String
                                 ("gear", b.gear.len()),
                                 ("night-mode", b.night_mode.len()),
                                 ("driving-status", b.driving_status.len()),
+                                ("fuel", b.fuel.len()),
+                                ("light", b.light.len()),
+                                ("accelerometer", b.accelerometer.len()),
+                                ("gyroscope", b.gyroscope.len()),
+                                ("compass", b.compass.len()),
+                                ("dead-reckoning", b.dead_reckoning.len()),
+                                ("satellites", b.satellites.len()),
+                                ("odometer", b.odometer.len()),
+                                ("environment", b.environment.len()),
                             ] {
                                 if c > 0 {
                                     *sensors.entry(n).or_default() += c as u64;

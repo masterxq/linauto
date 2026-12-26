@@ -19,6 +19,7 @@ pulseaudio = []
 anyhow.workspace = true
 log.workspace = true
 serde.workspace = true
+serde_json = "1"
 toml.workspace = true
 tokio.workspace = true
 zbus.workspace = true

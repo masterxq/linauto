@@ -121,7 +121,7 @@ pub struct ServiceEntry {
     #[prost(message, optional, tag = "7")]
     pub radio: Option<Empty>,
     #[prost(message, optional, tag = "8")]
-    pub navigation_status: Option<Empty>,
+    pub navigation_status: Option<NavigationService>,
     #[prost(message, optional, tag = "9")]
     pub playback_status: Option<Empty>,
     #[prost(message, optional, tag = "10")]
@@ -140,6 +140,19 @@ pub struct ServiceEntry {
 pub struct SensorService {
     #[prost(message, repeated, tag = "1")]
     pub sensors: Vec<SensorEntry>,
+    /// See [`crate::ids::location_source`].
+    #[prost(uint32, optional, tag = "2")]
+    pub location_source: Option<u32>,
+}
+
+/// The instrument cluster shows turns.
+#[derive(Clone, PartialEq, Message)]
+pub struct NavigationService {
+    #[prost(int32, optional, tag = "1")]
+    pub min_interval_ms: Option<i32>,
+    /// See [`crate::ids::cluster_type`].
+    #[prost(int32, optional, tag = "2")]
+    pub cluster_type: Option<i32>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -509,8 +522,12 @@ pub struct SensorRequest {
 pub struct SensorBatch {
     #[prost(message, repeated, tag = "1")]
     pub location: Vec<LocationSample>,
+    #[prost(message, repeated, tag = "2")]
+    pub compass: Vec<CompassSample>,
     #[prost(message, repeated, tag = "3")]
     pub speed: Vec<SpeedSample>,
+    #[prost(message, repeated, tag = "5")]
+    pub odometer: Vec<OdometerSample>,
     #[prost(message, repeated, tag = "6")]
     pub fuel: Vec<FuelSample>,
     #[prost(message, repeated, tag = "7")]
@@ -519,8 +536,29 @@ pub struct SensorBatch {
     pub gear: Vec<IntSample>,
     #[prost(message, repeated, tag = "10")]
     pub night_mode: Vec<NightModeSample>,
+    #[prost(message, repeated, tag = "11")]
+    pub environment: Vec<EnvironmentSample>,
     #[prost(message, repeated, tag = "13")]
     pub driving_status: Vec<IntSample>,
+    #[prost(message, repeated, tag = "14")]
+    pub dead_reckoning: Vec<DeadReckoningSample>,
+    #[prost(message, repeated, tag = "17")]
+    pub light: Vec<LightSample>,
+    #[prost(message, repeated, tag = "19")]
+    pub accelerometer: Vec<AxesSample>,
+    #[prost(message, repeated, tag = "20")]
+    pub gyroscope: Vec<AxesSample>,
+    #[prost(message, repeated, tag = "21")]
+    pub satellites: Vec<SatellitesSample>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SensorFailure {
+    #[prost(int32, required, tag = "1")]
+    pub sensor_type: i32,
+    /// See [`crate::ids::sensor_error`].
+    #[prost(int32, required, tag = "2")]
+    pub error: i32,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -543,6 +581,73 @@ pub struct LocationSample {
 pub struct SpeedSample {
     #[prost(int32, required, tag = "1")]
     pub speed_e3: i32,
+}
+
+/// Bearing, pitch and roll in 1e-6 degrees.
+#[derive(Clone, PartialEq, Message)]
+pub struct CompassSample {
+    #[prost(int32, required, tag = "1")]
+    pub bearing_e6: i32,
+    #[prost(int32, optional, tag = "2")]
+    pub pitch_e6: Option<i32>,
+    #[prost(int32, optional, tag = "3")]
+    pub roll_e6: Option<i32>,
+}
+
+/// Distances in 0.1 km.
+#[derive(Clone, PartialEq, Message)]
+pub struct OdometerSample {
+    #[prost(int32, required, tag = "1")]
+    pub total_e1: i32,
+    #[prost(int32, optional, tag = "2")]
+    pub trip_e1: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct EnvironmentSample {
+    #[prost(int32, optional, tag = "1")]
+    pub temperature_e3: Option<i32>,
+}
+
+/// Steering angle in 0.1 degrees, wheel speeds in mm/s.
+#[derive(Clone, PartialEq, Message)]
+pub struct DeadReckoningSample {
+    #[prost(int32, optional, tag = "1")]
+    pub steering_angle_e1: Option<i32>,
+    #[prost(int32, repeated, packed = "false", tag = "2")]
+    pub wheel_speed_e3: Vec<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct LightSample {
+    /// See [`crate::ids::head_light`].
+    #[prost(int32, optional, tag = "1")]
+    pub head_light: Option<i32>,
+    /// See [`crate::ids::turn_indicator`].
+    #[prost(int32, optional, tag = "2")]
+    pub turn_indicator: Option<i32>,
+    #[prost(bool, optional, tag = "3")]
+    pub hazard: Option<bool>,
+}
+
+/// Acceleration in 1e-3 m/s2 or rotation in 1e-3 rad/s.
+#[derive(Clone, Copy, PartialEq, Eq, Message)]
+pub struct AxesSample {
+    #[prost(int32, optional, tag = "1")]
+    pub x_e3: Option<i32>,
+    #[prost(int32, optional, tag = "2")]
+    pub y_e3: Option<i32>,
+    #[prost(int32, optional, tag = "3")]
+    pub z_e3: Option<i32>,
+}
+
+/// Number of satellites; what the car tells about each is not read.
+#[derive(Clone, PartialEq, Message)]
+pub struct SatellitesSample {
+    #[prost(int32, required, tag = "1")]
+    pub in_use: i32,
+    #[prost(int32, optional, tag = "2")]
+    pub in_view: Option<i32>,
 }
 
 /// Fuel level, or the charge of an electric car.
@@ -574,6 +679,151 @@ pub struct IntSample {
 pub struct NightModeSample {
     #[prost(bool, optional, tag = "1")]
     pub night: Option<bool>,
+}
+
+// ------------------------------------------------------------- navigation
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavStatus {
+    /// See [`crate::ids::navigation_status`].
+    #[prost(int32, required, tag = "1")]
+    pub status: i32,
+}
+
+/// Older form of the next manoeuvre.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavTurn {
+    #[prost(string, required, tag = "1")]
+    pub road: String,
+    /// See [`crate::ids::turn_side`].
+    #[prost(int32, optional, tag = "2")]
+    pub side: Option<i32>,
+    /// See [`crate::ids::turn_event`].
+    #[prost(int32, optional, tag = "3")]
+    pub event: Option<i32>,
+    /// Exit of a roundabout, counted from 1.
+    #[prost(int32, optional, tag = "5")]
+    pub exit_number: Option<i32>,
+    #[prost(int32, optional, tag = "6")]
+    pub exit_angle: Option<i32>,
+}
+
+/// Older form of the distance to the next manoeuvre.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavTurnDistance {
+    #[prost(int32, required, tag = "1")]
+    pub meters: i32,
+    #[prost(int32, required, tag = "2")]
+    pub seconds: i32,
+    #[prost(int32, optional, tag = "3")]
+    pub display_e3: Option<i32>,
+    /// See [`crate::ids::distance_unit`].
+    #[prost(int32, optional, tag = "4")]
+    pub display_unit: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavState {
+    #[prost(message, repeated, tag = "1")]
+    pub steps: Vec<NavStep>,
+    #[prost(message, repeated, tag = "2")]
+    pub destinations: Vec<NavDestination>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavStep {
+    #[prost(message, optional, tag = "1")]
+    pub maneuver: Option<NavManeuver>,
+    #[prost(message, optional, tag = "2")]
+    pub road: Option<NavRoad>,
+    #[prost(message, repeated, tag = "3")]
+    pub lanes: Vec<NavLane>,
+    #[prost(message, optional, tag = "4")]
+    pub cue: Option<NavCue>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavManeuver {
+    /// See [`crate::ids::maneuver`].
+    #[prost(int32, optional, tag = "1")]
+    pub kind: Option<i32>,
+    #[prost(int32, optional, tag = "2")]
+    pub exit_number: Option<i32>,
+    #[prost(int32, optional, tag = "3")]
+    pub exit_angle: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavRoad {
+    #[prost(string, optional, tag = "1")]
+    pub name: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavLane {
+    #[prost(message, repeated, tag = "1")]
+    pub directions: Vec<NavLaneDirection>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavLaneDirection {
+    /// See [`crate::ids::lane_shape`].
+    #[prost(int32, optional, tag = "1")]
+    pub shape: Option<i32>,
+    #[prost(bool, optional, tag = "2")]
+    pub highlighted: Option<bool>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavCue {
+    #[prost(string, repeated, tag = "1")]
+    pub texts: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavDestination {
+    #[prost(string, optional, tag = "1")]
+    pub address: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavPosition {
+    #[prost(message, optional, tag = "1")]
+    pub step: Option<NavStepDistance>,
+    #[prost(message, repeated, tag = "2")]
+    pub destinations: Vec<NavDestinationDistance>,
+    #[prost(message, optional, tag = "3")]
+    pub road: Option<NavRoad>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavStepDistance {
+    #[prost(message, optional, tag = "1")]
+    pub distance: Option<NavDistance>,
+    #[prost(int64, optional, tag = "2")]
+    pub seconds: Option<i64>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavDestinationDistance {
+    #[prost(message, optional, tag = "1")]
+    pub distance: Option<NavDistance>,
+    /// Time of arrival as text.
+    #[prost(string, optional, tag = "2")]
+    pub arrival: Option<String>,
+    #[prost(int64, optional, tag = "3")]
+    pub seconds: Option<i64>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct NavDistance {
+    #[prost(int32, optional, tag = "1")]
+    pub meters: Option<i32>,
+    #[prost(string, optional, tag = "2")]
+    pub display: Option<String>,
+    /// See [`crate::ids::distance_unit`].
+    #[prost(int32, optional, tag = "3")]
+    pub unit: Option<i32>,
 }
 
 /// Decodes a message body, mapping errors to [`crate::Error`].

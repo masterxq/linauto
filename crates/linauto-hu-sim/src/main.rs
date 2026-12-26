@@ -14,9 +14,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use linauto_protocol::ids::{self, byebye, touch_action};
+use linauto_protocol::messages::{BoolSample, IntSample, LightSample, SensorBatch, SpeedSample};
 use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
 use linauto_protocol::tls::{PeerVerify, TlsConfig};
 
+mod cluster;
+mod drive;
 mod usb;
 
 enum Conn {
@@ -60,6 +63,14 @@ enum Action {
     Native(bool),
     /// Charge or fuel level in percent and range in kilometres; the sensor is then offered.
     Fuel(i32, i32),
+    /// Values of other sensors.
+    Sensors(Box<SensorBatch>),
+    /// The state of a sensor, see [`ids::sensor_error`].
+    SensorError(i32, i32),
+    /// The navigation of the car (true) or that of the phone guides.
+    NavFocus(bool),
+    /// The car wants navigation messages, or none for now.
+    NavWanted(bool),
     /// The driver speaks: a WAV or raw file, 16 kHz mono 16 bit, into the
     /// microphone, once it is open.
     Say(PathBuf),
@@ -89,6 +100,25 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
             let (level, range) = arg.split_once(',').context("fuel needs PERCENT,KM")?;
             Action::Fuel(level.parse()?, range.parse()?)
         }
+        "speed" => Action::Sensors(Box::new(SensorBatch { speed: vec![SpeedSample { speed_e3: (arg.parse::<f64>()? * 1e3) as i32 }], ..Default::default() })),
+        "gear" => Action::Sensors(Box::new(SensorBatch { gear: vec![IntSample { value: arg.parse()? }], ..Default::default() })),
+        "brake" => Action::Sensors(Box::new(SensorBatch { parking_brake: vec![BoolSample { value: arg == "on" }], ..Default::default() })),
+        "indicator" => {
+            use ids::turn_indicator::*;
+            let turn = match arg {
+                "none" => NONE,
+                "left" => LEFT,
+                "right" => RIGHT,
+                _ => anyhow::bail!("indicator needs none, left or right"),
+            };
+            Action::Sensors(Box::new(SensorBatch { light: vec![LightSample { head_light: None, turn_indicator: Some(turn), hazard: None }], ..Default::default() }))
+        }
+        "sensor-error" => {
+            let (sensor, state) = arg.split_once(',').context("sensor-error needs TYPE,STATE")?;
+            Action::SensorError(sensor.parse()?, state.parse()?)
+        }
+        "nav-focus" => Action::NavFocus(arg == "car"),
+        "nav-wanted" => Action::NavWanted(arg == "1" || arg == "on"),
         "driving" => Action::Driving(arg.parse()?),
         "focus" => Action::Focus(arg.parse()?),
         "native" => Action::Native(arg == "1" || arg == "on"),
@@ -119,6 +149,13 @@ fn main() -> Result<()> {
     let mut bt_paired = false;
     let mut night_silent = false;
     let mut bt_auth_file: Option<PathBuf> = None;
+    let mut sensors: Option<Vec<i32>> = None;
+    let mut driving = false;
+    let mut start = (0.5, 0.5);
+    let mut tunnel = false;
+    let mut imu_rate = 25.0;
+    let mut with_cluster = true;
+    let mut dead_reckoned = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -148,6 +185,20 @@ fn main() -> Result<()> {
             "--bluetooth" => bluetooth = Some(v()?),
             "--bt-paired" => bt_paired = true,
             "--night-silent" => night_silent = true,
+            "--sensors" => sensors = Some(v()?.split(',').map(|t| t.trim().parse()).collect::<Result<_, _>>().context("--sensors takes numbers")?),
+            "--drive" => driving = true,
+            "--drive-start" => {
+                let s = v()?;
+                let (lat, lon) = s.split_once(',').context("--drive-start takes LATITUDE,LONGITUDE")?;
+                start = (lat.parse()?, lon.parse()?);
+            }
+            "--tunnel" => tunnel = true,
+            "--imu-rate" => {
+                imu_rate = v()?.parse()?;
+                anyhow::ensure!((1.0..=100.0).contains(&imu_rate), "--imu-rate takes 1 to 100");
+            }
+            "--dead-reckoned" => dead_reckoned = true,
+            "--no-cluster" => with_cluster = false,
             "--bt-auth-file" => bt_auth_file = Some(v()?.into()),
             "--version" => {
                 let s = v()?;
@@ -161,11 +212,20 @@ fn main() -> Result<()> {
                      \x20      [--audio-dir DIR] [--no-tone] [--at SECONDS:ACTION[:ARG]]... [--mute] [--reset-at SECONDS]\n\
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
+                     \x20      [--sensors TYPE,...] [--drive [--drive-start LAT,LON] [--tunnel] [--imu-rate HERTZ]]\n\
+                     \x20      [--dead-reckoned] [--no-cluster]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
                      actions: tap:X,Y key:CODE night:on|off position:LAT,LON fuel:PERCENT,KM driving:BITS focus:STATE native:on|off bye\n\
                      \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
+                     \x20        speed:M/S gear:CODE brake:on|off indicator:none|left|right sensor-error:TYPE,STATE\n\
+                     \x20        nav-focus:car|phone (who guides) nav-wanted:on|off\n\
+                     --sensors: sensor types the car offers; others are refused. Sensors the phone does not ask for are not sent\n\
+                     --drive: drives round a block, starting at sea unless --drive-start is given; offers 1,3,7,8,10,13,19,20,21\n\
+                     \x20 unless --sensors is given (17: lights with the turn indicator); --tunnel: no position on a part of the way\n\
+                     --dead-reckoned: the car says that its position goes on without satellites\n\
+                     --no-cluster: the car does not take turns for an instrument cluster\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
                      --reset-at: USB only, reset the port at this time if still connected, then end\n\
                      --night-silent: night mode is offered but only reported by night: actions\n\
@@ -232,9 +292,23 @@ fn main() -> Result<()> {
     hc.bluetooth = bluetooth.map(|a| (a, vec![ids::pairing_method::NUMERIC_COMPARISON, ids::pairing_method::PIN]));
     hc.bluetooth_paired = bt_paired;
     hc.night_silent = night_silent;
+    if let Some(s) = sensors {
+        hc.sensors = s;
+    } else if driving {
+        hc.sensors = drive::SENSORS.to_vec();
+    }
+    if dead_reckoned {
+        hc.location_source = ids::location_source::DEAD_RECKONED;
+    }
+    if !with_cluster {
+        hc.navigation = None;
+    }
     if script.iter().any(|(_, a)| matches!(a, Action::Fuel(..))) {
         hc.sensors.push(ids::sensor_type::FUEL);
     }
+    let mut drive = driving.then(|| drive::Drive::new(start, tunnel, imu_rate));
+    let mut cluster = cluster::Cluster::default();
+    let mut cluster_text = (String::new(), String::new());
     let mut bt_auth_wanted = false;
     let mut hu = HeadUnit::new(hc)?;
     hu.start()?;
@@ -314,8 +388,22 @@ fn main() -> Result<()> {
                         log::info!("Bluetooth pairing requested, method {method}; answered paired={bt_paired}");
                         bt_auth_wanted = !bt_paired;
                     }
+                    nav if cluster.take(nav) => {}
                     other => log::info!("{other:?}"),
                 }
+            }
+        }
+        let text = (cluster.text(), cluster.old_text());
+        if n > 0 && text != cluster_text && !(cluster_text.0.is_empty() && text.0 == "no guidance") {
+            log::info!("cluster: {}", text.0);
+            if !text.1.is_empty() && text.1 != cluster_text.1 {
+                log::info!("cluster (older messages): {}", text.1);
+            }
+            cluster_text = text;
+        }
+        if let Some(d) = drive.as_mut() {
+            for batch in d.advance(t0.elapsed().as_secs_f64(), |s| hu.sensor_requested(s)) {
+                hu.send_sensors(&batch)?;
             }
         }
         // 20 ms at 16 kHz mono while the microphone is open: a 440 Hz tone,
@@ -357,6 +445,10 @@ fn main() -> Result<()> {
                 Action::Night(n) => hu.send_night_mode(n)?,
                 Action::Position(lat, lon) => hu.send_position(lat, lon)?,
                 Action::Fuel(p, km) => hu.send_fuel(p, km)?,
+                Action::Sensors(b) => hu.send_sensors(&b)?,
+                Action::SensorError(s, e) => hu.send_sensor_error(s, e)?,
+                Action::NavFocus(car) => hu.send_nav_focus(if car { ids::nav_focus::NATIVE } else { ids::nav_focus::PROJECTED })?,
+                Action::NavWanted(w) => hu.send_navigation_wanted(w)?,
                 Action::Driving(d) => hu.send_driving_status(d)?,
                 Action::Focus(f) => hu.send_audio_focus(f)?,
                 Action::Native(n) => hu.send_video_focus(n)?,

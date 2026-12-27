@@ -510,7 +510,7 @@ Item {
                             separator: !!line.entry.separator && !list.route
                             route: list.route
                             routeFirst: line.index === 0
-                            routeLast: line.index === rows.count - 1
+                            routeLast: line.index === lines.count - 1
                             lifted: line.lifted
                             movable: !!list.c.move && !!rowData.movable && list.movables > 1
                             onLift: y => list.lift(line.index, y)

@@ -12,12 +12,16 @@
 class TemplateRows : public QAbstractListModel
 {
     Q_OBJECT
+    /// After every single change; the count of a view tells only of those
+    /// that are left at the end.
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
     enum Roles { EntryRole = Qt::UserRole + 1 };
 
-    using QAbstractListModel::QAbstractListModel;
 
+    explicit TemplateRows(QObject *parent = nullptr);
+    int count() const { return rowCount(); }
     int rowCount(const QModelIndex &parent = {}) const override;
     /// entry: {header: true, title} or {header: false, separator, row} or
     /// {header: false, tiles, columns}.
@@ -49,6 +53,9 @@ public:
     /// Names a line as long as it is there, whatever its position.
     Q_INVOKABLE QString key(int line) const;
     Q_INVOKABLE int indexOf(const QString &key) const;
+
+Q_SIGNALS:
+    void countChanged();
 
 private:
     struct Line {

@@ -4,6 +4,15 @@
 #include <QSet>
 #include <algorithm>
 
+TemplateRows::TemplateRows(QObject *parent)
+    : QAbstractListModel(parent)
+{
+    connect(this, &TemplateRows::rowsInserted, this, &TemplateRows::countChanged);
+    connect(this, &TemplateRows::rowsRemoved, this, &TemplateRows::countChanged);
+    connect(this, &TemplateRows::rowsMoved, this, &TemplateRows::countChanged);
+    connect(this, &TemplateRows::modelReset, this, &TemplateRows::countChanged);
+}
+
 int TemplateRows::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : int(m_lines.size());

@@ -123,7 +123,12 @@ public:
             RouteTemplate t(u"Way"_s);
             t.move(u"move"_s);
             t.add(Row(u"here"_s, u"Your position"_s).text(u"16:10"_s).icon(u"compass"_s).role(u"start"_s));
+            const auto gone = [&](qsizetype i) {
+                if (!removed.isEmpty() && removedAt == i)
+                    t.add(Row(u"gone"_s, {}).text(removed + u" removed"_s).icon(u"mark-location"_s).addAction(Action(u"undo"_s, u"Undo"_s)));
+            };
             for (qsizetype i = 0; i < stops.size(); ++i) {
+                gone(i);
                 const bool end = i == stops.size() - 1;
                 Row row(stops[i].id, stops[i].name);
                 row.text(u"16:%1 · %2 km"_s.arg(20 + 5 * i).arg(13 * (i + 1))).icon(stops[i].icon).role(end ? u"end"_s : u"stop"_s).movable();
@@ -131,8 +136,7 @@ public:
                     row.addAction(Action(u"remove"_s, u"Remove"_s).icon(u"window-close"_s));
                 t.add(row);
             }
-            if (!removed.isEmpty())
-                t.add(Row(u"gone"_s, {}).text(removed + u" removed"_s).icon(u"mark-location"_s).addAction(Action(u"undo"_s, u"Undo"_s)));
+            gone(stops.size());
             return t;
         }
         if (path.startsWith(u"/near/") || path == u"/search") {
@@ -160,6 +164,7 @@ public:
         return t;
     }
     QString removed;
+    qsizetype removedAt = 0;
 
     Q_INVOKABLE QObject *open(const QString &, const QString &path)
     {
@@ -223,8 +228,10 @@ void Screen::activate(const QString &action, const QString &row, const QVariant 
     apps->actions << action + u':' + row;
     if (action == u"remove") {
         for (qsizetype i = 0; i < apps->stops.size(); ++i)
-            if (apps->stops[i].id == row)
+            if (apps->stops[i].id == row) {
                 apps->removed = apps->stops.takeAt(i).name;
+                apps->removedAt = i;
+            }
         apps->reload();
     } else if (action == u"add") {
         apps->stops.insert(0, {u"new"_s, u"Restaurant"_s, u"food"_s});
@@ -402,6 +409,16 @@ class MapTest : public QObject
         auto out = all([](QQuickItem *i) { return i->property("modelData").isValid() && i->property("on").isValid() && i->height() > 20; });
         return out;
     }
+    /// The line begins at the first row and ends at the last.
+    void wayEnds()
+    {
+        auto rows = all([](QQuickItem *i) { return is(i, "TemplateRow_"); });
+        std::sort(rows.begin(), rows.end(), [this](QQuickItem *a, QQuickItem *b) { return rect(a).y() < rect(b).y(); });
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            QCOMPARE(rows[i]->property("routeFirst").toBool(), i == 0);
+            QCOMPARE(rows[i]->property("routeLast").toBool(), i == rows.size() - 1);
+        }
+    }
     /// Names of the rows from top to bottom.
     QStringList shownRows()
     {
@@ -520,6 +537,8 @@ private Q_SLOTS:
         const QRectF h = rect(handles().first());
         tap(QPointF(h.right() + 50, h.center().y()));
         QCOMPARE(m_apps->actions, QStringList{u"remove:park"_s});
+        QCOMPARE(shownRows(), (QStringList{u"here"_s, u"gone"_s, u"aral"_s, u"home"_s}));
+        wayEnds();
         shot(u"6-entfernt"_s);
         tap(text(u"Undo"_s));
         QCOMPARE(m_apps->actions.last(), u"undo:gone"_s);
@@ -758,6 +777,7 @@ private Q_SLOTS:
                     break;
                 }
         QCOMPARE(m_apps->paths(), (QStringList{u"/"_s, u"/way"_s}));
+        wayEnds();
         const QStringList now = shownRows(), wanted = QStringList{u"here"_s} + m_apps->order();
         QCOMPARE(now.mid(0, wanted.size()), wanted);
     }

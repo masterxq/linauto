@@ -2,7 +2,7 @@
 # liblinauto-car: application side of org.linauto.CarApp1 for Qt applications.
 # Builds on its own or as part of the linauto user interface.
 cmake_minimum_required(VERSION 3.22)
-project(linauto-car VERSION 1.4.0 LANGUAGES CXX)
+project(linauto-car VERSION 1.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

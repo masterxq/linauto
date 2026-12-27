@@ -174,6 +174,7 @@ private:
     QStringList m_pending;
     bool m_pendingAll = false;
     bool m_flushQueued = false;
+    void flushInvalidated();
     QDBusConnection m_bus{QString()};
     QDBusServiceWatcher *m_watcher = nullptr;
 };

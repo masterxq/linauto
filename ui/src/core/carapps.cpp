@@ -163,6 +163,9 @@ CarAppClient::CarAppClient(const CarAppInfo &info, CarApps *apps)
             m_cacheOrder.clear();
             setState(Inactive);
         }
+        // It is there again: worth another Hello.
+        if (!newOwner.isEmpty() && m_state == Failed)
+            setState(Inactive);
         Q_EMIT ownerChanged(!newOwner.isEmpty());
     });
     // The bus delivers the signal only from the current owner of the name.
@@ -177,7 +180,6 @@ CarAppClient::CarAppClient(const CarAppInfo &info, CarApps *apps)
         goodbye();
     });
     m_invalidateTimer.setSingleShot(true);
-    m_invalidateTimer.setInterval(MergeMs);
     connect(&m_invalidateTimer, &QTimer::timeout, this, &CarAppClient::flushInvalidated);
 }
 
@@ -357,14 +359,17 @@ void CarAppClient::onInvalidated(const QStringList &paths)
                 m_invalidPaths.insert(path);
         }
     }
+    // The first one after a quiet time counts at once, those right after it
+    // together: what was looked for is not kept waiting.
     if (!m_invalidateTimer.isActive())
-        m_invalidateTimer.start();
+        m_invalidateTimer.start(m_lastInvalidated.isValid() ? int(qBound(qint64(0), MergeMs - m_lastInvalidated.elapsed(), qint64(MergeMs))) : 0);
 }
 
 void CarAppClient::flushInvalidated()
 {
     if (!m_invalidAll && m_invalidPaths.isEmpty())
         return;
+    m_lastInvalidated.start();
     const QStringList paths = m_invalidAll ? QStringList() : QStringList(m_invalidPaths.cbegin(), m_invalidPaths.cend());
     m_invalidAll = false;
     m_invalidPaths.clear();
@@ -471,7 +476,7 @@ void CarScreen::setError(const QString &error)
 
 void CarScreen::refresh()
 {
-    m_lastFetch.invalidate();
+    m_fetches.clear();
     fetch();
 }
 
@@ -484,16 +489,19 @@ void CarScreen::fetch()
         return;
     }
     // At most 4 templates a second per screen.
-    if (m_lastFetch.isValid() && m_lastFetch.elapsed() < 250) {
+    const qint64 now = QDeadlineTimer::current().deadline();
+    while (!m_fetches.isEmpty() && now - m_fetches.first() >= 1000)
+        m_fetches.removeFirst();
+    if (m_fetches.size() >= 4) {
         if (!m_rateTimer.isActive())
-            m_rateTimer.start(int(250 - m_lastFetch.elapsed()));
+            m_rateTimer.start(int(1000 - (now - m_fetches.first())));
         return;
     }
     m_dirty = false;
     m_loading = true;
     m_slow = false;
     m_slowTimer.start();
-    m_lastFetch.start();
+    m_fetches << now;
     const quint64 generation = ++m_generation;
     Q_EMIT stateChanged();
     QPointer<CarScreen> self(this);

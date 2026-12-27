@@ -166,14 +166,22 @@ void CarAppService::invalidate(const QStringList &paths)
     if (m_flushQueued)
         return;
     m_flushQueued = true;
-    QTimer::singleShot(100, this, [this] {
+    QTimer::singleShot(0, this, &CarAppService::flushInvalidated);
+}
+
+/// The first change after a quiet time goes out at once, those of the next
+/// 100 ms together.
+void CarAppService::flushInvalidated()
+{
+    if (!hostConnected() || (!m_pendingAll && m_pending.isEmpty())) {
         m_flushQueued = false;
-        if (!hostConnected())
-            return;
-        Q_EMIT Invalidated(m_pendingAll ? QStringList() : m_pending);
-        m_pending.clear();
-        m_pendingAll = false;
-    });
+        return;
+    }
+    const QStringList paths = m_pendingAll ? QStringList() : m_pending;
+    m_pending.clear();
+    m_pendingAll = false;
+    QTimer::singleShot(100, this, &CarAppService::flushInvalidated);
+    Q_EMIT Invalidated(paths);
 }
 
 void CarAppService::fail(const QString &errorName, const QString &message)

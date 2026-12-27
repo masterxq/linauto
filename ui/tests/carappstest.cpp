@@ -800,6 +800,67 @@ private Q_SLOTS:
         m_apps->close(s);
     }
 
+    /// What was looked for: one change is fetched at once, many of them
+    /// at most four times a second.
+    void changesAreFetchedAtOnce()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QTest::qWait(1100);
+        for (int i = 0; i < 2; ++i) {
+            const int before = m_app->screens;
+            QElapsedTimer t;
+            t.start();
+            Q_EMIT m_app->Invalidated({QStringLiteral("/")});
+            QTRY_VERIFY_WITH_TIMEOUT(m_app->screens > before, 1000);
+            QVERIFY2(t.elapsed() < 120, qPrintable(QString::number(t.elapsed())));
+            QTest::qWait(300);
+        }
+        QTest::qWait(1100);
+        const int before = m_app->screens;
+        QElapsedTimer t;
+        t.start();
+        int last = 0;
+        while (t.elapsed() < 2000) {
+            m_app->rows = 20;
+            m_app->value = QString::number(++last);
+            Q_EMIT m_app->Invalidated({QStringLiteral("/")});
+            QTest::qWait(30);
+        }
+        QVERIFY2(m_app->screens - before <= 10, qPrintable(QString::number(m_app->screens - before)));
+        QVERIFY2(m_app->screens - before >= 6, qPrintable(QString::number(m_app->screens - before)));
+        // The last change is not lost.
+        QTRY_VERIFY(!s->sections().isEmpty());
+        QTRY_COMPARE(s->sections().value(0).toMap().value(QStringLiteral("rows")).toList().value(0).toMap().value(QStringLiteral("text")).toList().value(0).toString(), m_app->value);
+        m_apps->close(s);
+    }
+
+    /// The same through the library: the first goes out at once, the next
+    /// ones together.
+    void libraryMergesChanges()
+    {
+        CarScreen *s = openRoot();
+        QTRY_COMPARE(s->type(), QStringLiteral("list"));
+        QTest::qWait(300);
+        QSignalSpy sent(m_app, &CarAppService::Invalidated);
+        m_app->invalidate({QStringLiteral("/a")});
+        m_app->invalidate({QStringLiteral("/b")});
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, 50);
+        QCOMPARE(sent.first().first().toStringList(), (QStringList{QStringLiteral("/a"), QStringLiteral("/b")}));
+        m_app->invalidate({QStringLiteral("/c")});
+        m_app->invalidate({QStringLiteral("/c")});
+        m_app->invalidate({QStringLiteral("/d")});
+        QTest::qWait(30);
+        QCOMPARE(sent.size(), 1);
+        QTRY_COMPARE(sent.size(), 2);
+        QCOMPARE(sent.last().first().toStringList(), (QStringList{QStringLiteral("/c"), QStringLiteral("/d")}));
+        QTest::qWait(250);
+        QCOMPARE(sent.size(), 2);
+        m_app->invalidate({QStringLiteral("/e")});
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 3, 50);
+        m_apps->close(s);
+    }
+
     void floodOfInvalidations()
     {
         CarScreen *s = openRoot();
@@ -835,12 +896,15 @@ private Q_SLOTS:
     {
         CarScreen *s = openRoot();
         QTRY_COMPARE(s->type(), QStringLiteral("list"));
-        m_appBus.unregisterService(AppBus);
-        QTRY_COMPARE(m_apps->client(AppId)->state(), CarAppClient::Inactive);
-        // Back on the bus: the next fetch says Hello again.
+        CarAppClient *c = m_apps->client(AppId);
         m_app->lastHello.clear();
+        m_appBus.unregisterService(AppBus);
+        // The screen is shown: the host tries to start it at once, in vain.
+        QTRY_COMPARE(c->state(), CarAppClient::Failed);
+        // Back on the bus: Hello again and the screen, without a tap.
+        const int before = m_app->screens;
         QVERIFY(m_appBus.registerService(AppBus));
-        s->refresh();
+        QTRY_VERIFY(m_app->screens > before);
         QTRY_VERIFY(!m_app->lastHello.isEmpty());
         QTRY_COMPARE(m_apps->client(AppId)->state(), CarAppClient::Ready);
         m_apps->close(s);

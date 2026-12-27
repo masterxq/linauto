@@ -75,7 +75,7 @@ sequenceDiagram
   shows a loading indicator, after the limit an error with "Try again". An application that did not
   answer gets no automatic refreshes until it answers again.
 - At most 8 calls per application are in flight; more fail at once.
-- `Invalidated` is merged over 250 ms; an application sending more than 50 a second is not listened to for
+- The first `Invalidated` after a quiet time counts at once, those that follow are merged over 250 ms; an application sending more than 50 a second is not listened to for
   10 s. Only signals from the current owner of the bus name count.
 - Templates are checked before they reach the user interface: known keys only, texts without control and
   direction override characters and cut to their limits, at most the documented number of rows, actions,

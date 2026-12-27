@@ -19,7 +19,6 @@ class TemplateRows : public QAbstractListModel
 public:
     enum Roles { EntryRole = Qt::UserRole + 1 };
 
-
     explicit TemplateRows(QObject *parent = nullptr);
     int count() const { return rowCount(); }
     int rowCount(const QModelIndex &parent = {}) const override;

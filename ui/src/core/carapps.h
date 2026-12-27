@@ -5,6 +5,7 @@
 
 #include <QAbstractListModel>
 #include <QDBusMessage>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
@@ -128,6 +129,7 @@ private:
     QDBusServiceWatcher *m_watcher;
     QTimer m_idle;
     QTimer m_invalidateTimer;
+    QElapsedTimer m_lastInvalidated;
     QSet<QString> m_invalidPaths;
     bool m_invalidAll = false;
     QElapsedTimer m_floodWindow;
@@ -276,7 +278,8 @@ private:
     QTimer m_slowTimer;
     QTimer m_busyTimer;
     QTimer m_rateTimer;
-    QElapsedTimer m_lastFetch;
+    /// When the templates of the last second were fetched.
+    QList<qint64> m_fetches;
     quint64 m_generation = 0;
     // The template was asked for before the application knew of a move.
     quint64 m_moved = 0;

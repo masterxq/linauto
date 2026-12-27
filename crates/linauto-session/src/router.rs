@@ -26,6 +26,11 @@ const LEAD: Duration = Duration::from_millis(200);
 /// even if that is less than [`LEAD`].
 const LEAD_FLUSH: Duration = Duration::from_millis(100);
 
+/// Shortest time between two requests for the audio focus by the same
+/// stream. A car that refuses it, for example while a phone rings, would
+/// otherwise be asked again with every packet of samples.
+const FOCUS_RETRY: Duration = Duration::from_millis(500);
+
 struct Out {
     channel: u8,
     stream: i32,
@@ -37,6 +42,8 @@ struct Out {
     queue: VecDeque<Vec<u8>>,
     queued: usize,
     last_data: Option<Instant>,
+    /// Focus was asked for then and not granted since.
+    focus_asked: Option<Instant>,
     sent: u64,
 }
 
@@ -79,6 +86,7 @@ impl Router {
                 queue: VecDeque::new(),
                 queued: 0,
                 last_data: None,
+                focus_asked: None,
                 sent: 0,
             })
             .collect();
@@ -140,7 +148,8 @@ impl Router {
             match Self::focus_for(o.stream) {
                 Some(_) if has_focus(self.focus) => self.start(phone, channel)?,
                 Some(req) => {
-                    if self.requested.is_none() {
+                    if self.requested.is_none() && o.focus_asked.is_none_or(|t| t.elapsed() >= FOCUS_RETRY) {
+                        o.focus_asked = Some(Instant::now());
                         log::info!("requesting audio focus {req} for channel {channel}");
                         phone.request_audio_focus(req)?;
                         self.requested = Some(req);
@@ -247,6 +256,7 @@ impl Router {
         }
         if has_focus(state) {
             self.suppressed = false;
+            self.outs.iter_mut().for_each(|o| o.focus_asked = None);
             // Start every stream that waited for the focus.
             let waiting: Vec<u8> = self.outs.iter().filter(|o| !o.started && o.ready && !o.queue.is_empty()).map(|o| o.channel).collect();
             for c in waiting {
@@ -314,5 +324,68 @@ impl Router {
             self.mic_open = self.mic_wanted;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use linauto_protocol::identity;
+    use linauto_protocol::phone::{Event, PhoneConfig};
+    use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent, CH_MEDIA_AUDIO};
+    use linauto_protocol::tls::{PeerVerify, TlsConfig};
+
+    /// Exchanges what is pending; returns the audio focus requests.
+    fn pump(phone: &mut PhoneSession, car: &mut HeadUnit, router: Option<&mut Router>) -> usize {
+        let (mut events, mut requests) = (Vec::new(), 0);
+        loop {
+            let (to_phone, to_car) = (car.take_output(), phone.take_output());
+            if to_phone.is_empty() && to_car.is_empty() {
+                break;
+            }
+            if !to_phone.is_empty() {
+                events.extend(phone.feed(&to_phone).unwrap());
+            }
+            if !to_car.is_empty() {
+                requests += car.feed(&to_car).unwrap().iter().filter(|e| matches!(e, SimEvent::AudioFocusRequested(_))).count();
+            }
+        }
+        if let Some(r) = router {
+            for e in events {
+                if let Event::AudioFocus { state, unsolicited } = e {
+                    r.on_focus(phone, state, unsolicited).unwrap();
+                }
+            }
+        }
+        requests
+    }
+
+    #[test]
+    fn refused_focus_is_not_asked_for_with_every_packet() {
+        let tls = |name: &str| {
+            let id = identity::create_self_signed(name, 1).unwrap();
+            let mut t = TlsConfig::new(id.cert_pem, id.key_pem);
+            t.verify = PeerVerify::None;
+            t
+        };
+        let mut phone = PhoneSession::new(PhoneConfig::new(tls("phone"))).unwrap();
+        let mut cfg = HeadUnitConfig::wide(tls("car"));
+        cfg.audio_refused = true;
+        let mut car = HeadUnit::new(cfg).unwrap();
+        car.start().unwrap();
+        pump(&mut phone, &mut car, None);
+        let mut r = Router::new(phone.services(), None, false, false);
+        r.on_ready(CH_MEDIA_AUDIO);
+        let mut packets = |n: usize| {
+            (0..n)
+                .map(|_| {
+                    r.on_pcm(&mut phone, CH_MEDIA_AUDIO, vec![0; 1920]).unwrap();
+                    pump(&mut phone, &mut car, Some(&mut r))
+                })
+                .sum::<usize>()
+        };
+        assert_eq!(packets(20), 1);
+        std::thread::sleep(FOCUS_RETRY);
+        assert_eq!(packets(20), 1);
     }
 }

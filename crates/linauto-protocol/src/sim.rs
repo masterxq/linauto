@@ -41,6 +41,8 @@ pub struct HeadUnitConfig {
     /// Night mode is offered, but not reported when the phone asks for it
     /// (as some cars do now and then).
     pub night_silent: bool,
+    /// Refuses the audio focus, as while a phone rings.
+    pub audio_refused: bool,
     /// What the position is made from, see [`ids::location_source`].
     pub location_source: u32,
     /// Navigation status service: shortest time between two messages in
@@ -79,6 +81,7 @@ impl HeadUnitConfig {
             bluetooth: None,
             bluetooth_paired: false,
             night_silent: false,
+            audio_refused: false,
             location_source: ids::location_source::RAW,
             navigation: Some((500, ids::cluster_type::ENUM)),
         }
@@ -289,7 +292,7 @@ impl HeadUnit {
             (0, control::AUDIO_FOCUS_REQUEST) => {
                 let r: AudioFocusRequest = decode(&m.payload)?;
                 ev.push(SimEvent::AudioFocusRequested(r.request));
-                let state = if r.request == ids::focus_request::RELEASE { ids::focus_state::LOSS } else { ids::focus_state::GAIN };
+                let state = if self.cfg.audio_refused || r.request == ids::focus_request::RELEASE { ids::focus_state::LOSS } else { ids::focus_state::GAIN };
                 self.send(0, control::AUDIO_FOCUS_NOTIFICATION, &AudioFocusNotification { state, unsolicited: Some(false) })?;
             }
             (0, control::NAV_FOCUS_REQUEST) => {

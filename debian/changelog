@@ -1,3 +1,18 @@
+linauto (0.19.4) unstable; urgency=medium
+
+  * Keys of the car for phone, media and navigation bring the projection back
+    when the car shows its own screen, and their page in front of an
+    application.
+  * A car that refuses the audio focus is asked again twice a second at most,
+    no longer with every packet of samples.
+  * The call of the phone appears on displays of the car that show calls, and
+    can be answered or refused there. Incoming calls stay hidden while "do not
+    disturb" is on, callers if the settings hide them.
+  * org.linauto.Vehicle1: the event "car" tells what the car runs on and its
+    charging inlets, for applications that choose charging stations.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sun, 27 Dec 2026 09:39:17 +0100
+
 linauto (0.19.3) unstable; urgency=medium
 
   * Guidance: "traffic_old" puts a small sign beside the time of arrival when

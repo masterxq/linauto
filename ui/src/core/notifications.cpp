@@ -143,6 +143,8 @@ void Notifications::Notify(uint id, const QString &appName, uint replacesId, con
     n.category = hint("category", 64);
     n.conversation = hint("x-kde-conversation-id", 255);
     n.time = QDateTime::currentDateTime();
+    const QVariant urgency = hints.value(QStringLiteral("urgency"));
+    n.quiet = urgency.isValid() && urgency.toInt() == 0;
     for (int i = 0; i + 1 < actions.size(); i += 2)
         if (actions.at(i) == QLatin1String("inline-reply"))
             n.replyable = true;

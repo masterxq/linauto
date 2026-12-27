@@ -84,7 +84,7 @@ public:
     /// SMS section steps back, its notifications count as those of any
     /// application.
     void setSmsReplaced(bool replaced);
-    int pending() const { return m_smsPending + int(m_notificationList.size()); }
+    int pending() const { return m_smsPending + int(m_notificationList.size()) - m_quiet; }
     QVariantMap conversation() const { return m_conversation; }
     QVariantMap call() const { return m_call; }
     QVariantMap defaultSim() const;
@@ -213,6 +213,8 @@ private:
 
     QVariantList m_conversations;
     QVariantList m_notificationList;
+    /// Of these, those of low urgency: nothing waits.
+    int m_quiet = 0;
     QVariantList m_recentCalls;
     QVariantList m_frequent;
     QVariantList m_contactList;

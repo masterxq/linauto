@@ -88,6 +88,10 @@ object it already has.
 `{"event":"guidance","app":"…","guidance":{…}}` for every change of what the guiding application said, `guidance`
 null when nobody guides. The turn over the map and in the other sections comes from there.
 
+A notification of the application on the phone that it is guiding should have a low urgency
+(`KNotification::LowUrgency`): the car lists notifications of low urgency, but neither shows them over the map nor
+counts them.
+
 ## What the car gets
 
 Cars know two generations of messages, an older one with one turn and its distance and a newer one with

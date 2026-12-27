@@ -130,7 +130,7 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
                 m_smsNotes.removeFirst();
             matchSmsNotes();
         }
-        if (builtInSms(n.app) || n.app == CarPrivacy::PhoneApp || doNotDisturb())
+        if (builtInSms(n.app) || n.app == CarPrivacy::PhoneApp || n.quiet || doNotDisturb())
             return;
         const Shown shown = this->shown(n);
         if (shown.hidden)
@@ -431,6 +431,7 @@ void Host::rebuildConversations()
 void Host::rebuildNotifications()
 {
     m_notificationList.clear();
+    m_quiet = 0;
     if (doNotDisturb())
         return;
     for (const Notification &n : m_notifications->list()) {
@@ -441,6 +442,7 @@ void Host::rebuildNotifications()
         if (shown.hidden)
             continue;
         m_notificationList << fields(n, shown);
+        m_quiet += n.quiet;
     }
 }
 

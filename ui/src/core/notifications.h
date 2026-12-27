@@ -27,6 +27,8 @@ struct Notification {
     QDateTime time;
     /// The sender offers an inline reply.
     bool replyable = false;
+    /// Of low urgency, such as "navigation is running": only in the list.
+    bool quiet = false;
 };
 
 /// Notifications of all applications, as Plasma's notification server

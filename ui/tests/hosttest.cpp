@@ -216,6 +216,33 @@ private Q_SLOTS:
         QCOMPARE(m_host->smsUnread(), 0);
     }
 
+    /// Low urgency, such as "navigation is running": in the list, but not
+    /// over the map and not counted. Messages of normal urgency and those
+    /// that say nothing about it are shown.
+    void quietNotifications()
+    {
+        QSignalSpy banners(m_host, &Host::banner);
+        const int unread = m_host->unread(), pending = m_host->pending(), listed = int(m_notifications->list().size());
+        auto notify = [this](uint id, QVariantMap hints) {
+            hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("org.example.navigation"));
+            m_notifications->Notify(id, QStringLiteral("Navigation"), 0, QString(), QStringLiteral("On the way"), QStringLiteral("Text"), {}, hints, -1);
+        };
+        notify(901, {{QStringLiteral("urgency"), QVariant::fromValue(uchar(0))}});
+        QCOMPARE(banners.size(), 0);
+        QCOMPARE(m_host->unread(), unread);
+        QCOMPARE(m_host->pending(), pending);
+        QCOMPARE(int(m_notifications->list().size()), listed + 1);
+        notify(902, {{QStringLiteral("urgency"), QVariant::fromValue(uchar(1))}});
+        notify(903, {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}});
+        notify(904, {});
+        QCOMPARE(banners.size(), 3);
+        QCOMPARE(m_host->unread(), unread + 3);
+        QCOMPARE(m_host->pending(), pending + 3);
+        for (uint id = 901; id <= 904; ++id)
+            m_host->dismissNotification(id);
+        QCOMPARE(int(m_notifications->list().size()), listed);
+    }
+
     void contentShowsText()
     {
         m_privacy->set(QString(), CarPrivacy::Full);

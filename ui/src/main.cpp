@@ -3,6 +3,7 @@
 
 #include "applist.h"
 #include "appmodel.h"
+#include "templaterows.h"
 #include "callhistory.h"
 #include "car.h"
 #include "carvoice.h"
@@ -309,6 +310,7 @@ int main(int argc, char **argv)
     Diagnostics diagnostics(&session);
 
     QQmlApplicationEngine engine;
+    qmlRegisterType<TemplateRows>("org.linauto.ui", 1, 0, "TemplateRows");
     KLocalization::setupLocalizedContext(&engine);
     engine.addImageProvider(QStringLiteral("contact"), new ContactImages(&host));
     engine.addImageProvider(QStringLiteral("carapp"), new CarAppImages(carApps.images()));

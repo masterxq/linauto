@@ -87,8 +87,26 @@ public:
     int zoomed = 0;
     QStringList typed;
     QVariantMap completions;
+    /// Rows of a paged list as the root, 20 of them in the template.
+    int rows = 0;
+    bool index = false;
+    QString value = QStringLiteral("old");
+    QList<uint> fetched;
+
+    QVariantMap numbered(int i) const
+    {
+        return Row(QStringLiteral("r%1").arg(i), QStringLiteral("Row %1").arg(i)).text(value).privacy({QStringLiteral("Someone"), QStringLiteral("New"), false});
+    }
 
 protected:
+    QVariantList items(const QString &, const QString &, uint offset, uint count) override
+    {
+        fetched << offset;
+        QVariantList out;
+        for (uint i = offset; i < qMin(offset + count, uint(rows)); ++i)
+            out << numbered(int(i));
+        return out;
+    }
     QVariantMap hello(const QVariantMap &host) override
     {
         lastHello = host;
@@ -125,6 +143,12 @@ protected:
             for (const QString &a : std::as_const(accounts))
                 list << Account(a, a.toUpper()).count(2);
             t = ListTemplate(QStringLiteral("Mail")).accounts(list, accounts.contains(wanted) ? wanted : QString());
+        }
+        if (path == QLatin1String("/") && rows > 0) {
+            ListTemplate l(QStringLiteral("Long"));
+            for (int i = 0; i < 20 && !index; ++i)
+                l.add(Row(QStringLiteral("r%1").arg(i), QStringLiteral("Row %1").arg(i)).text(value));
+            t = index ? l.paged(QStringLiteral("all"), uint(rows), {IndexEntry{QStringLiteral("A"), 0}, IndexEntry{QStringLiteral("B"), 60}}) : l.paged(QStringLiteral("all"));
         }
         if (!completions.isEmpty())
             t.insert(QStringLiteral("completions"), completions);
@@ -546,6 +570,63 @@ private Q_SLOTS:
         QCOMPARE(chat->type(), QStringLiteral("message"));
         m_apps->close(chat);
         m_apps->close(s);
+    }
+
+    void pagesSurviveNewContent()
+    {
+        m_app->rows = 130;
+        CarScreen *s = openRoot();
+        auto rows = [s] {
+            return s->content().value(QStringLiteral("sections")).toList().value(0).toMap().value(QStringLiteral("rows")).toList();
+        };
+        QTRY_COMPARE(rows().size(), 20);
+        s->loadMore();
+        QTRY_COMPARE(rows().size(), 70);
+        s->loadMore();
+        QTRY_COMPARE(rows().size(), 120);
+        // New content: never fewer rows than before, then all of them new.
+        qsizetype least = 1000;
+        connect(s, &CarScreen::contentChanged, this, [&] { least = qMin(least, rows().size()); });
+        m_app->value = QStringLiteral("new");
+        m_app->invalidate({QStringLiteral("/")});
+        QTRY_COMPARE(rows().last().toMap().value(QStringLiteral("text")).toList().value(0).toString(), QStringLiteral("new"));
+        QCOMPARE(least, 120);
+        QCOMPARE(rows().size(), 120);
+        s->loadMore();
+        QTRY_COMPARE(rows().size(), 130);
+        QTRY_VERIFY(s->content().value(QStringLiteral("paged")).toMap().value(QStringLiteral("end")).toBool());
+        // Fewer now.
+        m_app->rows = 80;
+        m_app->invalidate({QStringLiteral("/")});
+        QTRY_COMPARE(rows().size(), 80);
+        // The visibility covers fetched pages too.
+        m_privacy->set(QString(), CarPrivacy::Sender);
+        QTRY_COMPARE(rows().last().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Someone"));
+        disconnect(s, nullptr, this, nullptr);
+    }
+
+    void longListIsFetchedAgain()
+    {
+        m_app->rows = 120;
+        m_app->index = true;
+        CarScreen *s = openRoot();
+        QTRY_VERIFY(!s->content().isEmpty());
+        QVERIFY(s->item(70).isEmpty());
+        QTRY_COMPARE(s->item(70).value(QStringLiteral("text")).toList().value(0).toString(), QStringLiteral("old"));
+        m_app->value = QStringLiteral("new");
+        QSignalSpy items(s, &CarScreen::itemsChanged);
+        m_app->invalidate({QStringLiteral("/")});
+        // The old row stays until the new one is there.
+        QTRY_VERIFY(!items.isEmpty());
+        QCOMPARE(s->item(70).value(QStringLiteral("text")).toList().value(0).toString(), QStringLiteral("old"));
+        QTRY_COMPARE(s->item(70).value(QStringLiteral("text")).toList().value(0).toString(), QStringLiteral("new"));
+        // The page beside it is fetched ahead, nothing twice.
+        QTRY_VERIFY(!s->item(49).isEmpty());
+        QTest::qWait(50);
+        const auto asked = m_app->fetched.size();
+        s->item(70);
+        QTest::qWait(50);
+        QCOMPARE(m_app->fetched.size(), asked);
     }
 
     void slowApplication()

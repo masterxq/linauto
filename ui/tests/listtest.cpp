@@ -1,0 +1,590 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A template list keeps its place when the application sends new content:
+// the model of its lines, and the list itself in a window.
+#include "templaterows.h"
+
+#include <KLocalizedQmlContext>
+#include <KLocalizedString>
+
+#include <QAbstractItemModelTester>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QElapsedTimer>
+#include <QRandomGenerator>
+#include <QTimer>
+#include <QSignalSpy>
+#include <QTest>
+
+namespace
+{
+
+/// As much of CarScreen as a list uses.
+class FakeScreen : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap content READ head NOTIFY contentChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY contentChanged)
+    Q_PROPERTY(QString busyAction MEMBER busyAction CONSTANT)
+    Q_PROPERTY(QString appId MEMBER busyAction CONSTANT)
+
+public:
+    QVariantMap content;
+    QString busyAction;
+    int more = 0;
+    QString prefix = QStringLiteral("p");
+
+    /// Called for more rows.
+    std::function<void()> fetch;
+
+    QVariantMap head() const
+    {
+        QVariantMap c = content;
+        c.remove(QStringLiteral("sections"));
+        return c;
+    }
+    QVariantList sections() const { return content.value(QStringLiteral("sections")).toList(); }
+    void set(const QVariantMap &c)
+    {
+        content = c;
+        Q_EMIT contentChanged();
+    }
+    Q_INVOKABLE void loadMore()
+    {
+        ++more;
+        if (fetch)
+            fetch();
+    }
+    Q_INVOKABLE QVariantMap item(int i) { return {{QStringLiteral("id"), prefix + QString::number(i)}, {QStringLiteral("title"), prefix + QString::number(i)}}; }
+
+Q_SIGNALS:
+    void contentChanged();
+    void itemsChanged(int first, int count);
+};
+
+class FakeApps : public QObject
+{
+    Q_OBJECT
+Q_SIGNALS:
+    void reset();
+};
+
+QVariantMap row(const QString &id, const QStringList &text = {})
+{
+    return {{QStringLiteral("id"), id}, {QStringLiteral("title"), id}, {QStringLiteral("text"), text}, {QStringLiteral("enabled"), true}};
+}
+
+QVariantList numbered(int from, int to, const QStringList &text = {})
+{
+    QVariantList out;
+    for (int i = from; i < to; ++i)
+        out << row(QStringLiteral("r%1").arg(i), text);
+    return out;
+}
+
+QVariantMap section(const QVariantList &rows, const QString &title = {})
+{
+    return {{QStringLiteral("title"), title}, {QStringLiteral("rows"), rows}};
+}
+
+QVariantMap list(const QVariantList &rows, const QString &layout = QStringLiteral("list"))
+{
+    return {{QStringLiteral("type"), QStringLiteral("list")}, {QStringLiteral("layout"), layout}, {QStringLiteral("sections"), QVariantList{section(rows)}}};
+}
+
+QStringList ids(const TemplateRows &m)
+{
+    QStringList out;
+    for (int i = 0; i < m.rowCount(); ++i) {
+        const QVariantMap e = m.data(m.index(i), TemplateRows::EntryRole).toMap();
+        if (e.value(QStringLiteral("header")).toBool())
+            out << e.value(QStringLiteral("title")).toString();
+        else if (e.contains(QStringLiteral("row")))
+            out << e.value(QStringLiteral("row")).toMap().value(QStringLiteral("id")).toString();
+        else
+            for (const QVariant &t : e.value(QStringLiteral("tiles")).toList())
+                out << t.toMap().value(QStringLiteral("id")).toString();
+    }
+    return out;
+}
+
+}
+
+class ListTest : public QObject
+{
+    Q_OBJECT
+
+    FakeApps m_apps;
+    FakeScreen *m_screen = nullptr;
+    QQuickView *m_window = nullptr;
+    QTimer m_ends;
+
+    QQuickItem *find(const char *className)
+    {
+        const auto all = m_window->rootObject()->findChildren<QQuickItem *>();
+        for (QQuickItem *i : all)
+            if (i->inherits(className) && i->isVisible())
+                return i;
+        return nullptr;
+    }
+    /// The first line that can be seen and where it is.
+    std::pair<QString, qreal> top()
+    {
+        QQuickItem *view = find("QQuickListView");
+        const qreal y = view->property("contentY").toReal();
+        QQuickItem *best = nullptr;
+        const auto lines = view->property("contentItem").value<QQuickItem *>()->childItems();
+        for (QQuickItem *i : lines)
+            if (i->property("entry").isValid() && i->isVisible() && i->y() + i->height() > y && (!best || i->y() < best->y()))
+                best = i;
+        if (!best)
+            return {};
+        const QVariantMap e = best->property("entry").toMap();
+        const QVariantMap r = e.contains(QStringLiteral("row")) ? e.value(QStringLiteral("row")).toMap() : e.value(QStringLiteral("tiles")).toList().value(0).toMap();
+        return {r.value(QStringLiteral("id")).toString(), best->y() - y};
+    }
+    void frame()
+    {
+        QSignalSpy swapped(m_window, &QQuickWindow::frameSwapped);
+        m_window->update();
+        QVERIFY(swapped.wait(2000));
+        QTest::qWait(30);
+    }
+    void scrollTo(qreal y)
+    {
+        find("QQuickListView")->setProperty("contentY", y);
+        frame();
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        m_ends.setSingleShot(true);
+        m_ends.setInterval(0);
+        KLocalizedString::setApplicationDomain("linauto");
+        qmlRegisterType<TemplateRows>("org.linauto.ui", 1, 0, "TemplateRows");
+    }
+
+    void init()
+    {
+        m_screen = new FakeScreen;
+        m_window = new QQuickView;
+        KLocalization::setupLocalizedContext(m_window->engine());
+        m_window->rootContext()->setContextProperty(QStringLiteral("carApps"), &m_apps);
+        m_window->rootContext()->setContextProperty(QStringLiteral("fake"), m_screen);
+        m_window->setResizeMode(QQuickView::SizeRootObjectToView);
+        m_window->resize(800, 480);
+        m_screen->content = list(numbered(0, 30));
+        m_window->setSource(QUrl::fromLocalFile(QStringLiteral(TEST_QML)));
+        QVERIFY2(m_window->status() == QQuickView::Ready, qPrintable(m_window->errors().value(0).toString()));
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window));
+        frame();
+    }
+
+    void cleanup()
+    {
+        delete m_window;
+        delete m_screen;
+    }
+
+    void modelFollows()
+    {
+        // Whatever comes after whatever: the right lines, by valid steps.
+        QRandomGenerator random(1);
+        for (const int columns : {0, 3}) {
+            TemplateRows m;
+            QAbstractItemModelTester tester(&m, QAbstractItemModelTester::FailureReportingMode::QtTest);
+            for (int n = 0; n < 200; ++n) {
+                QVariantList sections;
+                QStringList wanted;
+                QVariantList rows = numbered(0, 25);
+                std::shuffle(rows.begin(), rows.end(), random);
+                for (int s = 0; s < 3; ++s) {
+                    const QVariantList part = rows.mid(s * 8, random.bounded(9));
+                    const QString title = s ? QStringLiteral("title") : QString();
+                    if (s)
+                        wanted << title;
+                    for (const QVariant &r : part)
+                        wanted << r.toMap().value(QStringLiteral("id")).toString();
+                    sections << section(part, title);
+                }
+                m.show(sections, columns);
+                QCOMPARE(ids(m), wanted);
+                QVERIFY(m.showInPlace(sections, columns));
+            }
+        }
+    }
+
+    void modelInPlace()
+    {
+        // Under a finger: values and rows at the end, nothing that shifts.
+        TemplateRows m;
+        QAbstractItemModelTester tester(&m, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const QStringList a{QStringLiteral("a")}, b{QStringLiteral("b")}, two{QStringLiteral("a"), QStringLiteral("b")};
+        auto text = [&m](int i) { return m.data(m.index(i), TemplateRows::EntryRole).toMap()[QStringLiteral("row")].toMap()[QStringLiteral("text")].toStringList(); };
+        m.show({section(numbered(0, 10, a))}, 0);
+        QVERIFY(m.showInPlace({section(numbered(0, 15, b))}, 0));
+        QCOMPARE(m.rowCount(), 15);
+        QCOMPARE(text(3), b);
+        // A row above waits, values and what comes after do not.
+        const QVariantList rows = numbered(100, 101) + numbered(0, 20, a);
+        QVERIFY(!m.showInPlace({section(rows)}, 0));
+        QCOMPARE(m.rowCount(), 20);
+        QCOMPARE(ids(m).first(), QStringLiteral("r0"));
+        QCOMPARE(text(3), a);
+        // Higher ones wait.
+        QVERIFY(!m.showInPlace({section(numbered(0, 20, two))}, 0));
+        QCOMPARE(text(3), a);
+        // The last line of a grid is filled up.
+        TemplateRows g;
+        g.show({section(numbered(0, 10))}, 4);
+        QVERIFY(g.showInPlace({section(numbered(0, 21))}, 4));
+        QCOMPARE(ids(g).size(), 21);
+        QVERIFY(!g.showInPlace({section(numbered(1, 21))}, 4));
+        QCOMPARE(ids(g).size(), 21);
+    }
+
+    void modelChangesOneLine()
+    {
+        TemplateRows m;
+        QVariantList rows = numbered(0, 20);
+        m.show({section(rows)}, 0);
+        QSignalSpy reset(&m, &QAbstractItemModel::modelReset), in(&m, &QAbstractItemModel::rowsInserted), out(&m, &QAbstractItemModel::rowsRemoved),
+            changed(&m, &QAbstractItemModel::dataChanged);
+        rows[7] = row(QStringLiteral("r7"), {QStringLiteral("new")});
+        m.show({section(rows)}, 0);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.first().first().toModelIndex().row(), 7);
+        QCOMPARE(in.size() + out.size() + reset.size(), 0);
+    }
+
+    void keepsPlace_data()
+    {
+        QTest::addColumn<QVariantList>("after");
+        QTest::addColumn<QString>("first");
+        QVariantList changed = numbered(0, 30);
+        changed[12] = row(QStringLiteral("r12"), {QStringLiteral("new")});
+        QTest::newRow("a value") << changed << "r10";
+        QTest::newRow("higher rows") << numbered(0, 30, {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")}) << "r10";
+        QTest::newRow("rows above") << numbered(100, 105) + numbered(0, 30) << "r10";
+        QTest::newRow("rows above and higher") << numbered(100, 105) + numbered(0, 30, {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")}) << "r10";
+        QTest::newRow("fewer above") << numbered(6, 30) << "r10";
+        // The next one keeps its place, what is above moves up to it.
+        QTest::newRow("itself gone") << numbered(0, 10) + numbered(11, 30) << "r9";
+        QTest::newRow("moved") << numbered(15, 30) + numbered(0, 15) << "r10";
+    }
+    void keepsPlace()
+    {
+        QFETCH(QVariantList, after);
+        QFETCH(QString, first);
+        QQuickItem *view = find("QQuickListView");
+        const qreal height = view->property("contentHeight").toReal() / 30;
+        scrollTo(10 * height + 20);
+        const auto before = top();
+        QCOMPARE(before.first, QStringLiteral("r10"));
+        m_screen->set(list(after));
+        frame();
+        frame();
+        const auto now = top();
+        QCOMPARE(now.first, first);
+        if (first == before.first)
+            QVERIFY2(qAbs(now.second - before.second) < 1, qPrintable(QStringLiteral("%1 -> %2").arg(before.second).arg(now.second)));
+    }
+
+    void staysAtTheTop()
+    {
+        m_screen->set(list(numbered(100, 103) + numbered(0, 30)));
+        frame();
+        QCOMPARE(top().first, QStringLiteral("r100"));
+    }
+
+    void staysAtTheEnd()
+    {
+        QVariantMap paged = list(numbered(0, 30));
+        paged.insert(QStringLiteral("paged"), QVariantMap{{QStringLiteral("list"), QStringLiteral("all")}});
+        m_screen->set(paged);
+        frame();
+        QCOMPARE(m_screen->more, 0);
+        QQuickItem *view = find("QQuickListView");
+        scrollTo(view->property("contentHeight").toReal() - view->height());
+        QVERIFY(m_screen->more > 0);
+        m_screen->set(list(numbered(0, 10)));
+        frame();
+        QVERIFY(view->property("atYEnd").toBool());
+        QVERIFY(!top().first.isEmpty());
+        // Nothing left to scroll, and nothing at all.
+        m_screen->set(list(numbered(0, 2)));
+        frame();
+        QCOMPARE(top(), std::make_pair(QStringLiteral("r0"), 0.0));
+        m_screen->set(list({}));
+        frame();
+        QCOMPARE(view->property("count").toInt(), 0);
+    }
+
+    void grid()
+    {
+        m_screen->set(list(numbered(0, 40), QStringLiteral("grid")));
+        frame();
+        QCOMPARE(top(), std::make_pair(QStringLiteral("r0"), 0.0));
+        QQuickItem *view = find("QQuickListView");
+        const int columns = view->property("tilesInLine").toInt();
+        QVERIFY(columns >= 2);
+        scrollTo(3 * 316 + 50);
+        const auto before = top();
+        QCOMPARE(before.first, QStringLiteral("r%1").arg(3 * columns));
+        QVariantList rows = numbered(0, 40);
+        rows[3 * columns + 1] = row(QStringLiteral("r%1").arg(3 * columns + 1), {QStringLiteral("new")});
+        m_screen->set(list(rows, QStringLiteral("grid")));
+        frame();
+        QCOMPARE(top(), before);
+        // A whole line above, then a single tile.
+        rows = numbered(100, 100 + columns) + rows;
+        m_screen->set(list(rows, QStringLiteral("grid")));
+        frame();
+        QCOMPARE(top(), before);
+        rows.prepend(row(QStringLiteral("single")));
+        m_screen->set(list(rows, QStringLiteral("grid")));
+        frame();
+        QCOMPARE(top().second, before.second);
+        QCOMPARE(top().first, QStringLiteral("r%1").arg(3 * columns - 1));
+    }
+
+    void newScreenOrSearchStartsAtTheTop()
+    {
+        scrollTo(900);
+        QVariantMap other = list(numbered(0, 30));
+        other.insert(QStringLiteral("query"), QStringLiteral("x"));
+        m_screen->set(other);
+        frame();
+        QCOMPARE(top(), std::make_pair(QStringLiteral("r0"), 0.0));
+        scrollTo(900);
+        FakeScreen second;
+        second.content = other;
+        m_window->rootObject()->setProperty("screen", QVariant::fromValue<QObject *>(&second));
+        frame();
+        QCOMPARE(top(), std::make_pair(QStringLiteral("r0"), 0.0));
+        m_window->rootObject()->setProperty("screen", QVariant::fromValue<QObject *>(m_screen));
+    }
+
+    /// The rows on the display follow the finger, and only the finger, while
+    /// the application sends new content with every step; none of them is
+    /// made anew.
+    void smoothDrag_data()
+    {
+        QTest::addColumn<QString>("layout");
+        QTest::addColumn<bool>("shifts");
+        QTest::newRow("values") << "list" << false;
+        QTest::newRow("rows above, higher rows") << "list" << true;
+        QTest::newRow("grid, values") << "grid" << false;
+        QTest::newRow("grid, tiles above") << "grid" << true;
+    }
+    void smoothDrag()
+    {
+        QFETCH(QString, layout);
+        QFETCH(bool, shifts);
+        const int rowsNow = 60;
+        auto content = [&](int step) {
+            QStringList text{QString::number(step)};
+            if (shifts && layout == QLatin1String("list"))
+                text << QStringLiteral("b") << QStringLiteral("c");
+            return list((shifts ? numbered(100, 100 + step) : QVariantList()) + numbered(0, rowsNow + step, text), layout);
+        };
+        m_screen->set(list(numbered(0, rowsNow, {QStringLiteral("-")}), layout));
+        frame();
+        scrollTo(900);
+        QQuickItem *view = find("QQuickListView");
+        view->setProperty("maximumFlickVelocity", 0);
+        auto seen = [&] {
+            QHash<QQuickItem *, std::pair<QVariant, qreal>> out;
+            const auto lines = view->property("contentItem").value<QQuickItem *>()->childItems();
+            for (QQuickItem *i : lines) {
+                const qreal y = i->y() - view->property("contentY").toReal();
+                if (!i->property("entry").isValid() || !i->isVisible() || y + i->height() < 0 || y > view->height())
+                    continue;
+                const QVariantMap e = i->property("entry").toMap();
+                const QVariantMap r = e.contains(QStringLiteral("row")) ? e.value(QStringLiteral("row")).toMap() : e.value(QStringLiteral("tiles")).toList().value(0).toMap();
+                out.insert(i, {r.value(QStringLiteral("id")), y});
+            }
+            return out;
+        };
+        int y = 440;
+        QTest::mousePress(m_window, Qt::LeftButton, {}, {300, y});
+        for (; y > 400; y -= 10)
+            QTest::mouseMove(m_window, {300, y}, 5);
+        QTest::mouseMove(m_window, {300, y}, 5);
+        QVERIFY(view->property("dragging").toBool());
+        for (int step = 1; step <= 30; ++step) {
+            const auto before = seen();
+            // Down and up again.
+            const int by = step <= 20 ? -9 : 9;
+            y += by;
+            QTest::mouseMove(m_window, {300, y}, 5);
+            m_screen->set(content(step));
+            if (step % 3 == 0)
+                frame();
+            const auto now = seen();
+            int same = 0;
+            for (auto it = now.cbegin(); it != now.cend(); ++it) {
+                const auto was = before.constFind(it.key());
+                if (was == before.cend() || was->first != it->first)
+                    continue;
+                ++same;
+                QVERIFY2(qAbs(it->second - was->second - by) < 1.01, qPrintable(QStringLiteral("step %1: %2 moved %3").arg(step).arg(it->first.toString()).arg(it->second - was->second)));
+            }
+            // All but the one that left at the edge are the same items.
+            QVERIFY2(same >= before.size() - 1, qPrintable(QStringLiteral("step %1: %2 of %3").arg(step).arg(same).arg(before.size())));
+        }
+        const auto before = top();
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, {300, y});
+        QTRY_VERIFY(!view->property("moving").toBool());
+        frame();
+        // What waited is there, the place is the same.
+        if (layout == QLatin1String("list")) {
+            QCOMPARE(view->property("count").toInt(), rowsNow + 30 + (shifts ? 30 : 0));
+            QCOMPARE(top().first, before.first);
+        }
+        QVERIFY(qAbs(top().second - before.second) < 1.01);
+    }
+
+    /// Held still: nothing shifts below the finger.
+    void nothingShiftsUnderTheFinger()
+    {
+        QQuickItem *view = find("QQuickListView");
+        scrollTo(900);
+        const auto before = top();
+        QTest::mousePress(m_window, Qt::LeftButton, {}, {300, 400});
+        m_screen->set(list(numbered(100, 110) + numbered(0, 30)));
+        QCOMPARE(view->property("count").toInt(), 30);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, {300, 400});
+        QTRY_COMPARE(view->property("count").toInt(), 40);
+        QCOMPARE(top(), before);
+    }
+
+    /// Flicked as fast as it goes, with an application that takes 100 ms
+    /// for a page: the end of what is there never comes into view.
+    void endIsNeverReached()
+    {
+        int rows = 50;
+        bool busy = false;
+        auto content = [&] {
+            QVariantMap c = list(numbered(0, rows));
+            c.insert(QStringLiteral("paged"), QVariantMap{{QStringLiteral("list"), QStringLiteral("all")}});
+            return c;
+        };
+        m_screen->fetch = [&] {
+            if (busy)
+                return;
+            busy = true;
+            QTimer::singleShot(100, m_screen, [&] {
+                busy = false;
+                rows += 50;
+                m_screen->set(content());
+            });
+        };
+        m_screen->set(content());
+        frame();
+        QQuickItem *view = find("QQuickListView");
+        int ends = 0;
+        const auto counting = connect(view, SIGNAL(atYEndChanged()), &m_ends, SLOT(start()));
+        connect(&m_ends, &QTimer::timeout, m_screen, [&] { ++ends; });
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 2500) {
+            QMetaObject::invokeMethod(view, "flick", Q_ARG(qreal, 0.0), Q_ARG(qreal, -view->property("maximumFlickVelocity").toReal()));
+            QTest::qWait(100);
+        }
+        disconnect(counting);
+        QMetaObject::invokeMethod(view, "cancelFlick");
+        m_screen->fetch = nullptr;
+        QTest::qWait(150);
+        QCOMPARE(ends, 0);
+        QVERIFY(view->property("contentY").toReal() > 50 * 104);
+    }
+
+    /// New content for a thousand rows, and scrolling past them, within a
+    /// small part of a picture: weak processors take many times as long.
+    void quickEnough()
+    {
+        QVariantList rows = numbered(0, 1000, {QStringLiteral("a"), QStringLiteral("b")});
+        m_screen->set(list(rows));
+        frame();
+        QQuickItem *view = find("QQuickListView");
+        scrollTo(1500);
+        qint64 update = std::numeric_limits<qint64>::max();
+        for (int i = 0; i < 10; ++i) {
+            rows[16] = row(QStringLiteral("r16"), {QString::number(i), QStringLiteral("b")});
+            const QVariantMap c = list(rows);
+            QElapsedTimer t;
+            t.start();
+            m_screen->set(c);
+            update = qMin(update, t.nsecsElapsed() / 1000);
+        }
+        // Warm: the items of rows that left are used again.
+        scrollTo(5000);
+        scrollTo(9000);
+        const auto lines = view->property("contentItem").value<QQuickItem *>()->childItems();
+        const QSet<QQuickItem *> before(lines.cbegin(), lines.cend());
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 200; ++i) {
+            view->setProperty("contentY", 9000.0 + i * 60);
+            QMetaObject::invokeMethod(view, "forceLayout");
+        }
+        const qint64 step = t.nsecsElapsed() / 1000 / 200;
+        const auto after = view->property("contentItem").value<QQuickItem *>()->childItems();
+        int made = 0;
+        for (QQuickItem *i : after)
+            made += !before.contains(i);
+        qInfo() << "update" << update << "us, scrolling by half a row" << step << "us, items made" << made;
+        QVERIFY(made <= 4);
+        QVERIFY(update < 8000);
+        QVERIFY(step < 4000);
+    }
+
+    void pagesComeDuringADrag()
+    {
+        QQuickItem *view = find("QQuickListView");
+        QTest::mousePress(m_window, Qt::LeftButton, {}, {300, 400});
+        for (int y = 390; y > 300; y -= 10)
+            QTest::mouseMove(m_window, {300, y}, 10);
+        QVERIFY(view->property("moving").toBool());
+        m_screen->set(list(numbered(0, 60)));
+        QCOMPARE(view->property("count").toInt(), 60);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, {300, 300});
+    }
+
+    void longList()
+    {
+        auto content = [](int total) {
+            QVariantMap c = list({});
+            c.insert(QStringLiteral("paged"), QVariantMap{{QStringLiteral("list"), QStringLiteral("all")}, {QStringLiteral("total"), total},
+                                                          {QStringLiteral("index"), QVariantList{QVariantMap{{QStringLiteral("title"), QStringLiteral("A")}, {QStringLiteral("offset"), 0}},
+                                                                                                 QVariantMap{{QStringLiteral("title"), QStringLiteral("B")}, {QStringLiteral("offset"), 200}}}}});
+            return c;
+        };
+        m_screen->set(content(500));
+        frame();
+        QQuickItem *view = find("QQuickGridView");
+        QVERIFY(view);
+        view->setProperty("contentY", 9000);
+        frame();
+        for (const int total : {500, 501, 499}) {
+            m_screen->prefix = QStringLiteral("t%1-").arg(total);
+            m_screen->set(content(total));
+            Q_EMIT m_screen->itemsChanged(0, total);
+            frame();
+            QCOMPARE(view->property("contentY").toReal(), 9000.0);
+            QCOMPARE(view->property("count").toInt(), total);
+            bool found = false;
+            const auto cells = view->property("contentItem").value<QQuickItem *>()->childItems();
+            for (QQuickItem *c : cells)
+                found |= c->property("rowData").toMap().value(QStringLiteral("id")).toString().startsWith(m_screen->prefix);
+            QVERIFY(found);
+        }
+    }
+};
+
+QTEST_MAIN(ListTest)
+#include "listtest.moc"

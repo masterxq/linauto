@@ -20,5 +20,12 @@ if(DBUS_RUN_SESSION)
     set_tests_properties(carappstest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+# Lists of applications in a window without a display.
+add_executable(listtest listtest.cpp)
+target_link_libraries(listtest PRIVATE linauto-host Qt6::Quick KF6::I18nQml Qt6::Test)
+target_compile_definitions(listtest PRIVATE TEST_QML="${CMAKE_CURRENT_SOURCE_DIR}/listtest.qml")
+add_test(NAME listtest COMMAND listtest)
+set_tests_properties(listtest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # Every text in every language.
 add_test(NAME catalogtest COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-catalog.sh ${CMAKE_CURRENT_SOURCE_DIR}/..)

@@ -57,7 +57,7 @@ owner of the application's bus name.
 `linauto-car-demo` (package `linauto-car-demo`, source [car/examples/demo](../../car/examples/demo/main.cpp))
 has chats, a media library with pages and covers, search and a tab "Tests" whose screens misbehave on
 purpose: a slow answer (2 s), no answer, an error, an unknown template, oversized content, markup in texts,
-a deep stack, a flood of `Invalidated` and a crash. "Simulate message" sends a notification with a
+a deep stack, a flood of `Invalidated` and a crash. One of its lists changes every second. "Simulate message" sends a notification with a
 conversation id after 3 s.
 
 ## In the car's place: linauto-hu-sim

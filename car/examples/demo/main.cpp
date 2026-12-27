@@ -417,11 +417,27 @@ private:
                          .add(Row(QStringLiteral("crash"), QStringLiteral("Crash the application")).action(QStringLiteral("crash"))))
                 .add(Section(QStringLiteral("Elements"))
                          .add(Row(QStringLiteral("completions"), QStringLiteral("Search with completions")).push(QStringLiteral("/test/completions")))
+                         .add(Row(QStringLiteral("changing"), QStringLiteral("List that changes every second")).push(QStringLiteral("/test/changing")))
                          .add(Row(QStringLiteral("toggle"), QStringLiteral("A switch")).toggle(m_toggle).action(QStringLiteral("toggle")))
                          .add(Row(QStringLiteral("long"), QStringLiteral("Long text")).push(QStringLiteral("/test/long")))
                          .add(Row(QStringLiteral("message"), QStringLiteral("Message")).push(QStringLiteral("/test/message"))));
         if (path == QLatin1String("/test/completions"))
             return addresses();
+        if (path == QLatin1String("/test/changing")) {
+            // Another value each time, and now and then a row more at the top.
+            QTimer::singleShot(1000, this, [this, path] { invalidate({path}); });
+            ++m_changes;
+            ListTemplate list(QStringLiteral("Changing"));
+            for (int i = m_changes / 4 % 5; i > 0; --i)
+                list.add(Row(QStringLiteral("new%1").arg(i), QStringLiteral("New row %1").arg(i)));
+            for (int i = 1; i <= 20; ++i) {
+                Row row(QStringLiteral("r%1").arg(i), QStringLiteral("Row %1").arg(i));
+                if (m_changes % 20 >= i)
+                    row.text(QStringLiteral("Value %1").arg(m_changes), QStringLiteral("Came later"));
+                list.add(row);
+            }
+            return list;
+        }
         if (path == QLatin1String("/test/slow")) {
             const Deferred reply = defer();
             QTimer::singleShot(2000, this, [reply] { reply.reply(MessageTemplate(QStringLiteral("Slow screen"), QStringLiteral("This answer took 2 s.")).icon(QStringLiteral("chronometer"))); });
@@ -468,6 +484,7 @@ private:
     QList<Chat> m_chats;
     QStringList m_episodes;
     QString m_query;
+    int m_changes = 0;
     QString m_address;
     QString m_reply;
     bool m_townsKnown = false;

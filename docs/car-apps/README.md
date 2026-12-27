@@ -53,6 +53,9 @@ sequenceDiagram
 - **Pull and invalidate.** The host asks for the template of a path when it shows it; the application only
   says which paths changed (`Invalidated`). The host fetches visible screens again, at most four times a
   second each, and others when they are shown next.
+- **The host keeps the place in a list.** Send the whole template whenever something changed; which rows are new,
+  gone or different, where the user has scrolled to and when to fetch more is up to the host. All it needs are
+  row ids that stay the same for the same thing: an id made of the position makes a list jump.
 - **The host keeps the stack.** Paths the user opened are a stack of at most five screens; Back pops one
   without asking the application. The application only learns `ScreenClosed(path)`.
 - **Data, not pixels.** A template is an `a{sv}` with documented keys. The host chooses colours, sizes,

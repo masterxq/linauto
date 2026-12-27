@@ -147,8 +147,12 @@ class CarScreen : public QObject
     Q_PROPERTY(QString appName READ appName CONSTANT)
     Q_PROPERTY(QString path READ path NOTIFY pathChanged)
     /// The checked template (CarTemplate::screen), empty before the first
-    /// answer.
-    Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
+    /// answer. The rows of a list are apart from it, in sections: QML copies
+    /// what it reads, and there may be a thousand of them.
+    Q_PROPERTY(QVariantMap content READ head NOTIFY contentChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY contentChanged)
+    /// Some row of the list has a preview.
+    Q_PROPERTY(bool previews READ previews NOTIFY contentChanged)
     Q_PROPERTY(QString type READ type NOTIFY contentChanged)
     /// A request for the template is running.
     Q_PROPERTY(bool loading READ loading NOTIFY stateChanged)
@@ -170,6 +174,9 @@ public:
     QString appName() const;
     QString path() const { return m_path; }
     QVariantMap content() const { return m_content; }
+    QVariantMap head() const;
+    bool previews() const;
+    QVariantList sections() const { return m_content.value(QStringLiteral("sections")).toList(); }
     QString type() const { return m_content.value(QStringLiteral("type")).toString(); }
     bool loading() const { return m_loading; }
     bool slow() const { return m_slow; }
@@ -191,14 +198,14 @@ public:
     Q_INVOKABLE void chooseAccount(const QString &id);
     /// Next page of a paged list.
     Q_INVOKABLE void loadMore();
-    /// Row of a list with an index, empty while it is fetched
-    /// (itemsChanged follows).
+    /// Row of a list with an index, empty while it is fetched, the one
+    /// before while it is fetched again (itemsChanged follows).
     Q_INVOKABLE QVariantMap item(int index);
 
     /// The application changed this screen.
     void invalidate();
-    /// Checks the last template again (visibility changed).
-    void recheck();
+    /// The visibility changed.
+    void checkAll();
     /// Path known (root after Hello).
     void setPath(const QString &path);
 
@@ -210,12 +217,24 @@ Q_SIGNALS:
     /// The checked result of an action (CarTemplate::result) or a toast
     /// with an error.
     void result(const QVariantMap &result);
-    /// Rows of a list with an index arrived.
+    /// Rows of a list with an index arrived or are to be asked for again.
     void itemsChanged(int first, int count);
 
 private:
+    /// Checks the last template again.
+    void recheck();
     void fetchItems();
-    void storeItems(int offset, const QVariantList &raw);
+    void want(int page, bool now);
+    /// Rows as they came, and checked.
+    struct Page {
+        QVariantList raw;
+        QVariantList rows;
+        int hidden = 0;
+    };
+    Page checked(const QVariantList &raw) const;
+    static int rowsIn(const QList<Page> &pages);
+    void fetchPages(const QList<Page> &pages, int target);
+    int pagedTotal() const;
     void fetch();
     void apply(const QVariant &raw);
     void handleResult(const QVariant &raw);
@@ -226,13 +245,20 @@ private:
     QPointer<CarAppClient> m_client;
     QString m_path;
     QVariant m_raw;
-    QVariantList m_extraRows;
-    int m_extraHidden = 0;
-    // List with an index: the rows by position, the pages wanted, the
-    // newest last, and whether one is being fetched.
-    QHash<int, QVariantMap> m_items;
+    // Paged list: the pages after the template, and whether there are no
+    // more.
+    QList<Page> m_pages;
+    bool m_end = false;
+    // The template they were fetched for, see m_template.
+    quint64 m_pagesOf = 0;
+    // List with an index: the rows as they came by position, the pages of
+    // them that belong to the template shown, the pages wanted, the newest
+    // last, and whether one is being fetched.
+    QHash<int, QVariant> m_items;
+    QSet<int> m_currentPages;
     QList<int> m_wantedPages;
     bool m_fetchingItems = false;
+    int m_fetchedPage = -1;
     QVariantMap m_content;
     bool m_loading = false;
     bool m_slow = false;
@@ -247,6 +273,8 @@ private:
     QTimer m_rateTimer;
     QElapsedTimer m_lastFetch;
     quint64 m_generation = 0;
+    // Counts the templates shown: pages belong to one of them.
+    quint64 m_template = 0;
 };
 
 /// Images of applications: fetched with GetImage (or read from a local file),

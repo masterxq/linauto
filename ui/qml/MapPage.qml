@@ -21,15 +21,7 @@ Item {
     readonly property var topScreen: screens.topScreen
     readonly property bool panel: screens.stack.length > 1
     // Settings and the like.
-    readonly property bool full: {
-        if (!panel || topScreen.type !== "list")
-            return false;
-        for (const s of topScreen.content.sections || [])
-            for (const r of s.rows)
-                if (r.preview)
-                    return true;
-        return false;
-    }
+    readonly property bool full: panel && topScreen.type === "list" && topScreen.previews
     readonly property real gap: Theme.px(24)
     // Where the map is seen, and the part of it nothing covers.
     readonly property Item hole: full ? null : mapArea

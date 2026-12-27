@@ -69,7 +69,7 @@ Item {
         const list = [];
         if (!searching || followed === "" || !target.screen)
             return list;
-        for (const s of target.screen.content.sections || [])
+        for (const s of target.screen.sections || [])
             for (const r of s.rows || [])
                 if (list.length < 3 && r.enabled !== false)
                     list.push(r);

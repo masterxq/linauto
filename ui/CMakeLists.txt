@@ -50,6 +50,7 @@ add_library(linauto-host STATIC
     src/core/dbustypes.cpp
     src/core/cartemplate.cpp
     src/core/carapps.cpp
+    src/core/templaterows.cpp
     src/core/hostinterface.cpp
     src/core/messengers.cpp
     src/core/musicapps.cpp

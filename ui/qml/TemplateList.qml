@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import org.linauto.ui
 
 // Templates "list", "media-browse" and "search": sections of rows or tiles,
 // header and floating actions, pages fetched while scrolling. On wide
@@ -11,34 +12,10 @@ Item {
     readonly property var c: view.content
     readonly property bool grid: c.layout === "grid"
     readonly property bool search: c.type === "search"
-    readonly property var sections: c.sections || []
-    readonly property var entries: {
-        const out = [];
-        for (const s of sections) {
-            if (s.title)
-                out.push({ header: true, title: s.title });
-            for (const r of s.rows)
-                out.push({ header: false, row: r });
-        }
-        return out;
-    }
-    readonly property int rowCount: {
-        let n = 0;
-        for (const s of sections)
-            n += s.rows.length;
-        return n;
-    }
-    readonly property bool hasPreview: {
-        for (const s of sections)
-            for (const r of s.rows)
-                if (r.preview)
-                    return true;
-        return false;
-    }
     // A list with an index: the rows are fetched by position as they come
     // into view, and letters jump in it.
     readonly property bool indexed: !!(c.paged && c.paged.index && c.paged.index.length > 0)
-    readonly property bool split: !grid && hasPreview && width > Theme.px(1300)
+    readonly property bool split: !grid && !!view.screen && !!view.screen.previews && width > Theme.px(1300)
     property string selectedId: ""
     property string previewPath: ""
     property var previewScreen: null
@@ -67,6 +44,103 @@ Item {
     function more() {
         if (c.paged && !c.paged.end)
             view.screen.loadMore();
+    }
+
+    // The lines follow the content. Its screen and what was asked for (the
+    // search, the account) stay the same: the first line that can be seen
+    // keeps its place, whatever comes or goes above it.
+    property var shownScreen: null
+    property string shownFor: ""
+    // Under a finger or on the move, what would shift the lines waits.
+    readonly property bool held: finger.active || rows.moving || long.moving
+    property bool waiting: false
+    // Two displays ahead: more rows are there before the end is reached.
+    readonly property bool nearEnd: rows.contentY + 3 * rows.height > rows.originY + rows.contentHeight
+    onNearEndChanged: if (nearEnd && rows.count > 0) more()
+    onHeldChanged: if (!held && waiting) update()
+    onCChanged: update()
+    Component.onCompleted: update()
+    function update() {
+        // On the way out the screen or its content is gone already.
+        if (!view || !view.screen || !view.hasContent)
+            return;
+        // Straight from the content: what is bound to it follows later.
+        const c = view.content;
+        if (c.type !== "list" && c.type !== "search")
+            return;
+        const columns = c.layout === "grid" ? rows.tilesInLine : 0;
+        const total = c.paged && c.paged.index && c.paged.index.length > 0 ? c.paged.total : 0;
+        const asked = JSON.stringify([c.query || "", c.accounts ? c.accounts.current : "", columns > 0, total > 0]);
+        const same = shownScreen === view.screen && shownFor === asked;
+        const still = same && held;
+        waiting = still && places.rowCount() > total;
+        if (waiting)
+            return;
+        shownScreen = view.screen;
+        shownFor = asked;
+        if (!same) {
+            lines.clear();
+            places.clear();
+        }
+        places.showPlaces(total);
+        if (total > 0) {
+            if (!same)
+                long.positionViewAtBeginning();
+            return;
+        }
+        if (still) {
+            waiting = !lines.update(view.screen, columns, true);
+            if (nearEnd && rows.count > 0)
+                more();
+            return;
+        }
+        const seen = same && rows.contentY > rows.originY ? linesSeen() : [];
+        lines.update(view.screen, columns, false);
+        settle();
+        if (seen.length > 0)
+            keepPlace(seen);
+        else
+            rows.positionViewAtBeginning();
+        if (nearEnd && rows.count > 0)
+            more();
+    }
+    function linesSeen() {
+        const out = [];
+        for (let i = Math.max(0, rows.indexAt(1, rows.contentY)); i < rows.count; ++i) {
+            const item = rows.itemAtIndex(i);
+            if (!item || item.y >= rows.contentY + rows.height)
+                break;
+            out.push({ key: lines.key(i), y: item.y - rows.contentY, index: i });
+        }
+        return out;
+    }
+    // Layouts learn their height only with the next picture.
+    function settle() {
+        rows.forceLayout();
+        for (const item of rows.contentItem.children)
+            if (item.fit)
+                item.fit();
+        rows.forceLayout();
+    }
+    function keepPlace(seen) {
+        const s = seen.find(line => lines.indexOf(line.key) >= 0);
+        if (!s) {
+            rows.positionViewAtIndex(Math.min(seen[0].index, rows.count - 1), ListView.Beginning);
+            return;
+        }
+        const i = lines.indexOf(s.key);
+        if (!rows.itemAtIndex(i)) {
+            rows.positionViewAtIndex(i, ListView.Beginning);
+            settle();
+        }
+        const item = rows.itemAtIndex(i);
+        if (item)
+            rows.contentY = item.y - s.y;
+        settle();
+        if (rows.contentY < rows.originY)
+            rows.positionViewAtBeginning();
+        else if (rows.contentY > rows.originY + rows.contentHeight - rows.height)
+            rows.positionViewAtEnd();
     }
     readonly property var accounts: c.accounts ? c.accounts.entries : []
     property bool choosing: false
@@ -206,24 +280,29 @@ Item {
                 ListView {
                     id: rows
                     anchors.fill: parent
-                    visible: !list.grid && !list.indexed
+                    visible: !list.indexed
                     clip: true
-                    model: list.grid || list.indexed ? [] : list.entries
-                    onAtYEndChanged: if (atYEnd && count > 0) list.more()
+                    model: TemplateRows { id: lines }
+                    // Tiles in a line of the grid.
+                    readonly property int tilesInLine: Math.max(2, Math.floor(width / Theme.px(260)))
+                    onTilesInLineChanged: list.update()
+                    reuseItems: true
                     delegate: Item {
-                        id: entry
-                        required property var modelData
+                        id: line
+                        required property var entry
                         required property int index
+                        readonly property var tiles: entry.tiles || []
                         width: ListView.view.width
-                        height: modelData.header ? headerText.implicitHeight : rowItem.implicitHeight
+                        height: entry.header ? headerText.implicitHeight : entry.tiles ? Theme.px(316) : rowItem.implicitHeight
+                        function fit() { rowItem.fit() }
                         Text {
                             id: headerText
-                            visible: entry.modelData.header
+                            visible: line.entry.header
                             width: parent.width
-                            topPadding: Theme.px(12)
+                            topPadding: list.grid ? 0 : Theme.px(12)
                             bottomPadding: Theme.px(8)
                             leftPadding: Theme.px(14)
-                            text: entry.modelData.title || ""
+                            text: line.entry.title || ""
                             textFormat: Text.PlainText
                             color: Theme.muted
                             font.pixelSize: Theme.px(22)
@@ -231,14 +310,31 @@ Item {
                         }
                         TemplateRow {
                             id: rowItem
-                            visible: !entry.modelData.header
+                            visible: line.entry.row !== undefined
                             width: parent.width
-                            rowData: entry.modelData.row || ({})
-                            separator: entry.index > 0 && !list.entries[entry.index - 1].header
-                            selected: list.split && entry.modelData.row !== undefined && entry.modelData.row.id === list.selectedId
-                            busy: list.view.screen.busyAction !== "" && entry.modelData.row !== undefined && list.view.screen.busyAction === entry.modelData.row.action
-                            onTapped: list.tap(entry.modelData.row)
-                            onAction: a => list.view.action(list.view.screen, a, entry.modelData.row.id)
+                            rowData: line.entry.row || ({})
+                            separator: !!line.entry.separator
+                            selected: list.split && visible && rowData.id === list.selectedId
+                            busy: list.view.screen.busyAction !== "" && visible && list.view.screen.busyAction === rowData.action
+                            onTapped: list.tap(rowData)
+                            onAction: a => list.view.action(list.view.screen, a, rowData.id)
+                        }
+                        Row {
+                            id: tileRow
+                            visible: line.tiles.length > 0
+                            width: parent.width
+                            spacing: Theme.px(16)
+                            readonly property int columns: line.entry.columns || 1
+                            Repeater {
+                                model: line.tiles.length
+                                delegate: TemplateTile {
+                                    required property int index
+                                    width: (tileRow.width - (tileRow.columns - 1) * tileRow.spacing) / tileRow.columns
+                                    height: implicitHeight
+                                    rowData: line.tiles[index] || ({})
+                                    onTapped: list.tap(rowData)
+                                }
+                            }
                         }
                     }
                     footer: Item {
@@ -259,55 +355,6 @@ Item {
                     }
                 }
 
-                Flickable {
-                    id: tiles
-                    anchors.fill: parent
-                    visible: list.grid && !list.indexed
-                    clip: true
-                    contentHeight: tileColumn.implicitHeight
-                    onAtYEndChanged: if (atYEnd && list.rowCount > 0) list.more()
-                    readonly property int columns: Math.max(2, Math.floor(width / Theme.px(260)))
-                    ColumnLayout {
-                        id: tileColumn
-                        width: tiles.width
-                        spacing: Theme.px(14)
-                        Repeater {
-                            model: list.grid && !list.indexed ? list.sections : []
-                            delegate: ColumnLayout {
-                                id: section
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: Theme.px(10)
-                                Text {
-                                    visible: !!section.modelData.title
-                                    leftPadding: Theme.px(10)
-                                    text: section.modelData.title || ""
-                                    textFormat: Text.PlainText
-                                    color: Theme.muted
-                                    font.pixelSize: Theme.px(22)
-                                    font.weight: Font.DemiBold
-                                }
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    columns: tiles.columns
-                                    rowSpacing: Theme.px(16)
-                                    columnSpacing: Theme.px(16)
-                                    Repeater {
-                                        model: section.modelData.rows
-                                        delegate: TemplateTile {
-                                            required property var modelData
-                                            Layout.fillWidth: true
-                                            Layout.preferredWidth: 1
-                                            rowData: modelData
-                                            onTapped: list.tap(modelData)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 RowLayout {
                     anchors.fill: parent
                     visible: list.indexed
@@ -322,12 +369,17 @@ Item {
                         cellHeight: list.grid ? Theme.px(316) : Theme.px(104)
                         cacheBuffer: height
                         reuseItems: true
-                        model: list.indexed ? list.c.paged.total : 0
+                        model: TemplateRows { id: places }
                         delegate: Item {
                             id: cell
                             required property int index
                             property var rowData: ({})
-                            function load() { rowData = list.view.screen.item(index) }
+                            function load() {
+                                const row = list.view.screen.item(index);
+                                // The same again: a tap on it goes on.
+                                if (JSON.stringify(row) !== JSON.stringify(rowData))
+                                    rowData = row;
+                            }
                             onIndexChanged: load()
                             Component.onCompleted: load()
                             Connections {
@@ -366,7 +418,7 @@ Item {
 
                 EmptyNote {
                     anchors.centerIn: parent
-                    visible: list.rowCount === 0 && !list.indexed
+                    visible: rows.count === 0 && !list.indexed
                     icon: (list.c.hidden || 0) > 0 ? "view-hidden" : (list.search ? "search" : "view-list-details")
                     text: (list.c.hidden || 0) > 0 ? i18nc("@info", "Content hidden")
                                                    : (list.c.empty || (list.search && !list.c.query ? "" : i18nc("@info", "Nothing here")))
@@ -401,6 +453,13 @@ Item {
                 }
             }
         }
+    }
+
+    // Sees every finger first and takes none.
+    Item {
+        anchors.fill: parent
+        z: 20
+        PointHandler { id: finger }
     }
 
     AccountList {

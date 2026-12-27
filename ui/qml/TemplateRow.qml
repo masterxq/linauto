@@ -13,6 +13,8 @@ Item {
     property bool separator: true
     property bool busy: false
     signal tapped()
+    // Takes the height of new texts at once, not with the next picture.
+    function fit() { content.ensurePolished() }
     signal action(var action)
 
     readonly property var trailing: rowData.trailing || ({})

@@ -532,21 +532,6 @@ void CarScreen::fetch()
     m_client->call(QStringLiteral("GetScreen"), {m_path, m_apps->contextFor(appId())}, CarApps::CallTimeout, onReply);
 }
 
-void CarScreen::apply(const QVariant &raw)
-{
-    m_raw = DBusTypes::plain(raw);
-    m_extraRows.clear();
-    m_extraHidden = 0;
-    m_items.clear();
-    m_wantedPages.clear();
-    m_error.clear();
-    m_stale = false;
-    if (m_client)
-        m_client->cache(m_path, m_raw);
-    recheck();
-    Q_EMIT stateChanged();
-}
-
 static int rawRowsOfPagedSection(const QVariant &raw)
 {
     const QVariantMap m = raw.toMap();
@@ -556,22 +541,107 @@ static int rawRowsOfPagedSection(const QVariant &raw)
     return int(m.value(QStringLiteral("rows")).toList().size());
 }
 
+static QString pagedList(const QVariant &raw)
+{
+    return raw.toMap().value(QStringLiteral("paged")).toMap().value(QStringLiteral("list")).toString();
+}
+
+int CarScreen::rowsIn(const QList<Page> &pages)
+{
+    int n = 0;
+    for (const Page &page : pages)
+        n += int(page.raw.size());
+    return n;
+}
+
+CarScreen::Page CarScreen::checked(const QVariantList &raw) const
+{
+    Page page{raw, {}, 0};
+    page.rows = CarTemplate::rows(raw, m_apps->options(m_client->info()), &page.hidden);
+    return page;
+}
+
+QVariantMap CarScreen::head() const
+{
+    QVariantMap content = m_content;
+    content.remove(QStringLiteral("sections"));
+    return content;
+}
+
+bool CarScreen::previews() const
+{
+    const QVariantList all = sections();
+    for (const QVariant &s : all) {
+        const QVariantList rows = s.toMap().value(QStringLiteral("rows")).toList();
+        for (const QVariant &r : rows)
+            if (!r.toMap().value(QStringLiteral("preview")).toString().isEmpty())
+                return true;
+    }
+    return false;
+}
+
+void CarScreen::checkAll()
+{
+    if (!m_client)
+        return;
+    for (Page &page : m_pages)
+        page = checked(page.raw);
+    recheck();
+}
+
+void CarScreen::apply(const QVariant &raw)
+{
+    const QVariant before = std::exchange(m_raw, DBusTypes::plain(raw));
+    const int loaded = m_pages.isEmpty() ? 0 : rawRowsOfPagedSection(before) + rowsIn(m_pages);
+    ++m_template;
+    m_end = false;
+    m_currentPages.clear();
+    m_wantedPages.clear();
+    m_fetchedPage = -1;
+    if (pagedList(before) != pagedList(m_raw)) {
+        m_pages.clear();
+        m_items.clear();
+    }
+    // The pages fetched before stay until the new ones are complete.
+    m_loadingMore = !m_pages.isEmpty();
+    m_error.clear();
+    m_stale = false;
+    if (m_client)
+        m_client->cache(m_path, m_raw);
+    recheck();
+    if (!m_pages.isEmpty())
+        fetchPages({}, loaded);
+    Q_EMIT stateChanged();
+}
+
 void CarScreen::recheck()
 {
     if (!m_client || !m_raw.isValid())
         return;
     QVariantMap content = CarTemplate::screen(m_raw, m_apps->options(m_client->info()));
-    if (!m_extraRows.isEmpty()) {
+    if (!m_pages.isEmpty()) {
         QVariantList sections = content.value(QStringLiteral("sections")).toList();
         if (sections.isEmpty())
             sections << QVariantMap{{QStringLiteral("title"), QString()}, {QStringLiteral("rows"), QVariantList()}};
         QVariantMap last = sections.last().toMap();
         QVariantList rows = last.value(QStringLiteral("rows")).toList();
-        rows << m_extraRows;
+        // A row that moved into the template while its page is still the one
+        // from before is not shown twice.
+        QSet<QString> ids;
+        if (m_pagesOf != m_template)
+            for (const QVariant &r : std::as_const(rows))
+                ids.insert(r.toMap().value(QStringLiteral("id")).toString());
+        int hidden = 0;
+        for (const Page &page : std::as_const(m_pages)) {
+            hidden += page.hidden;
+            for (const QVariant &r : page.rows)
+                if (!ids.contains(r.toMap().value(QStringLiteral("id")).toString()))
+                    rows << r;
+        }
         last.insert(QStringLiteral("rows"), rows);
         sections.last() = last;
         content.insert(QStringLiteral("sections"), sections);
-        content.insert(QStringLiteral("hidden"), content.value(QStringLiteral("hidden")).toInt() + m_extraHidden);
+        content.insert(QStringLiteral("hidden"), content.value(QStringLiteral("hidden")).toInt() + hidden);
     }
     if (content.contains(QStringLiteral("completions"))) {
         // Another answer for the same text does not move what is shown.
@@ -582,8 +652,20 @@ void CarScreen::recheck()
                                                                c.take(QStringLiteral("entries")).toList(), m_apps->limits().completionPlaces));
         content.insert(QStringLiteral("completions"), c);
     }
+    if (m_end) {
+        QVariantMap paged = content.value(QStringLiteral("paged")).toMap();
+        paged.insert(QStringLiteral("end"), true);
+        content.insert(QStringLiteral("paged"), paged);
+    }
     m_content = content;
     Q_EMIT contentChanged();
+    if (!content.value(QStringLiteral("paged")).toMap().value(QStringLiteral("index")).toList().isEmpty())
+        Q_EMIT itemsChanged(0, pagedTotal());
+}
+
+int CarScreen::pagedTotal() const
+{
+    return m_content.value(QStringLiteral("paged")).toMap().value(QStringLiteral("total")).toInt();
 }
 
 void CarScreen::chooseAccount(const QString &id)
@@ -593,6 +675,8 @@ void CarScreen::chooseAccount(const QString &id)
     m_apps->setAccount(appId(), id);
     // Templates of the other account must not show up again.
     m_client->forgetCache();
+    m_pages.clear();
+    m_items.clear();
     refresh();
 }
 
@@ -600,62 +684,78 @@ void CarScreen::loadMore()
 {
     if (!m_client || m_loadingMore)
         return;
-    QVariantMap paged = m_content.value(QStringLiteral("paged")).toMap();
+    const QVariantMap paged = m_content.value(QStringLiteral("paged")).toMap();
     if (paged.isEmpty() || paged.value(QStringLiteral("end")).toBool())
         return;
-    const uint offset = uint(rawRowsOfPagedSection(m_raw)) + uint(m_extraRows.size() + m_extraHidden);
-    const uint total = paged.value(QStringLiteral("total")).toUInt();
+    fetchPages(m_pages, rawRowsOfPagedSection(m_raw) + rowsIn(m_pages) + 1);
+}
+
+/// Fetches pages after the given ones until there are target rows, then
+/// shows them all at once.
+void CarScreen::fetchPages(const QList<Page> &pages, int target)
+{
+    const int offset = rawRowsOfPagedSection(m_raw) + rowsIn(pages);
+    const int total = pagedTotal();
     const CarTemplate::Limits &limits = m_apps->limits();
-    if ((total > 0 && offset >= total) || offset >= uint(limits.rows))
+    if (!m_client || m_end || offset >= target || offset >= limits.rows || (total > 0 && offset >= total)) {
+        m_loadingMore = false;
+        const bool old = std::exchange(m_pagesOf, m_template) != m_template;
+        if (old || pages.size() != m_pages.size()) {
+            m_pages = pages;
+            recheck();
+        }
         return;
+    }
     m_loadingMore = true;
-    const quint64 generation = m_generation;
+    const quint64 shown = m_template;
     const uint count = uint(limits.rowsPerPage);
     QPointer<CarScreen> self(this);
-    m_client->call(QStringLiteral("GetItems"), {m_path, paged.value(QStringLiteral("list")).toString(), offset, count}, CarApps::CallTimeout,
-                   [self, generation, count](const QDBusMessage &reply) {
-                       if (!self)
+    m_client->call(QStringLiteral("GetItems"), {m_path, pagedList(m_raw), uint(offset), count}, CarApps::CallTimeout,
+                   [self, shown, count, pages, target](const QDBusMessage &reply) {
+                       if (!self || shown != self->m_template)
                            return;
-                       self->m_loadingMore = false;
-                       if (generation != self->m_generation || reply.type() == QDBusMessage::ErrorMessage)
+                       if (reply.type() == QDBusMessage::ErrorMessage) {
+                           self->m_loadingMore = false;
                            return;
-                       const QVariantList raw = DBusTypes::plain(reply.arguments().value(0)).toList();
-                       int hidden = 0;
-                       self->m_extraRows << CarTemplate::rows(raw, self->m_apps->options(self->m_client->info()), &hidden);
-                       self->m_extraHidden += hidden;
-                       self->recheck();
-                       if (uint(raw.size()) < count) {
-                           QVariantMap p = self->m_content.value(QStringLiteral("paged")).toMap();
-                           p.insert(QStringLiteral("end"), true);
-                           self->m_content.insert(QStringLiteral("paged"), p);
-                           Q_EMIT self->contentChanged();
                        }
+                       const QVariantList page = DBusTypes::plain(reply.arguments().value(0)).toList().mid(0, count);
+                       self->m_end = uint(page.size()) < count;
+                       self->fetchPages(page.isEmpty() ? pages : QList<Page>(pages) << self->checked(page), target);
                    });
 }
 
 QVariantMap CarScreen::item(int index)
 {
+    if (!m_client || index < 0 || index >= pagedTotal())
+        return {};
+    const int size = m_apps->limits().rowsPerPage;
+    const int page = index / size;
+    // The page the list comes to next is there before its rows are seen.
+    want(index % size < size / 2 ? page - 1 : page + 1, false);
+    want(page, true);
     const auto it = m_items.constFind(index);
-    if (it != m_items.constEnd())
-        return *it;
-    const int page = index / m_apps->limits().rowsPerPage;
+    if (it == m_items.constEnd())
+        return {};
+    // One by one: a hidden row keeps its place.
+    int hidden = 0;
+    const QVariantList row = CarTemplate::rows(QVariant(QVariantList{*it}), m_apps->options(m_client->info()), &hidden);
+    return row.isEmpty() ? QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("enabled"), false}} : row.first().toMap();
+}
+
+/// Puts a page of a list with an index in the queue: now, or after the
+/// others.
+void CarScreen::want(int page, bool now)
+{
+    if (page < 0 || page * m_apps->limits().rowsPerPage >= pagedTotal() || m_currentPages.contains(page) || page == m_fetchedPage)
+        return;
+    if (!now && m_wantedPages.contains(page))
+        return;
     m_wantedPages.removeAll(page);
-    m_wantedPages << page;
+    m_wantedPages.insert(now ? m_wantedPages.size() : 0, page);
     // More than the display holds: passed by while scrolling.
     while (m_wantedPages.size() > 3)
         m_wantedPages.removeFirst();
     QMetaObject::invokeMethod(this, &CarScreen::fetchItems, Qt::QueuedConnection);
-    return {};
-}
-
-void CarScreen::storeItems(int offset, const QVariantList &raw)
-{
-    for (int i = 0; i < raw.size(); ++i) {
-        // One by one: a hidden row keeps its place.
-        int hidden = 0;
-        const QVariantList row = CarTemplate::rows(QVariant(QVariantList{raw.at(i)}), m_apps->options(m_client->info()), &hidden);
-        m_items.insert(offset + i, row.isEmpty() ? QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("enabled"), false}} : row.first().toMap());
-    }
 }
 
 void CarScreen::fetchItems()
@@ -666,17 +766,25 @@ void CarScreen::fetchItems()
     const int page = m_wantedPages.takeLast();
     const uint offset = uint(page) * count;
     m_fetchingItems = true;
-    const quint64 generation = m_generation;
+    m_fetchedPage = page;
+    const quint64 shown = m_template;
     QPointer<CarScreen> self(this);
-    const QString name = m_content.value(QStringLiteral("paged")).toMap().value(QStringLiteral("list")).toString();
-    m_client->call(QStringLiteral("GetItems"), {m_path, name, offset, count}, CarApps::CallTimeout, [self, generation, offset](const QDBusMessage &reply) {
+    m_client->call(QStringLiteral("GetItems"), {m_path, pagedList(m_raw), offset, count}, CarApps::CallTimeout, [self, shown, page, offset, count](const QDBusMessage &reply) {
         if (!self)
             return;
         self->m_fetchingItems = false;
-        if (generation == self->m_generation && reply.type() != QDBusMessage::ErrorMessage) {
+        if (shown == self->m_template)
+            self->m_fetchedPage = -1;
+        if (shown == self->m_template && reply.type() != QDBusMessage::ErrorMessage) {
             const QVariantList raw = DBusTypes::plain(reply.arguments().value(0)).toList();
-            self->storeItems(int(offset), raw);
-            Q_EMIT self->itemsChanged(int(offset), int(raw.size()));
+            for (int i = 0; i < int(count); ++i) {
+                if (i < raw.size())
+                    self->m_items.insert(int(offset) + i, raw.at(i));
+                else
+                    self->m_items.remove(int(offset) + i);
+            }
+            self->m_currentPages.insert(page);
+            Q_EMIT self->itemsChanged(int(offset), int(count));
         }
         self->fetchItems();
     });
@@ -961,7 +1069,7 @@ CarApps::CarApps(Host *host, SessionState *session, Settings *settings, QObject 
     connect(host, &Host::visibilityChanged, this, [this] {
         for (const auto &s : std::as_const(m_screens))
             if (s)
-                s->recheck();
+                s->checkAll();
         Q_EMIT visibilityChanged();
     });
     connect(host, &Host::activeChanged, this, [this] {

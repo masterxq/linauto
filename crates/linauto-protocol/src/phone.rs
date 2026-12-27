@@ -118,13 +118,18 @@ pub struct InputInfo {
     pub touchscreen: Option<(u32, u32)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SensorInfo {
     pub channel: u8,
     pub types: Vec<i32>,
     /// What the position is made from, see [`ids::location_source`]; 0 if
     /// the car does not say.
     pub location_source: u32,
+    /// What the car runs on, see [`ids::fuel_type`]; empty if it does not
+    /// say. May contain numbers without a name.
+    pub fuel_types: Vec<i32>,
+    /// Charging inlets, see [`ids::ev_connector`]; the same holds.
+    pub ev_connectors: Vec<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,6 +541,8 @@ impl PhoneSession {
                     channel,
                     types: sen.sensors.iter().map(|x| x.sensor_type).collect(),
                     location_source: sen.location_source.unwrap_or(0),
+                    fuel_types: sen.fuel_types,
+                    ev_connectors: sen.ev_connectors,
                 });
                 Kind::Sensors
             } else if let Some(bt) = e.bluetooth {

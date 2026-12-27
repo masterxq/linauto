@@ -45,6 +45,10 @@ pub struct HeadUnitConfig {
     pub audio_refused: bool,
     /// What the position is made from, see [`ids::location_source`].
     pub location_source: u32,
+    /// What the car runs on, see [`ids::fuel_type`]; empty: it does not say.
+    pub fuel_types: Vec<i32>,
+    /// Charging inlets, see [`ids::ev_connector`].
+    pub ev_connectors: Vec<i32>,
     /// Navigation status service: shortest time between two messages in
     /// milliseconds and the type of the cluster ([`ids::cluster_type`]).
     pub navigation: Option<(i32, i32)>,
@@ -83,6 +87,8 @@ impl HeadUnitConfig {
             night_silent: false,
             audio_refused: false,
             location_source: ids::location_source::RAW,
+            fuel_types: Vec::new(),
+            ev_connectors: Vec::new(),
             navigation: Some((500, ids::cluster_type::ENUM)),
         }
     }
@@ -428,7 +434,12 @@ impl HeadUnit {
         let mut services = vec![
             ServiceEntry {
                 id: CH_SENSORS as i32,
-                sensors: Some(SensorService { sensors: c.sensors.iter().map(|&t| SensorEntry { sensor_type: t }).collect(), location_source: Some(c.location_source) }),
+                sensors: Some(SensorService {
+                    sensors: c.sensors.iter().map(|&t| SensorEntry { sensor_type: t }).collect(),
+                    location_source: Some(c.location_source),
+                    fuel_types: c.fuel_types.clone(),
+                    ev_connectors: c.ev_connectors.clone(),
+                }),
                 ..Default::default()
             },
             ServiceEntry {

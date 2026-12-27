@@ -4,7 +4,7 @@ Description: [org.linauto.Vehicle1.xml](../../data/dbus/org.linauto.Vehicle1.xml
 
 | Member | Purpose |
 |---|---|
-| property `ApiVersion` (u) | 2 |
+| property `ApiVersion` (u) | 3 |
 | property `Sensors` (as) | sensors the connected car offers; empty without a car |
 | `Subscribe(a{su}) → h` | sensors with the shortest time between two values in milliseconds, 0 for every value |
 | `ShowPermission(s activation_token)` | since 2: opens the settings where the user switches which applications read position and movement |
@@ -14,14 +14,15 @@ Ask for what you need: the car is asked for most sensors only when an applicatio
 ## Events
 
 ```json
-{"event":"car","connected":true,"location_source":["dead_reckoned"]}
+{"event":"car","connected":true,"location_source":["dead_reckoned"],"fuel_types":["electric"],"connectors":["type2","ccs2"]}
 {"event":"status","sensor":"lights","status":"absent"}
 {"event":"value","sensor":"speed","time_ms":1767225600123,"monotonic_us":81234567890,"speed":13.9}
 ```
 
 **`car`** comes first and whenever a car comes or goes. `location_source` tells what the car makes its position
 from, as far as it says: `satellites_only`, `dead_reckoned` (goes on without satellites), `gyroscope`,
-`accelerometer`, `compass`, `wheel_speed`, `steering_angle`, `car_speed`, `prior_locations`.
+`accelerometer`, `compass`, `wheel_speed`, `steering_angle`, `car_speed`, `prior_locations`. Since 3 it has
+`fuel_types` and `connectors`, see [below](#what-the-car-runs-on).
 
 **`status`** comes for every sensor at the start and on every change:
 
@@ -80,6 +81,39 @@ What cars offer differs. The two cars tried so far offer position (once a second
 second), gear, night, driving status, acceleration, rotation and satellites, one of them the parking brake as
 well. Neither offers lights, compass, wheels, odometer or fuel, and one does not send the gear it offers.
 An application has to work with the position alone, and with none.
+
+## What the car runs on
+
+Since 3 the event `car` tells it, as far as the car does. It says nothing about the position, so it comes with
+any subscription and cannot be switched off.
+
+- `fuel_types`: `electric`, `unleaded`, `leaded`, `diesel_1`, `diesel_2`, `biodiesel`, `e85`, `lpg`, `cng`, `lng`,
+  `hydrogen`, `other`
+- `connectors`, the charging inlets: `type1`, `type2`, `ccs1`, `ccs2`, `chademo`, `nacs`, `gbt`, `tesla_roadster`,
+  `tesla_hpwc`, `tesla_supercharger`, `other`
+
+Both may contain `unknown` beside other names: the car lists something linauto has no name for. A field is missing
+if the car says nothing, or nothing with a name.
+
+| `fuel_types` | Meaning |
+|---|---|
+| only `electric` | electric car: offer charging stations, no fuel stations |
+| `electric` and others | most likely a plug-in hybrid: offer both |
+| `electric` and `unknown` | can be charged; do not rule out a second fuel |
+| others, neither `electric` nor `unknown` | cannot be charged: offer stations for these fuels |
+| missing | **not known**. Some electric cars say nothing. Ask the user, do not assume a combustion engine |
+
+Treat it as a default the user can change: cars can be wrong about themselves. How much charge is left is not part
+of it; that is the sensor `fuel`, which not every car offers.
+
+To filter charging stations by `connectors`:
+
+- `ccs2` includes `type2`, and `ccs1` includes `type1`: the inlet for the combined plug takes the plug for
+  alternating current as well. Some cars list only the combined one, others both. A filter that takes the list
+  literally would hide most of the slower stations.
+- Not the other way round: a car with `type2` alone may be unable to charge at `ccs2`.
+- Do not filter if `connectors` is missing or contains `unknown` or `other`.
+- The car does not tell its charging power, nor which adapters are on board.
 
 ## Who may read
 

@@ -316,6 +316,44 @@ pub mod location_source {
     pub const RAW: u32 = 256;
 }
 
+/// What the car runs on, as listed with its sensors.
+pub mod fuel_type {
+    pub const UNKNOWN: i32 = 0;
+    pub const UNLEADED: i32 = 1;
+    pub const LEADED: i32 = 2;
+    pub const DIESEL_1: i32 = 3;
+    pub const DIESEL_2: i32 = 4;
+    pub const BIODIESEL: i32 = 5;
+    pub const E85: i32 = 6;
+    pub const LPG: i32 = 7;
+    pub const CNG: i32 = 8;
+    pub const LNG: i32 = 9;
+    pub const ELECTRIC: i32 = 10;
+    pub const HYDROGEN: i32 = 11;
+    pub const OTHER: i32 = 12;
+}
+
+/// Charging inlets of the car, as listed with its sensors. 10 and 11 exist
+/// too; sources differ in what they mean.
+pub mod ev_connector {
+    pub const UNKNOWN: i32 = 0;
+    /// Type 1.
+    pub const J1772: i32 = 1;
+    /// Type 2.
+    pub const MENNEKES: i32 = 2;
+    pub const CHADEMO: i32 = 3;
+    /// CCS on the base of type 1.
+    pub const COMBO_1: i32 = 4;
+    /// CCS on the base of type 2.
+    pub const COMBO_2: i32 = 5;
+    pub const TESLA_ROADSTER: i32 = 6;
+    pub const TESLA_HPWC: i32 = 7;
+    pub const TESLA_SUPERCHARGER: i32 = 8;
+    pub const GBT: i32 = 9;
+    pub const NACS: i32 = 14;
+    pub const OTHER: i32 = 101;
+}
+
 /// Bits of the driving status sensor.
 pub mod driving_status {
     pub const UNRESTRICTED: i32 = 0;

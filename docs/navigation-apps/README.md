@@ -4,7 +4,7 @@ linauto connects a navigation application with the car in both directions:
 
 | | Interface | Documentation |
 |---|---|---|
-| Car → application | `org.linauto.Vehicle1`: position, speed, acceleration, rotation, gear, parking brake, lights and more | [vehicle.md](vehicle.md) |
+| Car → application | `org.linauto.Vehicle1`: position, speed, acceleration, rotation, gear, parking brake, lights, electric or not, and more | [vehicle.md](vehicle.md) |
 | Application → car | `org.linauto.Navigation1`: the next turn, lanes, distances and time of arrival in the instrument cluster | [guidance.md](guidance.md) |
 | The map | `org.linauto.CarApp1`: the map of the application below the car user interface | [map.md](map.md) |
 
@@ -58,7 +58,8 @@ linauto-session --config test.toml        # transport tcp, address 127.0.0.1:500
 docs/navigation-apps/examples/car_navigation.py
 ```
 
-`--at` plays single events: `--at 20:indicator:left`, `--at 30:sensor-error:3,3` (the speed sensor fails for
+`--fuel-types 10 --connectors 2,5` makes it an electric car with type 2 and CCS2; without them it does not say what it
+runs on. `--at` plays single events: `--at 20:indicator:left`, `--at 30:sensor-error:3,3` (the speed sensor fails for
 good), `--at 40:nav-focus:car` (the driver starts the navigation of the car). `--help` lists all of them. A
 second bus (`dbus-run-session`) keeps a test apart from the linauto of the phone.
 

@@ -136,6 +136,10 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
     Ok((t, a))
 }
 
+fn numbers(s: &str) -> Result<Vec<i32>> {
+    Ok(s.split(',').map(|t| t.trim().parse()).collect::<Result<_, _>>()?)
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
     let mut listen = "127.0.0.1:5000".to_string();
@@ -163,6 +167,7 @@ fn main() -> Result<()> {
     let mut imu_rate = 25.0;
     let mut with_cluster = true;
     let mut dead_reckoned = false;
+    let (mut fuel_types, mut ev_connectors) = (Vec::new(), Vec::new());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().with_context(|| format!("{a} needs a value"));
@@ -193,7 +198,9 @@ fn main() -> Result<()> {
             "--bluetooth" => bluetooth = Some(v()?),
             "--bt-paired" => bt_paired = true,
             "--night-silent" => night_silent = true,
-            "--sensors" => sensors = Some(v()?.split(',').map(|t| t.trim().parse()).collect::<Result<_, _>>().context("--sensors takes numbers")?),
+            "--sensors" => sensors = Some(numbers(&v()?).context("--sensors takes numbers")?),
+            "--fuel-types" => fuel_types = numbers(&v()?).context("--fuel-types takes numbers")?,
+            "--connectors" => ev_connectors = numbers(&v()?).context("--connectors takes numbers")?,
             "--drive" => driving = true,
             "--drive-start" => {
                 let s = v()?;
@@ -221,7 +228,7 @@ fn main() -> Result<()> {
                      \x20      [--version MAJOR.MINOR] [--video-focus setup|start|request] [--decoder-bound]\n\
                      \x20      [--bluetooth ADDRESS [--bt-paired] [--bt-auth-file FILE]]\n\
                      \x20      [--sensors TYPE,...] [--drive [--drive-start LAT,LON] [--tunnel] [--imu-rate HERTZ]]\n\
-                     \x20      [--dead-reckoned] [--no-cluster]\n\
+                     \x20      [--dead-reckoned] [--no-cluster] [--fuel-types TYPE,...] [--connectors TYPE,...]\n\
                      profiles: small 800x480 (default), wide 1920x1080/1280x720/800x480 with margins,\n\
                      \x20         padded 1280x720 only, 1024x552 visible, touch announced as 1280x720\n\
                      actions: tap:X,Y drag:X,Y,X2,Y2,MS hold:X,Y,MS pinch:X,Y,FROM,TO,DEGREES,MS (two fingers, distances in pixels)\n\
@@ -235,6 +242,8 @@ fn main() -> Result<()> {
                      --drive: drives round a block, starting at sea unless --drive-start is given; offers 1,3,7,8,10,13,19,20,21\n\
                      \x20 unless --sensors is given (17: lights with the turn indicator); --tunnel: no position on a part of the way\n\
                      --dead-reckoned: the car says that its position goes on without satellites\n\
+                     --fuel-types: what the car runs on (1 unleaded, 3 diesel, 10 electric); not said unless given\n\
+                     --connectors: its charging inlets (1 type 1, 2 type 2, 3 CHAdeMO, 4 CCS1, 5 CCS2, 14 NACS); likewise\n\
                      --no-cluster: the car does not take turns for an instrument cluster\n\
                      --mute: USB only, open the accessory interface and stay silent (a hung head unit)\n\
                      --reset-at: USB only, reset the port at this time if still connected, then end\n\
@@ -310,6 +319,8 @@ fn main() -> Result<()> {
     if dead_reckoned {
         hc.location_source = ids::location_source::DEAD_RECKONED;
     }
+    hc.fuel_types = fuel_types;
+    hc.ev_connectors = ev_connectors;
     if !with_cluster {
         hc.navigation = None;
     }

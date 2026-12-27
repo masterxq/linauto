@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use linauto_protocol::identity;
-use linauto_protocol::ids::{maneuver, nav_focus, navigation_status, sensor_type};
+use linauto_protocol::ids::{ev_connector, fuel_type, maneuver, nav_focus, navigation_status, sensor_type};
 use linauto_protocol::messages::{IntSample, LocationSample, SensorBatch, SpeedSample};
 use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
 use linauto_protocol::tls::{PeerVerify, TlsConfig};
@@ -92,6 +92,8 @@ impl Car {
         tls.verify = PeerVerify::None;
         let mut cfg = HeadUnitConfig::new(tls);
         cfg.sensors = vec![sensor_type::LOCATION, sensor_type::SPEED, sensor_type::GEAR, sensor_type::DRIVING_STATUS];
+        cfg.fuel_types = vec![fuel_type::ELECTRIC];
+        cfg.ev_connectors = vec![ev_connector::COMBO_2];
         let mut unit = HeadUnit::new(cfg).unwrap();
         unit.start().unwrap();
         let start = Instant::now();
@@ -214,6 +216,8 @@ fn values_and_guidance_over_two_connections() {
     assert!(subscribe(&[]).is_err());
 
     let car = Car::connect(setup.port);
+    let v = values.until(json!({ "event": "car", "connected": true }));
+    assert_eq!((&v["fuel_types"], &v["connectors"]), (&json!(["electric"]), &json!(["ccs2"])));
     values.until(json!({ "sensor": "lights", "status": "absent" }));
     values.until(json!({ "sensor": "speed", "status": "waiting" }));
     car.wait_for("the request of the speed", |e| *e == SimEvent::SensorRequested(sensor_type::SPEED));

@@ -143,6 +143,13 @@ pub struct SensorService {
     /// See [`crate::ids::location_source`].
     #[prost(uint32, optional, tag = "2")]
     pub location_source: Option<u32>,
+    /// What the car runs on, see [`crate::ids::fuel_type`]. Numbers rather
+    /// than an enumeration: unknown ones are kept.
+    #[prost(int32, repeated, packed = "false", tag = "3")]
+    pub fuel_types: Vec<i32>,
+    /// Charging inlets, see [`crate::ids::ev_connector`].
+    #[prost(int32, repeated, packed = "false", tag = "4")]
+    pub ev_connectors: Vec<i32>,
 }
 
 /// The instrument cluster shows turns.
@@ -841,6 +848,17 @@ mod tests {
         // sint32 uses zigzag encoding
         let open = ChannelOpenRequest { priority: -1, service_id: 3 };
         assert_eq!(open.encode_to_vec(), vec![0x08, 0x01, 0x10, 0x03]);
+    }
+
+    #[test]
+    fn fuel_types_and_connectors_in_both_encodings() {
+        let expected = SensorService { fuel_types: vec![10, 77], ev_connectors: vec![2, 5, 101], ..Default::default() };
+        let single = [0x18, 10, 0x18, 77, 0x20, 2, 0x20, 5, 0x20, 101];
+        let packed = [0x1a, 2, 10, 77, 0x22, 3, 2, 5, 101];
+        assert_eq!(SensorService::decode(&single[..]).unwrap(), expected);
+        assert_eq!(SensorService::decode(&packed[..]).unwrap(), expected);
+        assert_eq!(expected.encode_to_vec(), single);
+        assert_eq!(SensorService::decode(&[][..]).unwrap(), SensorService::default());
     }
 
     #[test]

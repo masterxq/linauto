@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use linauto_protocol::ids::{self, gear, head_light, location_source, sensor_error, sensor_type, turn_indicator};
+use linauto_protocol::ids::{self, ev_connector, fuel_type, gear, head_light, location_source, sensor_error, sensor_type, turn_indicator};
 use linauto_protocol::messages::AxesSample;
 use linauto_protocol::phone::{SensorEvent, SensorInfo};
 use serde_json::{json, Map, Value};
@@ -199,8 +199,62 @@ impl Car {
     }
 
     fn event(&self) -> Value {
-        json!({ "event": "car", "connected": true, "location_source": source_names(self.info.location_source) })
+        let mut event = json!({ "event": "car", "connected": true, "location_source": source_names(self.info.location_source) });
+        for (key, names) in [("fuel_types", known_names(&self.info.fuel_types, fuel_name)), ("connectors", known_names(&self.info.ev_connectors, connector_name))] {
+            if let Some(names) = names {
+                event[key] = json!(names);
+            }
+        }
+        event
     }
+}
+
+/// Names of what the car lists. A number without a name stays visible as
+/// "unknown": with it left out, a hybrid could pass for an electric car.
+/// `None` if there is no name at all, which tells as little as no list.
+fn known_names(codes: &[i32], name: fn(i32) -> Option<&'static str>) -> Option<Vec<&'static str>> {
+    let mut names = Vec::new();
+    for n in codes.iter().map(|c| name(*c).unwrap_or("unknown")) {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    names.iter().any(|n| *n != "unknown").then_some(names)
+}
+
+fn fuel_name(code: i32) -> Option<&'static str> {
+    Some(match code {
+        fuel_type::UNLEADED => "unleaded",
+        fuel_type::LEADED => "leaded",
+        fuel_type::DIESEL_1 => "diesel_1",
+        fuel_type::DIESEL_2 => "diesel_2",
+        fuel_type::BIODIESEL => "biodiesel",
+        fuel_type::E85 => "e85",
+        fuel_type::LPG => "lpg",
+        fuel_type::CNG => "cng",
+        fuel_type::LNG => "lng",
+        fuel_type::ELECTRIC => "electric",
+        fuel_type::HYDROGEN => "hydrogen",
+        fuel_type::OTHER => "other",
+        _ => return None,
+    })
+}
+
+fn connector_name(code: i32) -> Option<&'static str> {
+    Some(match code {
+        ev_connector::J1772 => "type1",
+        ev_connector::MENNEKES => "type2",
+        ev_connector::CHADEMO => "chademo",
+        ev_connector::COMBO_1 => "ccs1",
+        ev_connector::COMBO_2 => "ccs2",
+        ev_connector::TESLA_ROADSTER => "tesla_roadster",
+        ev_connector::TESLA_HPWC => "tesla_hpwc",
+        ev_connector::TESLA_SUPERCHARGER => "tesla_supercharger",
+        ev_connector::GBT => "gbt",
+        ev_connector::NACS => "nacs",
+        ev_connector::OTHER => "other",
+        _ => return None,
+    })
 }
 
 fn source_names(bits: u32) -> Vec<&'static str> {
@@ -347,7 +401,7 @@ impl Vehicle {
     /// A car is connected; `None`: it has no sensors.
     pub fn connected(&self, info: Option<SensorInfo>) {
         let mut i = self.lock();
-        let info = info.unwrap_or(SensorInfo { channel: 0, types: Vec::new(), location_source: 0 });
+        let info = info.unwrap_or_default();
         i.car = Some(Car { info, slots: HashMap::new() });
         i.tell_car();
         i.refresh(Instant::now());
@@ -482,7 +536,7 @@ impl Iface {
     /// Grows when something is added.
     #[zbus(property(emits_changed_signal = "const"))]
     fn api_version(&self) -> u32 {
-        2
+        3
     }
 
     /// Sensors the connected car offers; empty without a car. A car may
@@ -555,7 +609,7 @@ mod tests {
     }
 
     fn car(types: &[i32]) -> Option<SensorInfo> {
-        Some(SensorInfo { channel: 1, types: types.to_vec(), location_source: location_source::DEAD_RECKONED })
+        Some(SensorInfo { channel: 1, types: types.to_vec(), location_source: location_source::DEAD_RECKONED, ..Default::default() })
     }
 
     fn statuses(l: &[Value]) -> Vec<(String, String)> {
@@ -670,6 +724,30 @@ mod tests {
             tokio::task::yield_now().await;
         }
         assert!(v.lock().clients.is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_the_car_runs_on() {
+        let (v, _demand) = Vehicle::new(LocationAccess::Deny);
+        let mut app = App::new(&v, false, &[("night", 0)]);
+        app.lines().await;
+        let mut event = async |fuel_types: &[i32], ev_connectors: &[i32]| {
+            v.connected(Some(SensorInfo { fuel_types: fuel_types.to_vec(), ev_connectors: ev_connectors.to_vec(), ..Default::default() }));
+            app.lines().await.into_iter().find(|v| v["event"] == "car").unwrap()
+        };
+        // No position in it: it comes without the permission for that.
+        let car = |more: Value| {
+            let mut e = json!({ "event": "car", "connected": true, "location_source": [] });
+            e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            e
+        };
+        assert_eq!(event(&[10], &[2, 5]).await, car(json!({ "fuel_types": ["electric"], "connectors": ["type2", "ccs2"] })));
+        assert_eq!(event(&[1, 10], &[]).await, car(json!({ "fuel_types": ["unleaded", "electric"] })));
+        // Nothing said, or nothing that can be named.
+        assert_eq!(event(&[], &[]).await, car(json!({})));
+        assert_eq!(event(&[0], &[0, 77]).await, car(json!({})));
+        // A number without a name does not disappear beside others.
+        assert_eq!(event(&[10, 77, 78], &[5, 5, 11]).await, car(json!({ "fuel_types": ["electric", "unknown"], "connectors": ["ccs2", "unknown"] })));
     }
 
     #[test]

@@ -20,7 +20,9 @@
 
     <!-- Subscribes to sensors: names with the shortest time between two
          values in milliseconds (0: every value). Returns a stream socket
-         with one JSON object per line; closing it ends the subscription. -->
+         with one JSON object per line; closing it ends the subscription.
+         Since 3 the event "car" tells what the car runs on ("fuel_types")
+         and its charging inlets ("connectors"), if the car does. -->
     <method name="Subscribe">
       <arg name="sensors" type="a{su}" direction="in"/>
       <arg name="socket" type="h" direction="out"/>

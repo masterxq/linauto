@@ -156,6 +156,20 @@ impl VideoStream {
         Ok(())
     }
 
+    /// The driver pressed a key that opens a page of the projection. Some
+    /// cars send it from their own screen and leave it to the phone to ask
+    /// for the display. Returns whether it was asked for.
+    pub fn on_page_key(&mut self, phone: &mut PhoneSession) -> Result<bool, Error> {
+        if !self.ready || self.projected || self.blocked {
+            return Ok(false);
+        }
+        // Asked again on every press: an earlier request may have stayed
+        // without an answer.
+        self.focus_requested = false;
+        self.request_focus(phone)?;
+        Ok(true)
+    }
+
     /// Whether the media start is due: projected focus granted after the
     /// setup, or no answer to the focus request within [`FOCUS_WAIT`].
     pub fn start_wanted(&self, now: Instant) -> bool {
@@ -708,5 +722,36 @@ mod tests {
         p.pump();
         assert_eq!(p.hidden(), 0);
         assert!(p.car_events.iter().any(|e| matches!(e, SimEvent::CodecConfig { .. })));
+    }
+
+    #[test]
+    fn page_key_brings_the_projection_back() {
+        let mut p = Pair::new();
+        let mut s = VideoStream::new(CH_VIDEO);
+        let now = Instant::now();
+        p.start_on_focus(&mut s, now);
+        // Already on the display: nothing to ask for.
+        assert!(!s.on_page_key(&mut p.phone).unwrap());
+
+        p.car.send_video_focus(true).unwrap();
+        p.pump();
+        p.focus(&mut s);
+        p.phone.media_stop(CH_VIDEO).unwrap();
+        s.on_stopped();
+        p.pump();
+        p.starts();
+        p.car_events.clear();
+
+        // Not while the locked phone holds its pictures back.
+        s.set_blocked(true);
+        assert!(!s.on_page_key(&mut p.phone).unwrap());
+        s.set_blocked(false);
+
+        assert!(s.on_page_key(&mut p.phone).unwrap());
+        p.pump();
+        assert!(p.car_events.contains(&SimEvent::VideoFocusRequested(video_focus::PROJECTED)));
+        p.poll_start(&mut s, now);
+        assert_eq!(p.starts().len(), 1);
+        assert!(s.producing());
     }
 }

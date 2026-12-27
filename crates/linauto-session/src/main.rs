@@ -1195,6 +1195,11 @@ async fn session_inner(
                 }
                 Event::Input(InputEvent::Key { code, down: false, .. }) if media_action(code).is_some() => {}
                 Event::Input(i) => {
+                    if let (InputEvent::Key { code: code @ (keycode::TEL | keycode::MEDIA | keycode::NAVIGATION), down: true, .. }, Some(v)) = (&i, video.as_mut()) {
+                        if v.stream.on_page_key(&mut phone)? {
+                            log::info!("key {code} on the car's own screen, asking for the display");
+                        }
+                    }
                     if let Some(src) = video.as_ref().and_then(|v| v.source.as_ref()) {
                         forward_input(i, touch_size, src);
                     }

@@ -63,6 +63,15 @@ Window {
             host.notificationsSeen();
     }
 
+    // A page asked for by a key of the car: also in front of an application
+    // or an open reply.
+    function showPage(name) {
+        replySheet.close();
+        if (car.activeApp !== "")
+            car.showHome();
+        show(name);
+    }
+
     // The messages place: the standard messenger, or the question which
     // one it is.
     function openMessages() {
@@ -200,15 +209,15 @@ Window {
                 if (host.call.ringing)
                     host.accept();
                 else
-                    win.show("phone");
+                    win.showPage("phone");
             } else if (code === 6) {
                 host.hangUp();
             } else if (code === 84 || code === 231) {
                 win.talk();
             } else if (code === 65537) {
-                win.show("media");
+                win.showPage("media");
             } else if (code === 65538) {
-                win.show(carMap.app !== "" ? "map" : "apps");
+                win.showPage(carMap.app !== "" ? "map" : "apps");
             }
         }
     }

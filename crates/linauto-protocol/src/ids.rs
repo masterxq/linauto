@@ -399,4 +399,5 @@ pub mod keycode {
     pub const MEDIA: u32 = 65537;
     pub const NAVIGATION: u32 = 65538;
     pub const RADIO: u32 = 65539;
+    pub const TEL: u32 = 65540;
 }

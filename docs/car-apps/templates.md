@@ -35,10 +35,21 @@ Rows in sections, as a list (or, for media, a grid).
 | `empty` | s | text while there are no rows |
 | `paged` | `{list: s, count: u}` | more rows than the template holds: the host calls `GetItems(path, list, offset, 50)` while the user scrolls (`count` 0: unknown; fewer rows than asked end the list) |
 | `paged.index` | `[{title: s, offset: u}]` | for long sorted lists: letters and the first row with each. The host shows the letters, jumps to them and fetches only the rows that are seen, by position; needs `count` and rows without sections, up to 100000 rows and 40 entries |
+| `layout` | s | `route`: the way ahead, rows joined by a line through their icons, coloured by `role` |
+| `move` | s | the user can put rows with `movable` in another order: this action says so, see below |
 | `accounts` | `{entries, current}` | accounts to choose from, see below |
 
 On wide displays rows with `preview` show the screen of that path beside the list (main list and detail,
 e.g. chats and the chosen chat); on narrow displays tapping such a row opens the path.
+
+### Moving rows
+
+Rows with `movable` get a handle if there are at least two of them. While the user drags one the others make room;
+rows without `movable` stay where they are and cannot be passed. With a rotary controller the handle is pressed, turned and
+pressed again. Then `Activate(path, move, {row, before})` comes: `before` is the id of the row it stands before
+now, empty at the end. The host keeps the new order on the display and fetches the template again after the
+answer; after an error the old order returns and the error is shown. The ids of the rows must stay the same in
+another order.
 
 ### Accounts
 
@@ -132,10 +143,26 @@ a list with `preview` rows takes the whole page.
 |---|---|---|
 | `search` | action | button at the top |
 | `stop` | action | ends the guidance, beside the rest of the trip |
+| `trip` | a{sv} | what a tap on the rest of the trip opens, see [below](#the-card-of-the-trip) |
 | `buttons` | actions | up to 5 round buttons at the edge, only their icons; `style: "primary"` for one that stands out |
 | `note` | s | a short line over the map ("Looking for the position") |
 | `alert` | `{icon, title, text, actions}` | a question that needs an answer soon, with two buttons; `icon` and `text` optional; gone when the template comes without it |
 | `attribution` | s | who made the map |
+
+### The card of the trip
+
+While somebody guides, the host shows arrival, time and distance in a card. With `trip` a tap on it opens a screen of the
+application in this card, which grows upwards; the values stay where they are. Every other screen of the application then
+stands in it too, below the shortcuts.
+
+| Key | Type | |
+|---|---|---|
+| `trip.path` | s | the screen that is opened, best a `list` with `layout: "route"` |
+| `trip.shortcuts` | `[{id, title, icon, path}]` | up to 5 buttons, only their icons (`title` is read out); they open their screen, or lead back to `trip.path` when it is open. The host marks the one that is open |
+
+A result with `push` or `replace` of `trip.path` leads back to it instead of opening it again. The host closes the
+screens when the guidance ends. How high the card is, where the turn goes meanwhile and what a small display leaves out
+is up to the host. Hosts that can do this name `trip` in the `features` of Hello; others ignore the keys.
 
 ## message, long-message
 
@@ -179,7 +206,9 @@ Everything except the title is content. See [messaging.md](messaging.md).
 | `push` | s | tapping opens this path |
 | `action` | s | tapping calls `Activate(path, action, {row})` (if no `push`) |
 | `preview` | s | path shown beside the list on wide displays |
-| `actions` | actions | up to 2 buttons at the end of the row |
+| `actions` | actions | up to 2 buttons at the end of the row: the icon, or without one the title |
+| `role` | s | with `layout: "route"`: `start`, `stop` or `end`, for the colour of the icon; without it the icon is grey |
+| `movable` | b | the user can move the row (`move` of the list) |
 | `trailing` | a{sv} | one of `toggle` (b), `radio` (b), `badge` (s), `count` (u), `progress` (d, 0-1), `value` (s, a short text) |
 | `time` | x | shown at the end |
 | `sim` | s | SMS and calls: identifier (ICCID) of the SIM; its icon is shown if the phone has several |

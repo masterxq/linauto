@@ -229,3 +229,42 @@ int TemplateRows::indexOf(const QString &key) const
             return i;
     return -1;
 }
+
+void TemplateRows::move(int from, int to)
+{
+    if (from == to || from < 0 || to < 0 || from >= m_lines.size() || to >= m_lines.size())
+        return;
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_lines.move(from, to);
+    endMoveRows();
+}
+
+QString TemplateRows::row(int line) const
+{
+    return line >= 0 && line < m_lines.size() ? m_lines.at(line).entry.value(QStringLiteral("row")).toMap().value(QStringLiteral("id")).toString() : QString();
+}
+
+QVariantMap TemplateRows::range(int line) const
+{
+    auto movable = [this](int i) {
+        return i >= 0 && i < m_lines.size() && m_lines.at(i).entry.value(QStringLiteral("row")).toMap().value(QStringLiteral("movable")).toBool();
+    };
+    int first = line;
+    int last = line;
+    while (movable(first - 1))
+        --first;
+    while (movable(last + 1))
+        ++last;
+    return {{QStringLiteral("first"), first}, {QStringLiteral("last"), last}};
+}
+
+int TemplateRows::movables(QObject *screen)
+{
+    int n = 0;
+    const QVariantList sections = screen ? screen->property("sections").toList() : QVariantList();
+    for (const QVariant &s : sections) {
+        const QVariantList rows = s.toMap().value(QStringLiteral("rows")).toList();
+        n += int(std::count_if(rows.cbegin(), rows.cend(), [](const QVariant &r) { return r.toMap().contains(QStringLiteral("movable")); }));
+    }
+    return n;
+}

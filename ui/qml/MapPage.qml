@@ -23,6 +23,29 @@ Item {
     // Settings and the like.
     readonly property bool full: panel && topScreen.type === "list" && topScreen.previews
     readonly property real gap: Theme.px(24)
+    // While somebody guides, the screens stand in the card of the trip: it
+    // grows upwards from the values, which stay where they are.
+    readonly property var way: c.trip || null
+    readonly property bool inTrip: panel && !full && carMap.guided && way !== null
+    readonly property bool atHome: inTrip && screens.stack.length === 2 && topScreen.path === way.path
+    readonly property var shortcuts: inTrip ? way.shortcuts : []
+    // On a low display lists and details take the place of the values too:
+    // the line with the turn has the arrival, and Back leads to the rest.
+    readonly property bool low: line.visible && !atHome
+    readonly property real footer: inTrip && !low ? trip.height : 0
+    // The shortcut the shown screens came from.
+    readonly property int shortcut: shortcuts.findIndex(s => screens.stack.some((o, i) => i > 0 && o.path === s.path))
+    readonly property bool guided: carMap.guided
+    onGuidedChanged: if (!guided && screens.stack.some((s, i) => i > 0 && way !== null && s.path === way.path)) screens.pop(screens.stack.length)
+    function toggleTrip() {
+        if (inTrip)
+            screens.pop(screens.stack.length);
+        else if (way !== null)
+            screens.push(way.path);
+    }
+    function takeShortcut(i) {
+        screens.show(i === shortcut ? [way.path] : [way.path, shortcuts[i].path]);
+    }
     // Where the map is seen, and the part of it nothing covers.
     readonly property Item hole: full ? null : mapArea
     readonly property Item free: freeArea
@@ -47,7 +70,7 @@ Item {
     onVisibleChanged: if (visible) open()
     Component.onCompleted: {
         open();
-        for (const i of [turn, trip, speed, buttons, searchButton, music, panelBox, alert, note, attribution])
+        for (const i of [turn, trip, speed, buttons, searchButton, music, panelBox, line, alert, note, attribution])
             mapSurface.addControl(i);
     }
     Connections {
@@ -60,7 +83,7 @@ Item {
         id: freeArea
         anchors.fill: parent
         anchors.leftMargin: page.panel ? panelBox.x + panelBox.width : 0
-        anchors.topMargin: !page.panel && turn.visible && page.width < Theme.px(1300) ? turn.y + turn.height : 0
+        anchors.topMargin: line.visible ? line.y + line.height : (!page.panel || turn.beside) && turn.visible && page.width < Theme.px(1300) ? turn.y + turn.height : 0
         anchors.rightMargin: buttons.visible ? page.width - buttons.x : 0
         anchors.bottomMargin: !page.panel && (trip.visible || music.visible) && page.width < Theme.px(1300) ? page.height - trip.y : 0
     }
@@ -86,9 +109,23 @@ Item {
 
     TurnCard {
         id: turn
-        x: page.gap
+        // Beside the card of the trip once that needs the height; where there
+        // is no room for it, one line has to do.
+        readonly property real room: page.width - panelBox.x - panelBox.width - Theme.px(16) - page.gap
+        readonly property bool fits: room >= Theme.px(430)
+        readonly property bool beside: panelBox.tall && fits
+        x: beside ? panelBox.x + panelBox.width + Theme.px(16) : page.gap
         y: page.gap
-        width: Math.min(Theme.px(600), page.width - 2 * page.gap - searchButton.width - page.gap)
+        width: beside ? Math.min(Theme.px(600), room - (buttons.visible && buttons.y < Theme.px(230) ? buttons.width + page.gap : 0))
+                      : Math.min(Theme.px(600), page.width - 2 * page.gap - searchButton.width - page.gap)
+        opacity: line.visible ? 0 : 1
+    }
+    TurnBar {
+        id: line
+        visible: panelBox.tall && !turn.fits && turn.visible
+        x: page.gap
+        y: Theme.px(14)
+        width: page.width - 2 * page.gap
     }
     Rectangle {
         id: note
@@ -113,17 +150,22 @@ Item {
         id: trip
         x: page.gap
         y: page.height - height - page.gap
-        opacity: page.panel ? 0 : 1
-        visible: carMap.guided && seconds > 0 && !page.panel
+        z: 1
+        width: page.inTrip ? panelBox.width : implicitWidth
+        opacity: page.panel && !page.inTrip ? 0 : 1
+        visible: page.inTrip && !page.low || carMap.guided && seconds > 0 && !page.panel
+        openable: page.way !== null
+        open: page.inTrip
+        onClicked: page.toggleTrip()
         stop: page.c.stop || null
         onStopped: page.run(stop)
     }
     SpeedCard {
         id: speed
-        x: page.gap
-        y: (trip.visible ? trip.y : page.height) - height - Theme.px(16)
-        opacity: page.panel ? 0 : 1
-        visible: !page.panel && carMap.guided && (known || limit !== null)
+        x: page.inTrip ? panelBox.x + panelBox.width + Theme.px(16) : page.gap
+        y: page.inTrip ? page.height - height - page.gap : (trip.visible ? trip.y : page.height) - height - Theme.px(16)
+        opacity: page.panel && !page.inTrip ? 0 : 1
+        visible: (!page.panel || page.inTrip) && carMap.guided && (known || limit !== null)
     }
 
     component MapButton: Rectangle {
@@ -151,7 +193,7 @@ Item {
     }
     MapButton {
         id: searchButton
-        visible: !!page.c.search && !page.full
+        visible: !!page.c.search && !page.full && !page.inTrip
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: page.gap
@@ -177,7 +219,7 @@ Item {
     // What is playing, where there is room beside the trip.
     Rectangle {
         id: music
-        visible: media.available && !page.full && page.width - (page.panel ? panelBox.x + panelBox.width : trip.x + trip.width) - buttons.width > Theme.px(660)
+        visible: media.available && !page.full && page.width - (page.panel ? panelBox.x + panelBox.width + (page.inTrip && speed.visible ? speed.width : 0) : trip.x + trip.width) - buttons.width > Theme.px(660)
         anchors.right: buttons.left
         anchors.rightMargin: page.gap
         anchors.verticalCenter: trip.verticalCenter
@@ -303,23 +345,75 @@ Item {
         id: panelBox
         visible: page.panel
         x: page.full ? 0 : page.gap
-        y: page.full ? 0 : turn.visible ? turn.y + turn.height + Theme.px(16) : page.gap
-        width: page.full ? page.width : Math.min(Theme.px(760), page.width * 0.62)
+        // Below the turn.
+        readonly property real under: turn.visible ? turn.y + turn.height + Theme.px(16) : page.gap
+        // In the card of the trip the way is as high as its stops; where they
+        // do not fit below the turn, and for every other screen, it takes the
+        // whole height.
+        readonly property real wayHeight: head.y + (screens.topView ? Math.max(Theme.px(104), screens.topView.contentHeight) : 0) + Theme.px(6) + trip.height
+        readonly property bool tall: page.inTrip && (!page.atHome || wayHeight > page.height - page.gap - under)
+        readonly property real highest: !tall ? under : line.visible ? line.y + line.height + Theme.px(14) : page.gap
+        y: page.full ? 0 : !page.inTrip ? under : tall ? highest : page.height - page.gap - wayHeight
+        width: page.full ? page.width : page.inTrip ? Math.min(page.width - 2 * page.gap, Math.max(Theme.px(722), trip.openWidth)) : Math.min(Theme.px(760), page.width * 0.62)
         // A pane is as high as what it says.
-        height: Math.min(page.height - y - (page.full ? 0 : page.gap), paneHeight > 0 && !page.full ? paneHeight : page.height)
+        height: page.inTrip ? page.height - page.gap - y : Math.min(page.height - y - (page.full ? 0 : page.gap), paneHeight > 0 && !page.full ? paneHeight : page.height)
         readonly property real paneHeight: page.topScreen && page.topScreen.type === "pane" && screens.topView ? screens.topView.contentHeight + head.height + Theme.px(56) : 0
         radius: page.full ? 0 : Theme.px(28)
         color: page.full ? Theme.bg : Theme.surface
         // Touches beside its elements do not reach the map.
+        // What to look for along the way.
         RowLayout {
-            id: head
+            id: bar
+            visible: page.shortcuts.length > 0
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: Theme.px(page.full ? 16 : 14)
+            anchors.margins: Theme.px(18)
+            spacing: Theme.px(12)
+            uniformCellSizes: true
+            Repeater {
+                model: page.shortcuts
+                delegate: Rectangle {
+                    id: way
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: index === page.shortcut
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.px(turn.fits ? 96 : 80)
+                    radius: Theme.px(22)
+                    color: on ? Theme.accent : wayTap.pressed ? Theme.chip : Theme.surface2
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.title
+                    CarIcon { anchors.centerIn: parent; source: way.modelData.icon; size: 48; color: way.on ? Theme.accentText : Theme.text }
+                    TapHandler { id: wayTap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: page.takeShortcut(way.index) }
+                }
+            }
+        }
+        Rectangle {
+            visible: page.footer > 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            y: parent.height - page.footer
+            height: 1
+            color: Theme.line
+        }
+        RowLayout {
+            id: head
+            visible: !page.atHome
+            readonly property bool field: page.inTrip && !!page.topScreen && page.topScreen.type === "search"
+            x: Theme.px(page.full ? 16 : 14)
+            y: bar.visible ? bar.y + bar.height + Theme.px(12) : Theme.px(page.full ? 16 : 14)
+            width: parent.width - 2 * x
             spacing: Theme.px(14)
             CarButton { size: 80; icon: "go-previous"; implicitWidth: Theme.px(80); onClicked: page.back() }
+            SearchField {
+                visible: head.field
+                Layout.fillWidth: true
+                low: true
+                view: screens.topView
+            }
             Text {
+                visible: !head.field
                 Layout.fillWidth: true
                 text: screens.title
                 textFormat: Text.PlainText
@@ -344,11 +438,14 @@ Item {
         CarAppPage {
             id: screens
             overMap: !page.full
+            quiet: page.inTrip
+            fieldOutside: page.inTrip
+            home: page.way !== null && carMap.guided ? page.way.path : ""
             anchors.fill: parent
-            anchors.topMargin: head.height + Theme.px(24)
+            anchors.topMargin: page.atHome ? head.y : head.y + head.height + Theme.px(10)
             anchors.leftMargin: Theme.px(page.full ? 32 : 6)
             anchors.rightMargin: Theme.px(page.full ? 28 : 6)
-            anchors.bottomMargin: Theme.px(page.full ? 24 : 6)
+            anchors.bottomMargin: Theme.px(page.full ? 24 : 6) + page.footer
             onInput: target => page.input(target)
             onNotice: text => page.notice(text)
             onLeave: {}

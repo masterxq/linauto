@@ -12,6 +12,9 @@ Item {
     readonly property var c: view.content
     readonly property bool grid: c.layout === "grid"
     readonly property bool search: c.type === "search"
+    // Rows along a line, which the user may put in another order.
+    readonly property bool route: c.layout === "route"
+    readonly property real contentHeight: route ? rows.contentHeight + 2 * Theme.px(14) : 0
     // A list with an index: the rows are fetched by position as they come
     // into view, and letters jump in it.
     readonly property bool indexed: !!(c.paged && c.paged.index && c.paged.index.length > 0)
@@ -51,8 +54,10 @@ Item {
     // keeps its place, whatever comes or goes above it.
     property var shownScreen: null
     property string shownFor: ""
+    // Rows that can change places.
+    property int movables: 0
     // Under a finger or on the move, what would shift the lines waits.
-    readonly property bool held: finger.active || rows.moving || long.moving
+    readonly property bool held: finger.active || rows.moving || long.moving || moving
     property bool waiting: false
     // Two displays ahead: more rows are there before the end is reached.
     readonly property bool nearEnd: rows.contentY + 3 * rows.height > rows.originY + rows.contentHeight
@@ -64,6 +69,11 @@ Item {
         // On the way out the screen or its content is gone already.
         if (!view || !view.screen || !view.hasContent)
             return;
+        // The new order stays until the application has answered.
+        if (settling && shownScreen === view.screen) {
+            waiting = true;
+            return;
+        }
         // Straight from the content: what is bound to it follows later.
         const c = view.content;
         if (c.type !== "list" && c.type !== "search")
@@ -79,6 +89,7 @@ Item {
         shownScreen = view.screen;
         shownFor = asked;
         if (!same) {
+            settling = false;
             lines.clear();
             places.clear();
         }
@@ -88,6 +99,7 @@ Item {
                 long.positionViewAtBeginning();
             return;
         }
+        movables = lines.movables(view.screen);
         if (still) {
             waiting = !lines.update(view.screen, columns, true);
             if (nearEnd && rows.count > 0)
@@ -142,6 +154,132 @@ Item {
         else if (rows.contentY > rows.originY + rows.contentHeight - rows.height)
             rows.positionViewAtEnd();
     }
+
+    // A row on its way to another place: by its handle, or with the knob.
+    // from and to are lines, shift is how far the row is from its place.
+    property bool moving: false
+    property bool settling: false
+    property bool dropping: false
+    property int from: -1
+    property int to: -1
+    property int first: -1
+    property int last: -1
+    property real shift: 0
+    property real grabbed: 0
+    property real pointer: 0
+    property real liftedHeight: 0
+    function lift(index, y) {
+        if (moving || settling)
+            return;
+        const range = lines.range(index);
+        first = range.first;
+        last = range.last;
+        from = to = index;
+        shift = 0;
+        liftedHeight = rows.itemAtIndex(index).height;
+        pointer = y;
+        grabbed = y + rows.contentY;
+        moving = true;
+    }
+    function drag(y) {
+        if (!moving || dropping)
+            return;
+        pointer = y;
+        follow();
+    }
+    function follow() {
+        const top = rows.itemAtIndex(first), bottom = rows.itemAtIndex(last), item = rows.itemAtIndex(from);
+        if (!top || !bottom || !item)
+            return;
+        shift = Math.max(top.y - item.y, Math.min(bottom.y + bottom.height - item.y - item.height, pointer + rows.contentY - grabbed));
+        // Where its middle is over another row it takes its place.
+        const middle = item.y + shift + item.height / 2;
+        let at = from;
+        for (let i = first; i <= last; ++i) {
+            const other = rows.itemAtIndex(i);
+            if (i < from && middle < other.y + other.height) { at = i; break; }
+            if (i > from && middle > other.y) at = i;
+        }
+        to = at;
+    }
+    // Into the place the others have made.
+    function drop() {
+        if (!moving || dropping)
+            return;
+        const item = rows.itemAtIndex(from), target = rows.itemAtIndex(to);
+        slide.to = !item || !target ? 0 : to > from ? target.y + target.height - item.height - item.y : target.y - item.y;
+        dropping = true;
+        slide.restart();
+    }
+    NumberAnimation {
+        id: slide
+        target: list
+        property: "shift"
+        duration: 120
+        easing.type: Easing.OutCubic
+        onFinished: list.place(list.from, list.to)
+    }
+    function place(was, now) {
+        const id = lines.row(was);
+        if (was !== now) {
+            settling = true;
+            lines.move(was, now);
+        }
+        shift = 0;
+        from = to = -1;
+        moving = dropping = false;
+        if (was !== now)
+            view.screen.move(c.move, id, lines.row(now + 1));
+    }
+    // With the knob it goes line by line.
+    property int knobFrom: -1
+    function knobLift(index) {
+        if (moving || settling)
+            return false;
+        const range = lines.range(index);
+        first = range.first;
+        last = range.last;
+        knobFrom = from = to = index;
+        moving = true;
+        return true;
+    }
+    function knobTurn(step) {
+        const next = Math.max(first, Math.min(last, from + step));
+        lines.move(from, next);
+        from = to = next;
+        rows.positionViewAtIndex(next, ListView.Contain);
+    }
+    function knobDrop() {
+        const was = knobFrom, now = from;
+        knobFrom = from = to = -1;
+        moving = false;
+        if (was === now || was < 0)
+            return;
+        settling = true;
+        view.screen.move(c.move, lines.row(now), lines.row(now + 1));
+    }
+    onMovingChanged: if (!moving && waiting && !held) update()
+    // Near the edge of a longer list it scrolls on.
+    FrameAnimation {
+        running: list.moving && !list.dropping && list.knobFrom < 0 && rows.contentHeight > rows.height
+        onTriggered: {
+            const edge = Theme.px(70);
+            const by = list.pointer < edge ? list.pointer - edge : Math.max(0, list.pointer - rows.height + edge);
+            if (by === 0)
+                return;
+            const end = Math.max(rows.originY, rows.originY + rows.contentHeight - rows.height);
+            rows.contentY = Math.max(rows.originY, Math.min(end, rows.contentY + Math.max(-edge, Math.min(edge, by)) * 8 * frameTime));
+            list.follow();
+        }
+    }
+    Connections {
+        target: list.view ? list.view.screen : null
+        ignoreUnknownSignals: true
+        function onMoveDone() {
+            list.settling = false;
+            list.update();
+        }
+    }
     readonly property var accounts: c.accounts ? c.accounts.entries : []
     property bool choosing: false
     function choose(id) {
@@ -168,34 +306,10 @@ Item {
         anchors.fill: parent
         spacing: Theme.px(16)
 
-        // Search field: opens the text input of the host.
-        Rectangle {
+        SearchField {
             Layout.fillWidth: true
-            visible: list.search
-            implicitHeight: Theme.px(88)
-            radius: height / 2
-            color: fieldTap.pressed ? Theme.chip : list.view.overMap ? Theme.surface2 : Theme.surface
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.px(30)
-                anchors.rightMargin: Theme.px(30)
-                spacing: Theme.px(16)
-                CarIcon { source: "search"; size: 36; color: Theme.muted }
-                Text {
-                    Layout.fillWidth: true
-                    text: list.c.query || list.c.hint || i18nc("@info:placeholder", "Search")
-                    textFormat: Text.PlainText
-                    color: list.c.query ? Theme.text : Theme.muted
-                    font.pixelSize: Theme.px(28)
-                    elide: Text.ElideRight
-                }
-            }
-            TapHandler {
-                id: fieldTap
-                gesturePolicy: TapHandler.ReleaseWithinBounds
-                onTapped: list.view.action(list.view.screen, { id: "", title: list.c.hint || list.c.title,
-                                                               input: { field: list.c.field, prompt: list.c.hint || list.c.title, confirm: false, typing: list.c.typing || "" } }, "")
-            }
+            visible: list.search && !list.view.fieldOutside
+            view: list.view
         }
 
         // Searches without typing.
@@ -286,9 +400,22 @@ Item {
                     // Tiles in a line of the grid.
                     readonly property int tilesInLine: Math.max(2, Math.floor(width / Theme.px(260)))
                     onTilesInLineChanged: list.update()
-                    reuseItems: true
+                    reuseItems: !list.route
+                    // A way is short, and every row of it can be a target.
+                    cacheBuffer: list.route ? 20000 : 320
+                    interactive: !list.moving
                     delegate: Item {
                         id: line
+                        readonly property bool lifted: list.moving && index === list.from
+                        z: lifted ? 1 : 0
+                        transform: Translate {
+                            y: line.lifted ? list.shift : line.aside
+                        }
+                        // Room for the row on its way.
+                        property real aside: !list.moving || line.lifted ? 0
+                                             : line.index > list.from && line.index <= list.to ? -list.liftedHeight
+                                             : line.index < list.from && line.index >= list.to ? list.liftedHeight : 0
+                        Behavior on aside { enabled: list.moving; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         required property var entry
                         required property int index
                         readonly property var tiles: entry.tiles || []
@@ -313,7 +440,19 @@ Item {
                             visible: line.entry.row !== undefined
                             width: parent.width
                             rowData: line.entry.row || ({})
-                            separator: !!line.entry.separator
+                            separator: !!line.entry.separator && !list.route
+                            route: list.route
+                            routeFirst: line.index === 0
+                            routeLast: line.index === rows.count - 1
+                            lifted: line.lifted
+                            movable: list.c.move !== "" && !!rowData.movable && list.movables > 1
+                            onLift: y => list.lift(line.index, y)
+                            onDrag: y => list.drag(y)
+                            onDrop: list.drop()
+                            knobLift: () => list.knobLift(line.index)
+                            knobTurn: step => list.knobTurn(step)
+                            knobDrop: () => list.knobDrop()
+                            dragArea: rows
                             selected: list.split && visible && rowData.id === list.selectedId
                             busy: list.view.screen.busyAction !== "" && visible && list.view.screen.busyAction === rowData.action
                             onTapped: list.tap(rowData)

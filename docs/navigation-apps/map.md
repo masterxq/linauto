@@ -13,6 +13,8 @@ interface, and the application needs no screens for displays it does not know.
 3. A program that draws the map in a window, started with the connection of `MapSurface`.
 4. Guidance over [`org.linauto.Navigation1`](guidance.md): the turn and the trip are drawn from it, on the map,
    on the start page and as a bar in the other sections.
+   With [`trip`](../car-apps/templates.md#the-card-of-the-trip) a tap on the rest of the trip opens the stops and
+   whatever else belongs to the way, in the same card.
 
 Of several navigation applications the first counts, or the one named in `linauto/uirc`, group `Navigation`,
 key `Application`.

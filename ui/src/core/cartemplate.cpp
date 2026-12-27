@@ -312,6 +312,13 @@ QVariantMap row(const QVariant &v, const Context &c, int *hidden)
     if (!preview.isEmpty())
         out.insert(K("preview"), preview);
     out.insert(K("actions"), actions(m.value(K("actions")), c.o.limits.rowActions, c, QStringLiteral("row %1").arg(rowId)));
+    static const QStringList roles{K("start"), K("stop"), K("end")};
+    if (const QString role = m.value(K("role")).toString(); roles.contains(role))
+        out.insert(K("role"), role);
+    else if (!role.isEmpty())
+        c.warn(QStringLiteral("row %1: unknown role \"%2\"").arg(rowId, role.left(40)));
+    if (m.value(K("movable")).toBool())
+        out.insert(K("movable"), true);
     out.insert(K("enabled"), m.value(K("enabled"), true).toBool());
     out.insert(K("time"), time(m.value(K("time"))));
     out.insert(K("sim"), sim(m.value(K("sim")), c));
@@ -534,9 +541,12 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
         QString layout = type == QLatin1String("grid") ? K("grid") : K("list");
         if (type == QLatin1String("media-browse"))
             layout = m.value(K("layout")).toString() == QLatin1String("grid") ? K("grid") : K("list");
+        if (type == QLatin1String("list") && m.value(K("layout")).toString() == QLatin1String("route"))
+            layout = K("route");
         out.insert(K("type"), type == QLatin1String("search") ? K("search") : K("list"));
         out.insert(K("layout"), layout);
         lists(m, out, c);
+        out.insert(K("move"), id(m.value(K("move")), options.limits.id));
         if (type == QLatin1String("search")) {
             out.insert(K("query"), clean(m.value(K("query")), options.limits.line, false, &c, K("query")));
             out.insert(K("hint"), clean(m.value(K("hint")), options.limits.line, false, &c, K("hint")));
@@ -616,6 +626,31 @@ QVariantMap screen(const QVariant &raw, const Options &options, QStringList *war
         // The map itself is a surface of the application; here is what the
         // host draws over it.
         out.insert(K("type"), K("map"));
+        if (const QVariantMap trip = map(m.value(K("trip"))); !trip.isEmpty()) {
+            const QString path = id(trip.value(K("path")), options.limits.id);
+            QVariantList shortcuts;
+            for (const QVariant &v : list(trip.value(K("shortcuts")))) {
+                if (shortcuts.size() >= options.limits.shortcuts) {
+                    c.warn(QStringLiteral("more than %1 shortcuts of the trip").arg(options.limits.shortcuts));
+                    break;
+                }
+                const QVariantMap s = map(v);
+                const QString to = id(s.value(K("path")), options.limits.id);
+                const QString symbol = icon(s.value(K("icon")));
+                if (to.isEmpty() || symbol.isEmpty()) {
+                    c.warn(QStringLiteral("shortcut of the trip without path or icon"));
+                    continue;
+                }
+                shortcuts << QVariantMap{{K("id"), id(s.value(K("id")), options.limits.id)},
+                                         {K("title"), clean(s.value(K("title")), 60, false, &c, K("shortcut title"))},
+                                         {K("icon"), symbol},
+                                         {K("path"), to}};
+            }
+            if (path.isEmpty())
+                c.warn(QStringLiteral("trip without path"));
+            else
+                out.insert(K("trip"), QVariantMap{{K("path"), path}, {K("shortcuts"), shortcuts}});
+        }
         for (const QString &single : {K("search"), K("stop")})
             if (const QVariantMap a = map(m.value(single)); !a.isEmpty())
                 out.insert(single, action(a, c));

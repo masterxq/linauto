@@ -191,6 +191,10 @@ public:
     Q_INVOKABLE void refresh();
     /// An action of the template; row: the row it belongs to.
     Q_INVOKABLE void activate(const QString &action, const QString &row = {}, const QVariant &value = {});
+    /// The user moved a row before another (empty: to the end) with the
+    /// action for it; moveDone when the application has answered and its
+    /// template is there, or it failed.
+    Q_INVOKABLE void move(const QString &action, const QString &row, const QString &before);
     Q_INVOKABLE void submitText(const QString &field, const QString &text);
     /// The same during a pause in typing, without a sign of waiting.
     Q_INVOKABLE void typed(const QString &field, const QString &text);
@@ -214,6 +218,7 @@ Q_SIGNALS:
     void contentChanged();
     void stateChanged();
     void shownChanged();
+    void moveDone();
     /// The checked result of an action (CarTemplate::result) or a toast
     /// with an error.
     void result(const QVariantMap &result);
@@ -273,6 +278,8 @@ private:
     QTimer m_rateTimer;
     QElapsedTimer m_lastFetch;
     quint64 m_generation = 0;
+    // The template was asked for before the application knew of a move.
+    quint64 m_moved = 0;
     // Counts the templates shown: pages belong to one of them.
     quint64 m_template = 0;
 };

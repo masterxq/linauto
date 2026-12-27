@@ -220,7 +220,7 @@ public:
                                 {QStringLiteral("host_version"), QStringLiteral("app-check")},
                                 {QStringLiteral("locale"), QLocale().bcp47Name()},
                                 {QStringLiteral("templates"), CarTemplate::supportedTypes()},
-                                {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard")}},
+                                {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard"), QStringLiteral("completions"), QStringLiteral("trip")}},
                                 {QStringLiteral("limits"), limits.map()},
                                 {QStringLiteral("display"),
                                  QVariantMap{{QStringLiteral("width_dp"), 1280}, {QStringLiteral("height_dp"), 480}, {QStringLiteral("density"), 240}, {QStringLiteral("wide"), true}}}};
@@ -269,6 +269,11 @@ public:
                 collect(DBusTypes::plain(s).toMap().value(QStringLiteral("rows")), paths, images, privateRows);
             for (const QVariant &tab : DBusTypes::plain(m.value(QStringLiteral("tabs"))).toList())
                 paths << DBusTypes::plain(tab).toMap().value(QStringLiteral("path")).toString();
+            if (const QVariantMap trip = DBusTypes::plain(m.value(QStringLiteral("trip"))).toMap(); !trip.isEmpty()) {
+                paths << trip.value(QStringLiteral("path")).toString();
+                for (const QVariant &s : DBusTypes::plain(trip.value(QStringLiteral("shortcuts"))).toList())
+                    paths << DBusTypes::plain(s).toMap().value(QStringLiteral("path")).toString();
+            }
             const QString type = m.value(QStringLiteral("type")).toString();
             if (privateRows)
                 out << "  " << privateRows << " private rows (filtered by the visibility setting)" << Qt::endl;

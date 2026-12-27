@@ -512,6 +512,10 @@ void CarScreen::fetch()
         } else {
             self->apply(reply.arguments().value(0));
         }
+        if (self->m_moved && generation > self->m_moved) {
+            self->m_moved = 0;
+            Q_EMIT self->moveDone();
+        }
         if (self->m_dirty && self->m_shown && self->m_client && self->m_client->acceptsRefresh())
             self->fetch();
     };
@@ -813,6 +817,30 @@ void CarScreen::activate(const QString &action, const QString &row, const QVaria
             return;
         }
         self->handleResult(reply.arguments().value(0));
+    });
+}
+
+void CarScreen::move(const QString &action, const QString &row, const QString &before)
+{
+    if (!m_client || m_path.isEmpty()) {
+        Q_EMIT moveDone();
+        return;
+    }
+    QPointer<CarScreen> self(this);
+    m_client->call(QStringLiteral("Activate"), {m_path, action, QVariantMap{{QStringLiteral("row"), row}, {QStringLiteral("before"), before}}}, CarApps::CallTimeout, [self](const QDBusMessage &reply) {
+        if (!self)
+            return;
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            Q_EMIT self->moveDone();
+            Q_EMIT self->result({{QStringLiteral("toast"), self->errorText(reply)}});
+            return;
+        }
+        // Done with a template asked for from now on: one that is on its way
+        // may still have the old order.
+        self->m_moved = self->m_generation;
+        self->handleResult(reply.arguments().value(0));
+        if (self)
+            self->refresh();
     });
 }
 
@@ -1335,7 +1363,7 @@ QVariantMap CarApps::helloArgs() const
             {QStringLiteral("host_version"), QCoreApplication::applicationVersion()},
             {QStringLiteral("locale"), QLocale().bcp47Name()},
             {QStringLiteral("templates"), CarTemplate::supportedTypes()},
-            {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard"), QStringLiteral("completions")}},
+            {QStringLiteral("features"), QStringList{QStringLiteral("paging"), QStringLiteral("keyboard"), QStringLiteral("completions"), QStringLiteral("trip")}},
             {QStringLiteral("limits"), m_limits.map()},
             {QStringLiteral("display"),
              QVariantMap{{QStringLiteral("width_dp"), m_width}, {QStringLiteral("height_dp"), m_height}, {QStringLiteral("density"), m_density}, {QStringLiteral("wide"), m_wide}}}};

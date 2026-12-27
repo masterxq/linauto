@@ -123,6 +123,11 @@ public:
     /// icon if the phone has several.
     Row &sim(const QString &identifier) { return set(QStringLiteral("sim"), identifier); }
     Row &enabled(bool on) { return set(QStringLiteral("enabled"), on); }
+    /// In a RouteTemplate: "start", "stop" or "end" of the way, for the colour
+    /// of its icon.
+    Row &role(const QString &role) { return set(QStringLiteral("role"), role); }
+    /// The user can move the row (ListTemplate::move).
+    Row &movable(bool on = true) { return set(QStringLiteral("movable"), on); }
     /// Media trees: the row plays when tapped (Activate) or opens a level.
     Row &playable(bool on = true) { return set(QStringLiteral("playable"), on); }
     Row &browsable(bool on = true) { return set(QStringLiteral("browsable"), on); }
@@ -180,6 +185,10 @@ public:
     /// remembers the choice and sends it with every request (Context
     /// "account"); with fewer than two accounts it shows nothing.
     ListTemplate &accounts(const QList<Account> &accounts, const QString &current);
+    /// The user moved a movable row: activate(path, action, {row, before}),
+    /// before: the row it stands before now, empty at the end. The host
+    /// fetches the template again after the answer.
+    ListTemplate &move(const QString &action) { return set(QStringLiteral("move"), action); }
 
 protected:
     ListTemplate(const QString &type, const QString &title);
@@ -191,6 +200,13 @@ class MediaBrowseTemplate : public ListTemplate
 {
 public:
     explicit MediaBrowseTemplate(const QString &title = {}, bool grid = false);
+};
+
+/// The way ahead: rows joined by a line through their icons.
+class RouteTemplate : public ListTemplate
+{
+public:
+    explicit RouteTemplate(const QString &title = {});
 };
 
 /// A search field with results. The host sends the entered text with
@@ -239,6 +255,15 @@ public:
     MessageTemplate &addAction(const Action &action);
 };
 
+/// A button with an icon that opens a screen beside the trip.
+struct Shortcut {
+    QString id;
+    /// Not shown, read out.
+    QString title;
+    QString icon;
+    QString path;
+};
+
 /// The first screen of a navigation application: what the host draws over
 /// the map (CarAppService::mapSurface). The next manoeuvre and the rest of
 /// the trip come from org.linauto.Navigation1.
@@ -250,6 +275,11 @@ public:
     MapTemplate &search(const Action &action) { return set(QStringLiteral("search"), action.map()); }
     /// Ends the trip.
     MapTemplate &stop(const Action &action) { return set(QStringLiteral("stop"), action.map()); }
+    /// Tapping the rest of the trip opens the screen at path, best a
+    /// RouteTemplate; it and every other screen then stand in the card of
+    /// the trip, below up to five shortcuts. Hosts that can do it name
+    /// "trip" in the features of Hello.
+    MapTemplate &trip(const QString &path, const QList<Shortcut> &shortcuts = {});
     /// Up to five round buttons with an icon.
     MapTemplate &addButton(const Action &action);
     /// A short state, such as "No position".

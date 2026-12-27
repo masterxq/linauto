@@ -92,6 +92,10 @@ public:
     bool index = false;
     QString value = QStringLiteral("old");
     QList<uint> fetched;
+    /// The rows of the root as stops that can be moved.
+    QStringList stops;
+    QString before;
+    bool noMove = false;
 
     QVariantMap numbered(int i) const
     {
@@ -144,6 +148,13 @@ protected:
                 list << Account(a, a.toUpper()).count(2);
             t = ListTemplate(QStringLiteral("Mail")).accounts(list, accounts.contains(wanted) ? wanted : QString());
         }
+        if (path == QLatin1String("/") && !stops.isEmpty()) {
+            RouteTemplate r(QStringLiteral("Way"));
+            r.move(QStringLiteral("move"));
+            for (const QString &s : std::as_const(stops))
+                r.add(Row(s, s).role(s == stops.last() ? QStringLiteral("end") : QStringLiteral("stop")).movable());
+            t = r;
+        }
         if (path == QLatin1String("/") && rows > 0) {
             ListTemplate l(QStringLiteral("Long"));
             for (int i = 0; i < 20 && !index; ++i)
@@ -159,8 +170,19 @@ protected:
         }
         return t;
     }
-    QVariantMap activate(const QString &path, const QString &action, const QVariantMap &) override
+    QVariantMap activate(const QString &path, const QString &action, const QVariantMap &args) override
     {
+        if (action == QLatin1String("move")) {
+            if (noMove) {
+                fail(Error::Unavailable, QStringLiteral("no way there"));
+                return {};
+            }
+            before = args.value(QStringLiteral("before")).toString();
+            const QString row = args.value(QStringLiteral("row")).toString();
+            stops.removeOne(row);
+            stops.insert(before.isEmpty() ? stops.size() : stops.indexOf(before), row);
+            return {};
+        }
         if (action == QLatin1String("refresh"))
             return Result::combine({Result::toast(QStringLiteral("done")), Result::invalidate({path})});
         return CarAppService::activate(path, action, {});
@@ -602,6 +624,43 @@ private Q_SLOTS:
         // The visibility covers fetched pages too.
         m_privacy->set(QString(), CarPrivacy::Sender);
         QTRY_COMPARE(rows().last().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Someone"));
+        disconnect(s, nullptr, this, nullptr);
+    }
+
+    void movedRow()
+    {
+        m_app->stops = {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")};
+        CarScreen *s = openRoot();
+        auto order = [s] {
+            QString out;
+            const QVariantList rows = s->sections().value(0).toMap().value(QStringLiteral("rows")).toList();
+            for (const QVariant &r : rows)
+                out += r.toMap().value(QStringLiteral("id")).toString() + r.toMap().value(QStringLiteral("role")).toString().left(1);
+            return out;
+        };
+        QTRY_COMPARE(order(), QStringLiteral("asbsce"));
+        QCOMPARE(s->content().value(QStringLiteral("layout")).toString(), QStringLiteral("route"));
+        QCOMPARE(s->content().value(QStringLiteral("move")).toString(), QStringLiteral("move"));
+        QVERIFY(m_app->lastHello.value(QStringLiteral("features")).toStringList().contains(QLatin1String("trip")));
+        // Done only when the template with the new order is there, even with
+        // one of the old order on its way.
+        QString atEnd;
+        connect(s, &CarScreen::moveDone, this, [&] { atEnd = order(); });
+        s->refresh();
+        s->move(QStringLiteral("move"), QStringLiteral("c"), QStringLiteral("b"));
+        QTRY_COMPARE(atEnd, QStringLiteral("ascsbe"));
+        QCOMPARE(m_app->before, QStringLiteral("b"));
+        atEnd.clear();
+        s->move(QStringLiteral("move"), QStringLiteral("a"), QString());
+        QTRY_COMPARE(atEnd, QStringLiteral("csbsae"));
+        // An error: done at once, and said.
+        atEnd.clear();
+        m_app->noMove = true;
+        QSignalSpy results(s, &CarScreen::result);
+        s->move(QStringLiteral("move"), QStringLiteral("a"), QStringLiteral("c"));
+        QTRY_COMPARE(atEnd, QStringLiteral("csbsae"));
+        QTRY_COMPARE(results.size(), 1);
+        QCOMPARE(results.first().first().toMap().value(QStringLiteral("toast")).toString(), QStringLiteral("no way there"));
         disconnect(s, nullptr, this, nullptr);
     }
 
@@ -1053,6 +1112,31 @@ private Q_SLOTS:
         QCOMPARE(alert.value(QStringLiteral("actions")).toList().size(), 2);
         // Without a question there is none.
         QVERIFY(!CarTemplate::screen(QVariantMap{{QStringLiteral("type"), QStringLiteral("map")}}, CarTemplate::Options()).contains(QStringLiteral("alert")));
+    }
+
+    void trip()
+    {
+        auto checked = [](const QVariantMap &t, QStringList *warnings = nullptr) { return CarTemplate::screen(t, CarTemplate::Options(), warnings); };
+        QList<Shortcut> many;
+        for (int i = 0; i < 7; ++i)
+            many << Shortcut{QString::number(i), QStringLiteral("S"), QStringLiteral("go-up"), QStringLiteral("/s%1").arg(i)};
+        QVariantMap trip = checked(MapTemplate().trip(QStringLiteral("/way"), many)).value(QStringLiteral("trip")).toMap();
+        QCOMPARE(trip.value(QStringLiteral("path")).toString(), QStringLiteral("/way"));
+        QCOMPARE(trip.value(QStringLiteral("shortcuts")).toList().size(), 5);
+        // Without a path there is nothing to open, a shortcut needs an icon.
+        QStringList warnings;
+        QVERIFY(!checked(MapTemplate().trip(QString(), many), &warnings).contains(QStringLiteral("trip")));
+        QVERIFY(!warnings.isEmpty());
+        trip = checked(MapTemplate().trip(QStringLiteral("/way"), {Shortcut{QStringLiteral("a"), QStringLiteral("A"), QString(), QStringLiteral("/a")}})).value(QStringLiteral("trip")).toMap();
+        QVERIFY(trip.value(QStringLiteral("shortcuts")).toList().isEmpty());
+        // Roles that nobody knows are dropped, and only lists are routes.
+        warnings.clear();
+        const QVariantMap row = checked(RouteTemplate().add(Row(QStringLiteral("a"), QStringLiteral("A")).role(QStringLiteral("king"))), &warnings)
+                                    .value(QStringLiteral("sections")).toList().value(0).toMap().value(QStringLiteral("rows")).toList().value(0).toMap();
+        QVERIFY(!row.contains(QStringLiteral("role")));
+        QVERIFY(!row.contains(QStringLiteral("movable")));
+        QCOMPARE(warnings.size(), 1);
+        QCOMPARE(checked(SearchTemplate().set(QStringLiteral("layout"), QStringLiteral("route"))).value(QStringLiteral("layout")).toString(), QStringLiteral("list"));
     }
 
     void unknownAndBroken()

@@ -37,6 +37,14 @@ public:
     /// Shows a number of lines without content.
     Q_INVOKABLE void showPlaces(int count);
     Q_INVOKABLE void clear();
+    /// Moves a line until the next content says where it is.
+    Q_INVOKABLE void move(int from, int to);
+    /// Id of the row of a line; empty for others.
+    Q_INVOKABLE QString row(int line) const;
+    /// Rows of a screen that can be moved.
+    Q_INVOKABLE static int movables(QObject *screen);
+    /// The lines around one that its row can be moved among: {first, last}.
+    Q_INVOKABLE QVariantMap range(int line) const;
 
     /// Names a line as long as it is there, whatever its position.
     Q_INVOKABLE QString key(int line) const;

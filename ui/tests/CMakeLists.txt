@@ -27,5 +27,13 @@ target_compile_definitions(listtest PRIVATE TEST_QML="${CMAKE_CURRENT_SOURCE_DIR
 add_test(NAME listtest COMMAND listtest)
 set_tests_properties(listtest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# The map with the card of the trip, against an application made up here.
+add_executable(maptest maptest.cpp ../src/knob.cpp)
+target_include_directories(maptest PRIVATE ../src)
+target_link_libraries(maptest PRIVATE linauto-host Linauto::Car Qt6::Quick KF6::I18nQml Qt6::Test)
+target_compile_definitions(maptest PRIVATE TEST_QML="${CMAKE_CURRENT_SOURCE_DIR}/maptest.qml")
+add_test(NAME maptest COMMAND maptest)
+set_tests_properties(maptest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # Every text in every language.
 add_test(NAME catalogtest COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-catalog.sh ${CMAKE_CURRENT_SOURCE_DIR}/..)

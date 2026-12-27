@@ -117,6 +117,7 @@ qt_add_resources(linauto-ui "qml"
         qml/CarAppPage.qml
         qml/TemplateView.qml
         qml/TemplateList.qml
+        qml/SearchField.qml
         qml/TemplateRow.qml
         qml/TemplateTile.qml
         qml/TemplatePane.qml

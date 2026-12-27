@@ -175,6 +175,12 @@ MediaBrowseTemplate::MediaBrowseTemplate(const QString &title, bool grid)
         m.insert(QStringLiteral("layout"), QStringLiteral("grid"));
 }
 
+RouteTemplate::RouteTemplate(const QString &title)
+    : ListTemplate(title)
+{
+    m.insert(QStringLiteral("layout"), QStringLiteral("route"));
+}
+
 SearchTemplate::SearchTemplate(const QString &title, const QString &field)
     : ListTemplate(QStringLiteral("search"), title)
 {
@@ -230,6 +236,14 @@ MapTemplate::MapTemplate(const QString &title)
     m.insert(K_type, QStringLiteral("map"));
     if (!title.isEmpty())
         m.insert(K_title, title);
+}
+
+MapTemplate &MapTemplate::trip(const QString &path, const QList<Shortcut> &shortcuts)
+{
+    QVariantList entries;
+    for (const Shortcut &s : shortcuts)
+        entries << QVariantMap{{QStringLiteral("id"), s.id}, {K_title, s.title}, {QStringLiteral("icon"), s.icon}, {QStringLiteral("path"), s.path}};
+    return set(QStringLiteral("trip"), QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("shortcuts"), entries}});
 }
 
 MapTemplate &MapTemplate::addButton(const Action &action)

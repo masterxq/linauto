@@ -113,6 +113,10 @@ void Knob::turn(int step)
         Q_EMIT zoom(step);
         return;
     }
+    if (m_moving && m_item) {
+        QMetaObject::invokeMethod(m_item, "knobTurn", Q_ARG(QVariant, step));
+        return;
+    }
     const QList<QQuickItem *> all = targets();
     if (all.isEmpty())
         return;
@@ -153,8 +157,20 @@ void Knob::turn(int step)
     }
 }
 
+/// What was taken along stays where it is now.
+void Knob::drop()
+{
+    if (!m_moving)
+        return;
+    m_moving = false;
+    if (m_item)
+        QMetaObject::invokeMethod(m_item, "knobDrop");
+    Q_EMIT changed();
+}
+
 void Knob::select(QQuickItem *item)
 {
+    drop();
     m_item = item;
     m_active = item != nullptr;
     if (!item)
@@ -171,6 +187,8 @@ void Knob::follow()
         r = m_item->mapRectToScene(QRectF(0, 0, m_item->width(), m_item->height()));
     if (r.isEmpty() && m_zooming)
         m_zooming = false;
+    if (r.isEmpty())
+        drop();
     const qreal radius = m_item && !r.isEmpty() ? m_item->property("radius").toReal() : 0;
     if (r == m_rect && radius == m_radius)
         return;
@@ -186,6 +204,17 @@ void Knob::press(bool down)
     if (down) {
         if (!m_active || !m_item || !spot(m_item, &m_point)) {
             turn(1);
+            return;
+        }
+        if (m_moving) {
+            drop();
+            return;
+        }
+        if (m_item->property("knobMoves").toBool()) {
+            QVariant taken;
+            QMetaObject::invokeMethod(m_item, "knobLift", Q_RETURN_ARG(QVariant, taken));
+            m_moving = taken.toBool();
+            Q_EMIT changed();
             return;
         }
         if (m_item == m_map) {
@@ -238,9 +267,10 @@ bool Knob::eventFilter(QObject *watched, QEvent *event)
                 press(down);
             return true;
         case Qt::Key_Escape:
-            if (!m_zooming)
+            if (!m_zooming && !m_moving)
                 return false;
             if (down) {
+                drop();
                 m_zooming = false;
                 Q_EMIT changed();
             }

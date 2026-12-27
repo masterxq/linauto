@@ -22,7 +22,7 @@ class Knob : public QObject
     /// The selected element, in the coordinates of the window; empty: none.
     Q_PROPERTY(QRectF rect READ rect NOTIFY changed)
     Q_PROPERTY(qreal radius READ radius NOTIFY changed)
-    /// Turning zooms the map.
+    /// Turning zooms the map, or moves what was selected.
     Q_PROPERTY(bool zooming READ zooming NOTIFY changed)
     /// The item that shows the map, or null.
     Q_PROPERTY(QQuickItem *map MEMBER m_map)
@@ -33,7 +33,7 @@ public:
     void setWindow(QQuickWindow *window);
     QRectF rect() const { return m_rect; }
     qreal radius() const { return m_radius; }
-    bool zooming() const { return m_zooming; }
+    bool zooming() const { return m_zooming || m_moving; }
 
 Q_SIGNALS:
     void changed();
@@ -51,6 +51,7 @@ private:
     void turn(int step);
     void press(bool down);
     void select(QQuickItem *item);
+    void drop();
     void follow();
 
     QQuickWindow *m_window = nullptr;
@@ -62,6 +63,8 @@ private:
     qreal m_radius = 0;
     bool m_active = false;
     bool m_zooming = false;
+    /// The selected element has been taken along and moves with the knob.
+    bool m_moving = false;
     bool m_down = false;
     bool m_sending = false;
     QPointF m_point;

@@ -13,6 +13,10 @@ Item {
     property bool embedded: false
     // In the panel beside the map, which has the colour of a card.
     property bool overMap: false
+    // In the card of the trip, below its shortcuts: no loud buttons.
+    property bool quiet: false
+    // The search field is drawn by the container.
+    property bool fieldOutside: false
     // The header actions are drawn by the container (top bar, tab row).
     property bool actionsOutside: false
     signal result(var screen, var result)

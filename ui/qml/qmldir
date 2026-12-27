@@ -55,3 +55,4 @@ TripCard 1.0 TripCard.qml
 ManeuverArrow 1.0 ManeuverArrow.qml
 ArrowShape 1.0 ArrowShape.qml
 LaneRow 1.0 LaneRow.qml
+SearchField 1.0 SearchField.qml

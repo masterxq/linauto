@@ -12,6 +12,10 @@ Item {
 
     property string appId: ""
     property bool overMap: false
+    property bool quiet: false
+    property bool fieldOutside: false
+    // The screen at the bottom of the others above the root, never twice.
+    property string home: ""
     // Screens (CarScreen) and their views, bottom first.
     property var stack: []
     property var views: []
@@ -62,7 +66,25 @@ Item {
         views = next;
         stack = list;
     }
+    // The root with these paths above it; screens that are open already stay
+    // as they are.
+    function show(paths) {
+        const list = [stack[0]];
+        for (const p of paths) {
+            const s = stack.slice(1).find(o => o.path === p && list.indexOf(o) < 0) || carApps.open(appId, p);
+            if (s)
+                list.push(s);
+        }
+        const old = stack.filter(s => list.indexOf(s) < 0);
+        setStack(list);
+        for (const s of old)
+            carApps.close(s);
+    }
     function push(path) {
+        if (path === home && home !== "") {
+            show([home]);
+            return;
+        }
         if (stack.length >= 5) {
             replace(path);
             return;
@@ -72,6 +94,10 @@ Item {
             setStack(stack.concat([s]));
     }
     function replace(path) {
+        if (path === home && home !== "") {
+            show([home]);
+            return;
+        }
         const s = carApps.open(appId, path);
         if (!s)
             return;
@@ -155,6 +181,8 @@ Item {
             anchors.fill: parent
             actionsOutside: true
             overMap: page.overMap
+            quiet: page.quiet
+            fieldOutside: page.fieldOutside
             visible: page.topScreen === view.screen
             // The map of an application is the page around this one.
             shown: (visible && page.visible) || type === "map"

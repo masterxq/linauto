@@ -25,6 +25,7 @@ SessionState::SessionState(QObject *parent)
                                           SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
     connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
             [this](const QString &, const QString &, const QString &newOwner) {
+                m_shownCall.clear();
                 if (newOwner.isEmpty()) {
                     apply({{QStringLiteral("Connected"), false}});
                 } else {
@@ -77,6 +78,28 @@ void SessionState::apply(const QVariantMap &p)
     if (p.contains(QStringLiteral("DoNotDisturb")))
         m_doNotDisturb = p.value(QStringLiteral("DoNotDisturb")).toBool();
     Q_EMIT changed();
+}
+
+void SessionState::showCall(const QVariantMap &call)
+{
+    QVariantMap shown;
+    if (!call.isEmpty()) {
+        static const QHash<int, QString> states{{1, QStringLiteral("active")},  {2, QStringLiteral("active")}, {3, QStringLiteral("ringing")},
+                                                {4, QStringLiteral("active")},  {5, QStringLiteral("held")},   {6, QStringLiteral("waiting")}};
+        shown = {{QStringLiteral("state"), states.value(call.value(QStringLiteral("state")).toInt())},
+                 {QStringLiteral("name"), call.value(QStringLiteral("title")).toString()},
+                 {QStringLiteral("number"), call.value(QStringLiteral("number")).toString()}};
+        const QDateTime since = call.value(QStringLiteral("activeSince")).toDateTime();
+        if (since.isValid())
+            shown.insert(QStringLiteral("since"), since.toSecsSinceEpoch());
+    }
+    if (m_shownCall == QVariant(shown))
+        return;
+    m_shownCall = shown;
+    auto msg = QDBusMessage::createMethodCall(Service, Path, Interface, QStringLiteral("ShowCall"));
+    msg.setAutoStartService(false);
+    msg << shown;
+    QDBusConnection::sessionBus().asyncCall(msg);
 }
 
 void SessionState::disconnectCar()

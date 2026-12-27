@@ -8,7 +8,7 @@
 
 use prost::Message as _;
 
-use crate::ids::{self, bluetooth, codec, control, input, media, navigation, sensor, sensor_type};
+use crate::ids::{self, bluetooth, codec, control, input, media, navigation, phone_status, sensor, sensor_type};
 use crate::link::{Link, LinkEvent, Message, Role, Tap};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
@@ -157,6 +157,8 @@ pub struct CarServices {
     pub sensors: Option<SensorInfo>,
     pub bluetooth: Option<BluetoothInfo>,
     pub navigation: Option<NavigationInfo>,
+    /// Channel for the calls of the phone.
+    pub phone_status: Option<u8>,
     /// Services that are not used, by channel and name.
     pub other: Vec<(u8, &'static str)>,
 }
@@ -227,6 +229,8 @@ pub enum Event {
     SensorFailed { sensor_type: i32, error: i32 },
     /// The car wants navigation messages (again), or none for now.
     NavigationWanted(bool),
+    /// A key of the car for the call it shows, see [`ids::cluster_key`].
+    CallKey(i32),
     /// Answer of the car to [`PhoneSession::bluetooth_pair`].
     BluetoothPairing { status: i32, already_paired: bool },
     /// Number, passkey or PIN the car shows for the pairing.
@@ -246,6 +250,7 @@ enum Kind {
     Sensors,
     Bluetooth,
     Navigation,
+    PhoneStatus,
     Other,
 }
 
@@ -379,6 +384,7 @@ impl PhoneSession {
             Kind::Sensors => self.handle_sensor(m, ev),
             Kind::Bluetooth => self.handle_bluetooth(m, ev),
             Kind::Navigation => self.handle_navigation(m, ev),
+            Kind::PhoneStatus => self.handle_phone_status(m, ev),
             Kind::Other => {
                 log::debug!("channel {}: unhandled message {:#06x} ({} bytes)", m.channel, m.id, m.payload.len());
                 Ok(())
@@ -559,11 +565,12 @@ impl PhoneSession {
                     cluster_type: nav.cluster_type.unwrap_or(ids::cluster_type::ENUM),
                 });
                 Kind::Navigation
+            } else if e.phone_status.is_some() {
+                s.phone_status = Some(channel);
+                Kind::PhoneStatus
             } else {
                 let name = if e.playback_status.is_some() {
                     "playback status"
-                } else if e.phone_status.is_some() {
-                    "phone status"
                 } else if e.media_browser.is_some() {
                     "media browser"
                 } else if e.notification.is_some() {
@@ -1008,6 +1015,27 @@ impl PhoneSession {
             id => log::debug!("navigation: unhandled message {id:#06x} ({} bytes)", m.payload.len()),
         }
         Ok(())
+    }
+
+    fn handle_phone_status(&mut self, m: Message, ev: &mut Vec<Event>) -> Result<(), Error> {
+        match m.id {
+            phone_status::INPUT => {
+                let r: PhoneInput = decode(&m.payload)?;
+                ev.extend(r.input.and_then(|i| i.action).map(Event::CallKey));
+            }
+            id => log::debug!("phone status: unhandled message {id:#06x} ({} bytes)", m.payload.len()),
+        }
+        Ok(())
+    }
+
+    /// Tells the car the calls of the phone; false if the channel is not open.
+    pub fn phone_status(&mut self, status: &PhoneStatus) -> Result<bool, Error> {
+        let Some(channel) = self.services.phone_status else { return Ok(false) };
+        if !self.channels[channel as usize].as_ref().is_some_and(|c| c.open) {
+            return Ok(false);
+        }
+        self.send(channel, phone_status::STATUS, status)?;
+        Ok(true)
     }
 
     /// Sends a message of the navigation channel, `id` see

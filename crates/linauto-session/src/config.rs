@@ -19,6 +19,7 @@ pub struct Config {
     pub policy: Policy,
     pub vehicle: Vehicle,
     pub navigation: Navigation,
+    pub calls: Calls,
     pub capture: Capture,
     pub history: History,
     pub device_name: String,
@@ -38,6 +39,7 @@ impl Default for Config {
             policy: Policy::default(),
             vehicle: Vehicle::default(),
             navigation: Navigation::default(),
+            calls: Calls::default(),
             capture: Capture::default(),
             history: History::default(),
             device_name: String::new(),
@@ -287,6 +289,19 @@ pub struct Navigation {
 impl Default for Navigation {
     fn default() -> Self {
         Self { enabled: true, messages: ClusterMessages::Both }
+    }
+}
+
+/// The call of the phone on the displays of the car.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Calls {
+    pub enabled: bool,
+}
+
+impl Default for Calls {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 

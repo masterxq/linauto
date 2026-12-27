@@ -49,6 +49,10 @@ public:
     /// takes effect while the shell does not answer (screen off).
     Q_INVOKABLE void setDoNotDisturb(bool on);
 
+    /// The call as the car user interface shows it (Host::call), for the
+    /// displays of the car itself; empty: none.
+    void showCall(const QVariantMap &call);
+
     /// Forces the state (simulator without a session).
     void simulate(const QVariantMap &props) { apply(props); }
 
@@ -72,4 +76,6 @@ private:
     int m_charge = -1;
     int m_range = -1;
     bool m_doNotDisturb = false;
+    /// What the session was told last; invalid: nothing yet.
+    QVariant m_shownCall;
 };

@@ -603,6 +603,7 @@ void Host::rebuildCall()
             m_call.insert(QStringLiteral("sim"), shownSim(m_telephony->callSim()));
         }
     }
+    m_session->showCall(m_call);
     Q_EMIT callChanged();
 }
 

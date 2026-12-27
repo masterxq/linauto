@@ -60,6 +60,7 @@ struct SessionIface {
     settings: watch::Sender<u64>,
     details: crate::details::Shared,
     vehicle: crate::vehicle::Vehicle,
+    call: watch::Sender<Option<crate::calls::Call>>,
 }
 
 #[interface(name = "org.linauto.Session1")]
@@ -127,6 +128,21 @@ impl SessionIface {
         self.state.do_not_disturb
     }
 
+    /// The call the car shows on its own displays as well, for the car user
+    /// interface (the owner of `org.linauto.Host`) only: `state` (`ringing`,
+    /// `waiting`, `active` or `held`), `name`, `number` and `since` (seconds
+    /// since 1970); empty without a call.
+    async fn show_call(
+        &self,
+        call: std::collections::HashMap<String, zbus::OwnedVariant>,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        crate::access::user_interface_only(conn, &header).await?;
+        self.call.send_replace(crate::calls::Call::from_map(&call));
+        Ok(())
+    }
+
     fn disconnect(&self) {
         let _ = self.requests.send(Request::Disconnect);
     }
@@ -147,8 +163,9 @@ pub async fn serve(
     details: crate::details::Shared,
     vehicle: crate::vehicle::Vehicle,
     navigation: crate::navigation::Navigation,
+    call: watch::Sender<Option<crate::calls::Call>>,
 ) -> Result<Connection> {
-    let iface = SessionIface { state: state.borrow().clone(), requests, settings, details, vehicle: vehicle.clone() };
+    let iface = SessionIface { state: state.borrow().clone(), requests, settings, details, vehicle: vehicle.clone(), call };
     let (mut offered, mut shown) = (vehicle.offered(), navigation.shown());
     let conn = zbus::connection::Builder::session()
         .name(BUS_NAME)

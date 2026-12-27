@@ -12,6 +12,7 @@ mod audio_api;
 mod access;
 mod bluetooth;
 mod bus;
+mod calls;
 mod capture;
 mod config;
 mod details;
@@ -368,6 +369,8 @@ struct Shared {
     sensors_wanted: mpsc::UnboundedReceiver<i32>,
     /// The application that guides.
     navigation: navigation::Navigation,
+    /// The call the user interface shows.
+    call: watch::Receiver<Option<calls::Call>>,
 }
 
 impl Shared {
@@ -389,7 +392,8 @@ async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     let details = details::Shared::default();
     let (vehicle, sensors_wanted) = vehicle::Vehicle::new(cfg.vehicle.location);
     let navigation = navigation::Navigation::default();
-    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx, details.clone(), vehicle.clone(), navigation.clone()).await {
+    let (call_tx, call) = watch::channel(None);
+    let bus_conn = match bus::serve(state_rx, req_tx, settings_tx, details.clone(), vehicle.clone(), navigation.clone(), call_tx).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::warn!("session bus not available: {e}");
@@ -412,7 +416,7 @@ async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default(), vehicle, sensors_wanted, navigation };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default(), vehicle, sensors_wanted, navigation, call };
     sh.note_lock_state();
     match &cfg.transport {
         Transport::Tcp { address } => {
@@ -817,6 +821,7 @@ async fn session_inner(
     let mut pinger: Option<ping::Pinger> = None;
     let mut daylight = daylight::Daylight::new(started);
     let mut cluster: Option<navigation::Cluster> = None;
+    let mut call_shown = calls::Shown::default();
     while sh.sensors_wanted.try_recv().is_ok() {}
     let mut sent = 0u64;
 
@@ -871,6 +876,12 @@ async fn session_inner(
             _ = sh.navigation.changed(), if cluster.is_some() => {
                 if let Some(c) = cluster.as_mut().filter(|_| closing_since.is_none()) {
                     c.update(&mut phone, sh.navigation.current(), Instant::now())?;
+                }
+            }
+            Ok(()) = sh.call.changed() => {
+                if closing_since.is_none() {
+                    let call = sh.call.borrow_and_update().clone();
+                    call_shown.update(&mut phone, call.as_ref(), *sh.dnd.borrow())?;
                 }
             }
             Some(ev) = audio_rx.recv() => {
@@ -954,6 +965,9 @@ async fn session_inner(
                     p.tick(&mut phone)?;
                 }
                 sh.vehicle.tick();
+                if closing_since.is_none() {
+                    call_shown.update(&mut phone, sh.call.borrow().as_ref(), *sh.dnd.borrow())?;
+                }
                 if let Some(c) = cluster.as_mut().filter(|_| closing_since.is_none()) {
                     c.update(&mut phone, sh.navigation.current(), Instant::now())?;
                 }
@@ -1107,6 +1121,10 @@ async fn session_inner(
                         cluster = Some(navigation::Cluster::new(cfg.navigation.messages, n.min_interval_ms));
                     }
                     sh.navigation.car(Some(cluster.is_some()));
+                    if let Some(channel) = services.phone_status.filter(|_| cfg.calls.enabled) {
+                        log::info!("  phone status channel {channel}");
+                        phone.open_channel(channel)?;
+                    }
                     if let Some(b) = services.bluetooth.as_ref().filter(|b| cfg.bluetooth.enabled && !b.address.is_empty()) {
                         phone.open_channel(b.channel)?;
                     }
@@ -1211,6 +1229,14 @@ async fn session_inner(
                     if let Some(c) = cluster.as_mut() {
                         c.wanted(wanted);
                         c.update(&mut phone, sh.navigation.current(), Instant::now())?;
+                    }
+                }
+                Event::CallKey(action) => {
+                    let key = call_shown.key(action);
+                    log::info!("key {action} of the car for a call, passed on: {}", key.is_some());
+                    if let (Some(code), Some(src)) = (key, video.as_ref().and_then(|v| v.source.as_ref())) {
+                        src.send(ToCompositor::Key { code, down: true });
+                        src.send(ToCompositor::Key { code, down: false });
                     }
                 }
                 Event::Sensor(s) => {

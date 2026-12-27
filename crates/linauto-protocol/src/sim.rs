@@ -6,7 +6,7 @@
 
 use prost::Message as _;
 
-use crate::ids::{self, audio_stream, bluetooth, codec, control, input, media, navigation, sensor, sensor_type};
+use crate::ids::{self, audio_stream, bluetooth, codec, control, input, media, navigation, phone_status, sensor, sensor_type};
 use crate::link::{Link, LinkEvent, Message, Role};
 use crate::messages::*;
 use crate::tls::{TlsConfig, TlsInfo};
@@ -52,6 +52,8 @@ pub struct HeadUnitConfig {
     /// Navigation status service: shortest time between two messages in
     /// milliseconds and the type of the cluster ([`ids::cluster_type`]).
     pub navigation: Option<(i32, i32)>,
+    /// Shows calls of the phone.
+    pub phone_status: bool,
 }
 
 /// When a simulated head unit grants projected video focus. Video units
@@ -90,6 +92,7 @@ impl HeadUnitConfig {
             fuel_types: Vec::new(),
             ev_connectors: Vec::new(),
             navigation: Some((500, ids::cluster_type::ENUM)),
+            phone_status: true,
         }
     }
 
@@ -144,6 +147,7 @@ pub const CH_INPUT: u8 = 8;
 pub const CH_MICROPHONE: u8 = 9;
 pub const CH_BLUETOOTH: u8 = 10;
 pub const CH_NAVIGATION: u8 = 12;
+pub const CH_PHONE_STATUS: u8 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimEvent {
@@ -179,6 +183,8 @@ pub enum SimEvent {
     NavTurnDistance(NavTurnDistance),
     NavState(NavState),
     NavPosition(NavPosition),
+    /// The phone told its calls.
+    PhoneStatus(PhoneStatus),
     MicrophoneRequested(bool),
     MicAcked,
     ByeBye { reason: i32 },
@@ -311,6 +317,7 @@ impl HeadUnit {
             (CH_NAVIGATION, navigation::TURN) => ev.push(SimEvent::NavTurn(decode(&m.payload)?)),
             (CH_NAVIGATION, navigation::DISTANCE) => ev.push(SimEvent::NavTurnDistance(decode(&m.payload)?)),
             (CH_NAVIGATION, navigation::STATE) => ev.push(SimEvent::NavState(decode(&m.payload)?)),
+            (CH_PHONE_STATUS, phone_status::STATUS) => ev.push(SimEvent::PhoneStatus(decode(&m.payload)?)),
             (CH_NAVIGATION, navigation::POSITION) => ev.push(SimEvent::NavPosition(decode(&m.payload)?)),
             (0, control::BYEBYE_REQUEST) => {
                 let r: ByeByeRequest = decode(&m.payload)?;
@@ -513,6 +520,9 @@ impl HeadUnit {
                 ..Default::default()
             });
         }
+        if c.phone_status {
+            services.push(ServiceEntry { id: CH_PHONE_STATUS as i32, phone_status: Some(Empty {}), ..Default::default() });
+        }
         DiscoveryResponse {
             services,
             vehicle: Some(VehicleInfo {
@@ -582,6 +592,11 @@ impl HeadUnit {
     /// Tells who guides, see [`ids::nav_focus`].
     pub fn send_nav_focus(&mut self, focus: i32) -> Result<(), Error> {
         self.send(0, control::NAV_FOCUS_NOTIFICATION, &NavFocus { focus: Some(focus) })
+    }
+
+    /// The driver presses a key for the call shown, see [`ids::cluster_key`].
+    pub fn send_call_key(&mut self, action: i32) -> Result<(), Error> {
+        self.send(CH_PHONE_STATUS, phone_status::INPUT, &PhoneInput { input: Some(ClusterInput { action: Some(action) }) })
     }
 
     /// Asks for navigation messages (again), or for none.

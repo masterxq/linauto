@@ -152,6 +152,40 @@ pub struct SensorService {
     pub ev_connectors: Vec<i32>,
 }
 
+/// The calls of the phone, all of them each time; none: no call.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct PhoneStatus {
+    #[prost(message, repeated, tag = "1")]
+    pub calls: Vec<PhoneCall>,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct PhoneCall {
+    /// See [`crate::ids::call_state`].
+    #[prost(int32, optional, tag = "1")]
+    pub state: Option<i32>,
+    #[prost(uint32, optional, tag = "2")]
+    pub seconds: Option<u32>,
+    #[prost(string, optional, tag = "3")]
+    pub number: Option<String>,
+    #[prost(string, optional, tag = "4")]
+    pub name: Option<String>,
+}
+
+/// A key the driver pressed for the call shown.
+#[derive(Clone, PartialEq, Message)]
+pub struct PhoneInput {
+    #[prost(message, optional, tag = "1")]
+    pub input: Option<ClusterInput>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ClusterInput {
+    /// See [`crate::ids::cluster_key`].
+    #[prost(int32, optional, tag = "1")]
+    pub action: Option<i32>,
+}
+
 /// The instrument cluster shows turns.
 #[derive(Clone, PartialEq, Message)]
 pub struct NavigationService {

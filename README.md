@@ -31,7 +31,7 @@ sections 15 and 16 of the GPL (`LICENSE`).
 | Crate / directory | Purpose |
 |---|---|
 | `crates/linauto-protocol` | Protocol core without I/O: framing, TLS over memory buffers, control channel, media, input and sensor channels; a simulated head unit for tests |
-| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, the Wi-Fi of a car without a cable, TCP for development, a local TCP port for a relay), video, audio, microphone, sensors, turns in the instrument cluster, D-Bus interfaces `org.linauto.Session1`, `org.linauto.Vehicle1` and `org.linauto.Navigation1` |
+| `crates/linauto-session` | Session service of the user: transport (USB endpoints from `linauto-usbd`, the Wi-Fi of a car without a cable, TCP for development, a local TCP port for a relay), video, audio, microphone, sensors, turns in the instrument cluster, calls on displays of the car, D-Bus interfaces `org.linauto.Session1`, `org.linauto.Vehicle1` and `org.linauto.Navigation1` |
 | `crates/linauto-usbd` | System service: answers the accessory mode requests of the car in the USB gadget of the system, binds the accessory gadget and hands its endpoints to the session |
 | `crates/linauto-compositor` | Headless Wayland compositor that renders the car user interface and encodes it; D-Bus interface `org.linauto.Car1` |
 | `crates/linauto-encode` | Video encoders (H.264 constrained baseline): V4L2 memory-to-memory hardware encoders, OpenH264; RGB to NV12 conversion on a V4L2 memory-to-memory converter or the CPU |
@@ -166,7 +166,7 @@ phone. `[history]` in the configuration switches it off or moves it.
 With `[capture] enabled = true` the session records every car connection
 in a directory of its own (messages in plain text after decryption with
 monotonic time stamps, the start and the end of the video stream, the
-certificates of the car) and `linauto-usbd` every control request of the car; nothing
+certificates of the car, and callers the car was told) and `linauto-usbd` every control request of the car; nothing
 leaves the phone. `linauto-capture summary <directory>` shows how far a
 connection got, the car, its services and how it ended;
 `linauto-capture dump <directory>` prints every message decoded.

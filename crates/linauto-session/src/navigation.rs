@@ -296,11 +296,7 @@ impl Iface {
     /// owner of `org.linauto.Host`) only. Returns a stream socket with one
     /// JSON object per line, the last guidance first.
     async fn follow(&self, #[zbus(header)] header: zbus::message::Header<'_>, #[zbus(connection)] conn: &Connection) -> zbus::fdo::Result<zbus::OwnedFd> {
-        let host = zbus::names::BusName::try_from("org.linauto.Host").map_err(zbus::Error::from)?;
-        let owner = zbus::fdo::DBusProxy::new(conn).await?.get_name_owner(host).await?;
-        if header.sender().is_none_or(|s| *s != *owner) {
-            return Err(zbus::fdo::Error::AccessDenied("for the car user interface only".into()));
-        }
+        crate::access::user_interface_only(conn, &header).await?;
         let fd = self.0.follow().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         Ok(fd.into())
     }

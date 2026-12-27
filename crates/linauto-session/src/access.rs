@@ -206,6 +206,17 @@ async fn sender(conn: &Connection, header: &zbus::message::Header<'_>) -> Option
     app_of_process(pid)
 }
 
+/// Refuses callers other than the car user interface (the owner of
+/// `org.linauto.Host`).
+pub async fn user_interface_only(conn: &zbus::Connection, header: &zbus::message::Header<'_>) -> zbus::fdo::Result<()> {
+    let host = zbus::names::BusName::try_from("org.linauto.Host").map_err(zbus::Error::from)?;
+    let owner = zbus::fdo::DBusProxy::new(conn).await?.get_name_owner(host).await?;
+    if header.sender().is_none_or(|s| *s != *owner) {
+        return Err(zbus::fdo::Error::AccessDenied("for the car user interface only".into()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

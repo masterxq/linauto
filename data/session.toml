@@ -134,6 +134,12 @@ enabled = true
 # lanes, distances and the time of arrival)
 messages = "both"
 
+# The call of the phone on displays of the car itself, beside the projection,
+# as the car user interface shows it: nothing of incoming calls while "do not
+# disturb" is on, no caller if the settings hide it.
+[calls]
+enabled = true
+
 [history]
 # Text file with what the journal shows from info level up: cars, video
 # modes, the way the pictures are made, every fallback and error, and a

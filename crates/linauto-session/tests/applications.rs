@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use linauto_protocol::identity;
-use linauto_protocol::ids::{ev_connector, fuel_type, maneuver, nav_focus, navigation_status, sensor_type};
+use linauto_protocol::ids::{call_state, cluster_key, ev_connector, fuel_type, maneuver, nav_focus, navigation_status, sensor_type};
 use linauto_protocol::messages::{IntSample, LocationSample, SensorBatch, SpeedSample};
 use linauto_protocol::sim::{HeadUnit, HeadUnitConfig, SimEvent};
 use linauto_protocol::tls::{PeerVerify, TlsConfig};
@@ -233,6 +233,23 @@ fn values_and_guidance_over_two_connections() {
     assert_eq!(values.until(json!({ "event": "value", "sensor": "speed" }))["speed"], 13.9);
     car.with(|c| c.send_sensors(&SensorBatch { gear: vec![IntSample { value: 100 }], ..Default::default() }));
     assert_eq!(values.until(json!({ "event": "value", "sensor": "gear" }))["gear"], "drive");
+
+    // The user interface shows a call: so does the car. Nobody else may.
+    let show_call = |call: HashMap<&str, zbus::Variant<'_>>| {
+        rt.block_on(conn.call_method(Some(NAME), PATH, Some("org.linauto.Session1"), "ShowCall", &(call,))).map(|_| ())
+    };
+    let told = |what: &str| car.wait(what, |e| if let SimEvent::PhoneStatus(s) = e { Some(s.calls.clone()) } else { None });
+    let ringing = || HashMap::from([("state", "ringing".into()), ("name", "Ann".into()), ("number", "".into())]);
+    assert!(show_call(ringing()).is_err());
+    rt.block_on(conn.request_name("org.linauto.Host")).unwrap();
+    show_call(ringing()).unwrap();
+    let calls = told("the call");
+    assert_eq!((calls[0].state, calls[0].name.as_deref(), &calls[0].number), (Some(call_state::INCOMING), Some("Ann"), &None));
+    car.with(|c| c.send_call_key(cluster_key::ENTER));
+    show_call(HashMap::from([("state", "active".into()), ("name", "Ann".into()), ("since", 0i64.into())])).unwrap();
+    assert_eq!(told("the answered call")[0].state, Some(call_state::IN_CALL));
+    show_call(HashMap::new()).unwrap();
+    while !told("the end of the call").is_empty() {}
 
     // An application guides.
     let turn = json!({ "cmd": "guidance", "maneuver": { "type": "turn_left", "road": "Mill Lane" }, "to_next_m": 420, "remaining_m": 5000, "remaining_s": 500 });

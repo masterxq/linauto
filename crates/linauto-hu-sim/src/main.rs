@@ -58,6 +58,7 @@ enum Action {
     /// Steps of the rotary controller, negative to the left.
     Turn(i32),
     Key(u32),
+    CallKey(i32),
     Night(bool),
     /// Position of the car: latitude and longitude in 1e-7 degrees.
     Position(i32, i32),
@@ -97,6 +98,11 @@ fn parse_action(s: &str) -> Result<(f64, Action)> {
         "drag" | "hold" | "pinch" => Action::Gesture(gesture::Gesture::parse(what, arg)?),
         "turn" => Action::Turn(arg.parse()?),
         "key" => Action::Key(arg.parse()?),
+        "call-key" => Action::CallKey(match arg {
+            "answer" => ids::cluster_key::CALL,
+            "back" => ids::cluster_key::BACK,
+            _ => anyhow::bail!("call-key needs answer or back"),
+        }),
         "night" => Action::Night(arg == "1" || arg == "on"),
         "position" => {
             let (lat, lon) = arg.split_once(',').context("position needs LATITUDE,LONGITUDE")?;
@@ -236,7 +242,7 @@ fn main() -> Result<()> {
                      \x20        say:FILE (16 kHz mono 16 bit WAV into the open microphone, which is silent otherwise)\n\
                      \x20        hang (the head unit software stops; USB stays configured)\n\
                      \x20        speed:M/S gear:CODE brake:on|off indicator:none|left|right sensor-error:TYPE,STATE\n\
-                     \x20        nav-focus:car|phone (who guides) nav-wanted:on|off\n\
+                     \x20        nav-focus:car|phone (who guides) nav-wanted:on|off call-key:answer|back\n\
                      --video-times: arrival, time stamp (seconds) and size of every picture\n\
                      --sensors: sensor types the car offers; others are refused. Sensors the phone does not ask for are not sent\n\
                      --drive: drives round a block, starting at sea unless --drive-start is given; offers 1,3,7,8,10,13,19,20,21\n\
@@ -470,6 +476,7 @@ fn main() -> Result<()> {
                     hu.send_key(k, true)?;
                     hu.send_key(k, false)?;
                 }
+                Action::CallKey(k) => hu.send_call_key(k)?,
                 Action::Night(n) => hu.send_night_mode(n)?,
                 Action::Position(lat, lon) => hu.send_position(lat, lon)?,
                 Action::Fuel(p, km) => hu.send_fuel(p, km)?,

@@ -59,6 +59,27 @@ pub mod sensor {
     pub const ERROR: u16 = 0x8004;
 }
 
+/// Phone status channel (calls on displays of the car).
+pub mod phone_status {
+    pub const STATUS: u16 = 0x8001;
+    /// Car to phone: a key for the call shown.
+    pub const INPUT: u16 = 0x8002;
+}
+
+/// State of a call of [`crate::messages::PhoneCall`].
+pub mod call_state {
+    pub const IN_CALL: i32 = 1;
+    pub const ON_HOLD: i32 = 2;
+    pub const INCOMING: i32 = 4;
+}
+
+/// Keys of [`phone_status::INPUT`].
+pub mod cluster_key {
+    pub const ENTER: i32 = 5;
+    pub const BACK: i32 = 6;
+    pub const CALL: i32 = 7;
+}
+
 /// Navigation status channel (instrument cluster of the car).
 pub mod navigation {
     /// Car to phone: send what is known (again), or nothing for now.

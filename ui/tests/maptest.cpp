@@ -15,6 +15,7 @@
 #include <KLocalizedString>
 
 #include <QIcon>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -464,6 +465,55 @@ private Q_SLOTS:
         tap(text(u"17:16"_s));
         QCOMPARE(m_apps->paths(), QStringList{u"/"_s});
         shot(u"0-ohne"_s);
+    }
+
+    /// Without news of the traffic a sign stands beside the time of arrival, and nothing moves.
+    void oldTimesAreMarked_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<double>("unit");
+        QTest::newRow("wide") << QSize(1810, 1047) << 1.0;
+        QTest::newRow("small") << QSize(800, 480) << 0.5;
+    }
+    void oldTimesAreMarked()
+    {
+        QFETCH(QSize, size);
+        QFETCH(double, unit);
+        show(size.width(), size.height(), unit);
+        const auto signs = [this] { return all([](QQuickItem *i) { return i->objectName() == u"old"_s; }); };
+        QCOMPARE(signs().size(), 0);
+        const QRectF time = rect(text(u"17:16"_s)), card_ = card("TripCard_");
+        m_map->guidance.insert(u"traffic_old"_s, true);
+        Q_EMIT m_map->guidanceChanged();
+        frame();
+        shot(u"alte-daten"_s);
+        QCOMPARE(signs().size(), 1);
+        QCOMPARE(rect(text(u"17:16"_s)), time);
+        QCOMPARE(card("TripCard_"), card_);
+        QVERIFY(card_.contains(rect(signs().constFirst())));
+    }
+
+    /// The same in the line over the other sections.
+    void oldTimesAreMarkedInTheLine()
+    {
+        show(1300, 700, 1);
+        QQmlComponent component(m_window->engine());
+        component.setData("import QtQuick\nimport \"../qml\"\nRectangle { z: 9; width: 1300; height: 130; color: \"black\"; TurnBar { x: 15; y: 15; width: 1270 } }",
+                          QUrl::fromLocalFile(QStringLiteral(TEST_QML)));
+        auto *line = qobject_cast<QQuickItem *>(component.create(m_window->rootContext()));
+        QVERIFY2(line, qPrintable(component.errorString()));
+        line->setParent(m_window->contentItem());
+        line->setParentItem(m_window->contentItem());
+        const auto arrival = [this] { return all([](QQuickItem *i) { return i->inherits("QQuickText") && i->property("text").toString().startsWith(u"Arrival 17:16"); }).value(0); };
+        QVERIFY(arrival());
+        const QRectF time = rect(arrival());
+        m_map->guidance.insert(u"traffic_old"_s, true);
+        Q_EMIT m_map->guidanceChanged();
+        frame();
+        shot(u"alte-daten-leiste"_s);
+        QCOMPARE(rect(arrival()), time);
+        const auto signs = all([](QQuickItem *i) { return i->objectName() == u"old"_s && is(i->parentItem(), "QQuickText"); });
+        QVERIFY(std::any_of(signs.begin(), signs.end(), [&](QQuickItem *i) { return i->parentItem() == arrival() && rect(i).right() < time.left(); }));
     }
 
     void opensAndCloses()

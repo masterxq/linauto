@@ -7,6 +7,9 @@
 //   number where the number of the exit goes (center)
 .pragma library
 
+// No news from the network: waves and a small cross, slim lines.
+const unheard = { line: "M8 42C30 18 70 18 92 42M26 62C34 54 42 50 50 50M62 62L90 90M90 62L62 90" };
+
 const HeadLength = 27, HeadHalf = 20;
 
 function p(x, y) {

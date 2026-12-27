@@ -32,6 +32,7 @@ closing the socket.
 | `then` | the one after it, if it follows closely |
 | `to_next_m`, `to_next_s` | to the next manoeuvre; without `to_next_s` it is estimated from what remains |
 | `remaining_m`, `remaining_s` | to the destination; the time of arrival is worked out from it |
+| `traffic_old` | `true`: there has been no news of the traffic for a while; a small sign beside the time of arrival says so |
 | `road` | the road the car is on |
 | `destination` | name or address |
 | `off_route` | `true`: the car shows that a new route is being looked for |

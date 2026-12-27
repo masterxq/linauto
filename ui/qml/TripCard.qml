@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "Glyphs.js" as Glyphs
 
 // What remains of the trip, and its end. Where there is more to it, a tap
 // opens the card of the trip, whose lowest line this is then.
@@ -43,6 +44,8 @@ Rectangle {
     component Value: ColumnLayout {
         property string value
         property string label
+        // A sign beside the label, which stays where it is.
+        property bool old: false
         spacing: 0
         Text {
             textFormat: Text.PlainText
@@ -58,6 +61,17 @@ Rectangle {
             text: parent.label
             color: Theme.muted
             font.pixelSize: Theme.px(23)
+            ArrowShape {
+                objectName: "old"
+                visible: parent.parent.old
+                anchors.left: parent.right
+                anchors.leftMargin: Theme.px(6)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.px(32)
+                height: width
+                glyph: Glyphs.unheard
+                color: Theme.muted
+            }
         }
     }
     RowLayout {
@@ -65,7 +79,7 @@ Rectangle {
         x: Theme.px(28)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.px(36)
-        Value { value: card.seconds < 0 ? "–" : carMap.arrivalText(card.seconds); label: i18nc("@label time of arrival", "Arrival") }
+        Value { value: card.seconds < 0 ? "–" : carMap.arrivalText(card.seconds); label: i18nc("@label time of arrival", "Arrival"); old: card.guidance.traffic_old === true }
         Value { value: card.seconds < 0 ? "–" : carMap.durationText(card.seconds); label: i18nc("@label remaining time", "Time") }
         Value { value: card.seconds < 0 ? "–" : carMap.distanceText(card.guidance.remaining_m, card.guidance.units === "imperial"); label: i18nc("@label remaining distance", "Distance") }
         Rectangle {

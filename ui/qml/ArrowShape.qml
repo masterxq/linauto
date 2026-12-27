@@ -32,6 +32,15 @@ Shape {
         PathSvg { path: root.glyph.main || "" }
     }
     ShapePath {
+        strokeColor: root.color
+        strokeWidth: 8 * root.unit
+        fillColor: "transparent"
+        joinStyle: ShapePath.RoundJoin
+        capStyle: ShapePath.RoundCap
+        scale: Qt.size(root.unit, root.unit)
+        PathSvg { path: root.glyph.line || "" }
+    }
+    ShapePath {
         strokeWidth: -1
         fillColor: root.color
         fillRule: ShapePath.WindingFill

@@ -233,7 +233,11 @@ Item {
                 }
             }
             MouseArea {
-                anchors.fill: parent
+                // As high as the row: between two handles the list would scroll.
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: row.height
                 preventStealing: true
                 // For the knob: pressed, turned, pressed again.
                 readonly property bool knobMoves: true

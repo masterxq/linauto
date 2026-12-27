@@ -734,6 +734,23 @@ private Q_SLOTS:
         }
     }
 
+    /// Also at its very edge the row is taken, and the list does not scroll.
+    void takenAtTheEdge()
+    {
+        movable(20);
+        const qreal h = line(QStringLiteral("r1"))->height();
+        for (const qreal at : {-0.48, -0.44, 0.44, 0.48}) {
+            QPoint p = handle(QStringLiteral("r1"));
+            p.ry() += qRound(at * h);
+            press(p);
+            drag(p, 20);
+            QVERIFY2(templateList()->property("moving").toBool(), qPrintable(QString::number(at)));
+            release(p);
+            QTest::qWait(160);
+            QCOMPARE(find("QQuickListView")->property("contentY").toReal(), 0.0);
+        }
+    }
+
     /// Rows of different heights: the others make exactly the room it needs.
     void dropHeights()
     {

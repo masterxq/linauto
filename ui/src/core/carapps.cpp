@@ -513,8 +513,8 @@ void CarScreen::fetch()
             self->apply(reply.arguments().value(0));
         }
         if (self->m_moved && generation > self->m_moved) {
-            self->m_moved = 0;
-            Q_EMIT self->moveDone();
+            self->m_movedShown = true;
+            self->finishMoves();
         }
         if (self->m_dirty && self->m_shown && self->m_client && self->m_client->acceptsRefresh())
             self->fetch();
@@ -708,6 +708,7 @@ void CarScreen::fetchPages(const QList<Page> &pages, int target)
             m_pages = pages;
             recheck();
         }
+        finishMoves();
         return;
     }
     m_loadingMore = true;
@@ -720,6 +721,7 @@ void CarScreen::fetchPages(const QList<Page> &pages, int target)
                            return;
                        if (reply.type() == QDBusMessage::ErrorMessage) {
                            self->m_loadingMore = false;
+                           self->finishMoves();
                            return;
                        }
                        const QVariantList page = DBusTypes::plain(reply.arguments().value(0)).toList().mid(0, count);
@@ -826,22 +828,49 @@ void CarScreen::move(const QString &action, const QString &row, const QString &b
         Q_EMIT moveDone();
         return;
     }
+    // The next one may come before the answer: only after the last is the
+    // application's order the one that is shown.
+    ++m_moves;
+    m_moved = 0;
+    m_movedShown = false;
     QPointer<CarScreen> self(this);
     m_client->call(QStringLiteral("Activate"), {m_path, action, QVariantMap{{QStringLiteral("row"), row}, {QStringLiteral("before"), before}}}, CarApps::CallTimeout, [self](const QDBusMessage &reply) {
         if (!self)
             return;
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            Q_EMIT self->moveDone();
-            Q_EMIT self->result({{QStringLiteral("toast"), self->errorText(reply)}});
-            return;
+        const bool failed = reply.type() == QDBusMessage::ErrorMessage;
+        --self->m_moves;
+        self->m_accepted |= !failed;
+        const bool last = self->m_moves == 0;
+        const bool accepted = self->m_accepted;
+        if (last) {
+            self->m_accepted = false;
+            // Done with a template asked for from now on: one that is on its
+            // way may still have the old order.
+            if (accepted)
+                self->m_moved = self->m_generation;
+            else
+                Q_EMIT self->moveDone();
         }
-        // Done with a template asked for from now on: one that is on its way
-        // may still have the old order.
-        self->m_moved = self->m_generation;
-        self->handleResult(reply.arguments().value(0));
-        if (self)
+        if (!self)
+            return;
+        if (failed)
+            Q_EMIT self->result({{QStringLiteral("toast"), self->errorText(reply)}});
+        else
+            self->handleResult(reply.arguments().value(0));
+        if (self && last && accepted)
             self->refresh();
     });
+}
+
+/// The order is the application's once the template and the pages after it
+/// are there.
+void CarScreen::finishMoves()
+{
+    if (!m_movedShown || m_loadingMore || m_moves > 0)
+        return;
+    m_moved = 0;
+    m_movedShown = false;
+    Q_EMIT moveDone();
 }
 
 void CarScreen::handleResult(const QVariant &raw)

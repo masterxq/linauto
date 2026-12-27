@@ -280,6 +280,12 @@ private:
     quint64 m_generation = 0;
     // The template was asked for before the application knew of a move.
     quint64 m_moved = 0;
+    /// Moves without an answer, and whether one of them was accepted.
+    int m_moves = 0;
+    bool m_accepted = false;
+    /// The template after the last move is there, maybe not all its pages.
+    bool m_movedShown = false;
+    void finishMoves();
     // Counts the templates shown: pages belong to one of them.
     quint64 m_template = 0;
 };

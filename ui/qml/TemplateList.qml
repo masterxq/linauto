@@ -45,7 +45,9 @@ Item {
         previewPath = "";
     }
     function more() {
-        if (c.paged && !c.paged.end)
+        // An application may leave all rows to the pages.
+        const c = view.content;
+        if (c && c.paged && !c.paged.end && view.screen)
             view.screen.loadMore();
     }
 
@@ -61,7 +63,7 @@ Item {
     property bool waiting: false
     // Two displays ahead: more rows are there before the end is reached.
     readonly property bool nearEnd: rows.contentY + 3 * rows.height > rows.originY + rows.contentHeight
-    onNearEndChanged: if (nearEnd && rows.count > 0) more()
+    onNearEndChanged: if (nearEnd) more()
     onHeldChanged: if (!held && waiting) update()
     onCChanged: update()
     Component.onCompleted: update()
@@ -89,7 +91,7 @@ Item {
         shownScreen = view.screen;
         shownFor = asked;
         if (!same) {
-            settling = false;
+            abandon();
             lines.clear();
             places.clear();
         }
@@ -102,7 +104,9 @@ Item {
         movables = lines.movables(view.screen);
         if (still) {
             waiting = !lines.update(view.screen, columns, true);
-            if (nearEnd && rows.count > 0)
+            if (moving && !waiting)
+                reach();
+            if (nearEnd)
                 more();
             return;
         }
@@ -113,7 +117,7 @@ Item {
             keepPlace(seen);
         else
             rows.positionViewAtBeginning();
-        if (nearEnd && rows.count > 0)
+        if (nearEnd)
             more();
     }
     function linesSeen() {
@@ -136,20 +140,19 @@ Item {
     }
     function keepPlace(seen) {
         const s = seen.find(line => lines.indexOf(line.key) >= 0);
-        if (!s) {
-            rows.positionViewAtIndex(Math.min(seen[0].index, rows.count - 1), ListView.Beginning);
+        const i = s ? lines.indexOf(s.key) : Math.min(seen[0].index, rows.count - 1);
+        if (i < 0)
             return;
-        }
-        const i = lines.indexOf(s.key);
-        if (!rows.itemAtIndex(i)) {
+        if (!s || !rows.itemAtIndex(i)) {
             rows.positionViewAtIndex(i, ListView.Beginning);
             settle();
         }
         const item = rows.itemAtIndex(i);
         if (item)
-            rows.contentY = item.y - s.y;
+            rows.contentY = item.y - (s ? s.y : 0);
         settle();
-        if (rows.contentY < rows.originY)
+        // A list that fits starts at its top.
+        if (rows.contentY < rows.originY || rows.contentHeight <= rows.height)
             rows.positionViewAtBeginning();
         else if (rows.contentY > rows.originY + rows.contentHeight - rows.height)
             rows.positionViewAtEnd();
@@ -159,6 +162,8 @@ Item {
     // from and to are lines, shift is how far the row is from its place.
     property bool moving: false
     property bool settling: false
+    // Whether the others glide aside. Off before they are in their new places.
+    property bool gliding: false
     property bool dropping: false
     property int from: -1
     property int to: -1
@@ -169,34 +174,61 @@ Item {
     property real pointer: 0
     property real liftedHeight: 0
     function lift(index, y) {
-        if (moving || settling)
+        // The one before is still sliding into its place: it is there now.
+        const key = lines.key(index);
+        if (dropping) {
+            slide.stop();
+            place(from, to);
+            index = lines.indexOf(key);
+        }
+        const item = rows.itemAtIndex(index);
+        if (moving || !item)
             return;
-        const range = lines.range(index);
-        first = range.first;
-        last = range.last;
         from = to = index;
+        reach();
         shift = 0;
-        liftedHeight = rows.itemAtIndex(index).height;
+        liftedHeight = item.height;
         pointer = y;
         grabbed = y + rows.contentY;
-        moving = true;
+        // The current item of a view stays, however far the view scrolls.
+        rows.currentIndex = index;
+        gliding = moving = true;
+    }
+    // How far it can go: past no fixed row, and not behind the last one as
+    // long as nobody knows what follows it.
+    function reach() {
+        const range = lines.range(from);
+        first = range.first;
+        last = range.last;
+        if (last > from && last === lines.rowCount() - 1 && c.paged && !c.paged.end)
+            --last;
     }
     function drag(y) {
-        if (!moving || dropping)
+        if (!moving || dropping || knobFrom >= 0)
             return;
         pointer = y;
         follow();
     }
     function follow() {
-        const top = rows.itemAtIndex(first), bottom = rows.itemAtIndex(last), item = rows.itemAtIndex(from);
-        if (!top || !bottom || !item)
+        // Even where the view has nothing else any more.
+        const item = rows.currentItem;
+        if (!item)
             return;
-        shift = Math.max(top.y - item.y, Math.min(bottom.y + bottom.height - item.y - item.height, pointer + rows.contentY - grabbed));
+        // Rows far away do not exist: they are no limit either.
+        const top = rows.itemAtIndex(first), bottom = rows.itemAtIndex(last);
+        let by = pointer + rows.contentY - grabbed;
+        if (bottom)
+            by = Math.min(by, bottom.y + bottom.height - item.y - item.height);
+        if (top)
+            by = Math.max(by, top.y - item.y);
+        shift = by;
         // Where its middle is over another row it takes its place.
         const middle = item.y + shift + item.height / 2;
         let at = from;
-        for (let i = first; i <= last; ++i) {
+        for (let i = Math.max(first, rows.indexAt(1, rows.contentY) - 1); i <= last; ++i) {
             const other = rows.itemAtIndex(i);
+            if (!other || other.y > rows.contentY + rows.height + item.height)
+                break;
             if (i < from && middle < other.y + other.height) { at = i; break; }
             if (i > from && middle > other.y) at = i;
         }
@@ -204,12 +236,29 @@ Item {
     }
     // Into the place the others have made.
     function drop() {
-        if (!moving || dropping)
+        if (!moving || dropping || knobFrom >= 0)
             return;
-        const item = rows.itemAtIndex(from), target = rows.itemAtIndex(to);
-        slide.to = !item || !target ? 0 : to > from ? target.y + target.height - item.height - item.y : target.y - item.y;
+        const item = rows.currentItem, target = to === from ? item : rows.itemAtIndex(to);
+        slide.to = !item || !target ? shift : to > from ? target.y + target.height - item.height - item.y : target.y - item.y;
         dropping = true;
         slide.restart();
+    }
+    // Back to where it was.
+    function cancel() {
+        if (moving && !dropping && knobFrom < 0) {
+            to = from;
+            drop();
+        }
+    }
+    // The rows are others now: nothing is on its way any more.
+    function abandon() {
+        slide.stop();
+        gliding = settling = dropping = false;
+        knobFrom = -1;
+        moving = false;
+        from = to = -1;
+        shift = 0;
+        rows.currentIndex = -1;
     }
     NumberAnimation {
         id: slide
@@ -217,58 +266,73 @@ Item {
         property: "shift"
         duration: 120
         easing.type: Easing.OutCubic
-        onFinished: list.place(list.from, list.to)
+        onFinished: if (list.dropping) list.place(list.from, list.to)
     }
     function place(was, now) {
         const id = lines.row(was);
+        gliding = false;
+        // Built anew where it is now: the view would leave it far away.
+        rows.currentIndex = -1;
         if (was !== now) {
             settling = true;
             lines.move(was, now);
         }
+        const before = lines.row(now + 1);
+        // What waited may come with this: the ids are known by now.
+        dropping = moving = false;
         shift = 0;
         from = to = -1;
-        moving = dropping = false;
-        if (was !== now)
-            view.screen.move(c.move, id, lines.row(now + 1));
+        rows.forceLayout();
+        if (was !== now && view.screen)
+            view.screen.move(c.move, id, before);
     }
     // With the knob it goes line by line.
     property int knobFrom: -1
     function knobLift(index) {
-        if (moving || settling)
+        if (moving)
             return false;
-        const range = lines.range(index);
-        first = range.first;
-        last = range.last;
         knobFrom = from = to = index;
+        reach();
+        rows.currentIndex = index;
         moving = true;
         return true;
     }
     function knobTurn(step) {
+        if (knobFrom < 0)
+            return;
         const next = Math.max(first, Math.min(last, from + step));
         lines.move(from, next);
         from = to = next;
+        rows.currentIndex = next;
         rows.positionViewAtIndex(next, ListView.Contain);
     }
     function knobDrop() {
-        const was = knobFrom, now = from;
-        knobFrom = from = to = -1;
-        moving = false;
-        if (was === now || was < 0)
+        if (knobFrom < 0)
             return;
-        settling = true;
-        view.screen.move(c.move, lines.row(now), lines.row(now + 1));
+        const was = knobFrom, now = from;
+        const id = lines.row(now), before = lines.row(now + 1);
+        if (was !== now)
+            settling = true;
+        knobFrom = from = to = -1;
+        rows.currentIndex = -1;
+        moving = false;
+        if (was !== now && view.screen)
+            view.screen.move(c.move, id, before);
     }
     onMovingChanged: if (!moving && waiting && !held) update()
-    // Near the edge of a longer list it scrolls on.
+    // Near the edge of a longer list it scrolls on, faster after a while.
     FrameAnimation {
+        property real there: 0
+        onRunningChanged: there = 0
         running: list.moving && !list.dropping && list.knobFrom < 0 && rows.contentHeight > rows.height
         onTriggered: {
             const edge = Theme.px(70);
             const by = list.pointer < edge ? list.pointer - edge : Math.max(0, list.pointer - rows.height + edge);
+            there = by === 0 ? 0 : there + frameTime;
             if (by === 0)
                 return;
             const end = Math.max(rows.originY, rows.originY + rows.contentHeight - rows.height);
-            rows.contentY = Math.max(rows.originY, Math.min(end, rows.contentY + Math.max(-edge, Math.min(edge, by)) * 8 * frameTime));
+            rows.contentY = Math.max(rows.originY, Math.min(end, rows.contentY + Math.max(-edge, Math.min(edge, by)) * (8 + Math.min(24, there * 8)) * frameTime));
             list.follow();
         }
     }
@@ -404,6 +468,9 @@ Item {
                     // A way is short, and every row of it can be a target.
                     cacheBuffer: list.route ? 20000 : 320
                     interactive: !list.moving
+                    // Only a row on its way, which must not go meanwhile.
+                    currentIndex: -1
+                    highlightFollowsCurrentItem: false
                     delegate: Item {
                         id: line
                         readonly property bool lifted: list.moving && index === list.from
@@ -415,7 +482,7 @@ Item {
                         property real aside: !list.moving || line.lifted ? 0
                                              : line.index > list.from && line.index <= list.to ? -list.liftedHeight
                                              : line.index < list.from && line.index >= list.to ? list.liftedHeight : 0
-                        Behavior on aside { enabled: list.moving; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on aside { enabled: list.gliding; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         required property var entry
                         required property int index
                         readonly property var tiles: entry.tiles || []
@@ -445,10 +512,11 @@ Item {
                             routeFirst: line.index === 0
                             routeLast: line.index === rows.count - 1
                             lifted: line.lifted
-                            movable: list.c.move !== "" && !!rowData.movable && list.movables > 1
+                            movable: !!list.c.move && !!rowData.movable && list.movables > 1
                             onLift: y => list.lift(line.index, y)
                             onDrag: y => list.drag(y)
                             onDrop: list.drop()
+                            onCancel: list.cancel()
                             knobLift: () => list.knobLift(line.index)
                             knobTurn: step => list.knobTurn(step)
                             knobDrop: () => list.knobDrop()
@@ -557,7 +625,7 @@ Item {
 
                 EmptyNote {
                     anchors.centerIn: parent
-                    visible: rows.count === 0 && !list.indexed
+                    visible: rows.count === 0 && !list.indexed && !(list.c.paged && !list.c.paged.end)
                     icon: (list.c.hidden || 0) > 0 ? "view-hidden" : (list.search ? "search" : "view-list-details")
                     text: (list.c.hidden || 0) > 0 ? i18nc("@info", "Content hidden")
                                                    : (list.c.empty || (list.search && !list.c.query ? "" : i18nc("@info", "Nothing here")))

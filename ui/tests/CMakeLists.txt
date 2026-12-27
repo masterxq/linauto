@@ -21,7 +21,8 @@ if(DBUS_RUN_SESSION)
 endif()
 
 # Lists of applications in a window without a display.
-add_executable(listtest listtest.cpp)
+add_executable(listtest listtest.cpp ../src/knob.cpp)
+target_include_directories(listtest PRIVATE ../src)
 target_link_libraries(listtest PRIVATE linauto-host Qt6::Quick KF6::I18nQml Qt6::Test)
 target_compile_definitions(listtest PRIVATE TEST_QML="${CMAKE_CURRENT_SOURCE_DIR}/listtest.qml")
 add_test(NAME listtest COMMAND listtest)

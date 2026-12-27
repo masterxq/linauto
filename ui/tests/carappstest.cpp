@@ -96,6 +96,9 @@ public:
     QStringList stops;
     QString before;
     bool noMove = false;
+    QStringList refused;
+    /// So many stops in the template, the others as pages.
+    int stopsAtOnce = 0;
 
     QVariantMap numbered(int i) const
     {
@@ -103,10 +106,16 @@ public:
     }
 
 protected:
-    QVariantList items(const QString &, const QString &, uint offset, uint count) override
+    QVariantList items(const QString &, const QString &list, uint offset, uint count) override
     {
         fetched << offset;
         QVariantList out;
+        if (list == QLatin1String("stops")) {
+            const QStringList some = stops.mid(offset, count);
+            for (const QString &s : some)
+                out << QVariant(Row(s, s).movable());
+            return out;
+        }
         for (uint i = offset; i < qMin(offset + count, uint(rows)); ++i)
             out << numbered(int(i));
         return out;
@@ -151,7 +160,10 @@ protected:
         if (path == QLatin1String("/") && !stops.isEmpty()) {
             RouteTemplate r(QStringLiteral("Way"));
             r.move(QStringLiteral("move"));
-            for (const QString &s : std::as_const(stops))
+            if (stopsAtOnce > 0)
+                r.paged(QStringLiteral("stops"));
+            const QStringList now = stopsAtOnce > 0 ? stops.mid(0, stopsAtOnce) : stops;
+            for (const QString &s : now)
                 r.add(Row(s, s).role(s == stops.last() ? QStringLiteral("end") : QStringLiteral("stop")).movable());
             t = r;
         }
@@ -173,7 +185,7 @@ protected:
     QVariantMap activate(const QString &path, const QString &action, const QVariantMap &args) override
     {
         if (action == QLatin1String("move")) {
-            if (noMove) {
+            if (noMove || refused.contains(args.value(QStringLiteral("row")).toString())) {
                 fail(Error::Unavailable, QStringLiteral("no way there"));
                 return {};
             }
@@ -661,6 +673,73 @@ private Q_SLOTS:
         QTRY_COMPARE(atEnd, QStringLiteral("csbsae"));
         QTRY_COMPARE(results.size(), 1);
         QCOMPARE(results.first().first().toMap().value(QStringLiteral("toast")).toString(), QStringLiteral("no way there"));
+        disconnect(s, nullptr, this, nullptr);
+    }
+
+    /// Three at once, one of them refused: it is done once, when all are,
+    /// and with the application's order.
+    void movedRowsAtOnce()
+    {
+        m_app->stops = {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")};
+        CarScreen *s = openRoot();
+        auto order = [s] {
+            QString out;
+            const QVariantList rows = s->sections().value(0).toMap().value(QStringLiteral("rows")).toList();
+            for (const QVariant &r : rows)
+                out += r.toMap().value(QStringLiteral("id")).toString();
+            return out;
+        };
+        QTRY_COMPARE(order(), QStringLiteral("abcd"));
+        QStringList atEnd;
+        connect(s, &CarScreen::moveDone, this, [&] { atEnd << order(); });
+        QSignalSpy results(s, &CarScreen::result);
+        for (const QString &refused : {QString(), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            m_app->stops = {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")};
+            m_app->refused = QStringList{refused};
+            atEnd.clear();
+            results.clear();
+            s->move(QStringLiteral("move"), QStringLiteral("a"), QString());
+            s->move(QStringLiteral("move"), QStringLiteral("b"), QStringLiteral("d"));
+            s->move(QStringLiteral("move"), QStringLiteral("c"), QStringLiteral("b"));
+            QTRY_COMPARE(atEnd.size(), 1);
+            QTest::qWait(300);
+            QCOMPARE(atEnd, QStringList{m_app->stops.join(QString())});
+            int toasts = 0;
+            for (const auto &r : std::as_const(results))
+                toasts += r.first().toMap().contains(QStringLiteral("toast"));
+            QCOMPARE(toasts, refused.isEmpty() ? 0 : 1);
+        }
+        disconnect(s, nullptr, this, nullptr);
+    }
+
+    /// In a list with pages it is done when the pages are there as well.
+    void movedRowInPages()
+    {
+        for (int i = 0; i < 120; ++i)
+            m_app->stops << QStringLiteral("s%1").arg(i);
+        m_app->stopsAtOnce = 20;
+        CarScreen *s = openRoot();
+        auto order = [s] {
+            QStringList out;
+            const QVariantList rows = s->sections().value(0).toMap().value(QStringLiteral("rows")).toList();
+            for (const QVariant &r : rows)
+                out << r.toMap().value(QStringLiteral("id")).toString();
+            return out;
+        };
+        QTRY_COMPARE(order().size(), 20);
+        s->loadMore();
+        QTRY_VERIFY(order().size() > 20);
+        const qsizetype shown = order().size();
+        QStringList atEnd;
+        connect(s, &CarScreen::moveDone, this, [&] { atEnd = order(); });
+        s->move(QStringLiteral("move"), QStringLiteral("s2"), QStringLiteral("s30"));
+        QTRY_VERIFY(!atEnd.isEmpty());
+        QCOMPARE(atEnd, m_app->stops.mid(0, atEnd.size()));
+        QVERIFY(atEnd.size() >= shown);
+        atEnd.clear();
+        s->move(QStringLiteral("move"), QStringLiteral("s35"), QStringLiteral("s0"));
+        QTRY_VERIFY(!atEnd.isEmpty());
+        QCOMPARE(atEnd, m_app->stops.mid(0, atEnd.size()));
         disconnect(s, nullptr, this, nullptr);
     }
 

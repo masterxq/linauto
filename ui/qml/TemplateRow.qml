@@ -28,6 +28,7 @@ Item {
     signal lift(real y)
     signal drag(real y)
     signal drop()
+    signal cancel()
     // Takes the height of new texts at once, not with the next picture.
     function fit() { content.ensurePolished() }
     signal action(var action)
@@ -244,7 +245,7 @@ Item {
                 onPressed: mouse => row.lift(at(mouse))
                 onPositionChanged: mouse => row.drag(at(mouse))
                 onReleased: row.drop()
-                onCanceled: row.drop()
+                onCanceled: row.cancel()
             }
         }
         Repeater {

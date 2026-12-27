@@ -19,6 +19,8 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
@@ -99,6 +101,7 @@ public:
     QStringList actions;
     int inputs = 0;
     bool failing = false;
+    int moving = 0;
     bool withTrip = true;
 
     QVariantMap raw(const QString &path) const
@@ -235,7 +238,9 @@ void Screen::activate(const QString &action, const QString &row, const QVariant 
 void Screen::move(const QString &action, const QString &row, const QString &before)
 {
     apps->moves << action + u':' + row + u'>' + before;
+    ++apps->moving;
     QTimer::singleShot(80, this, [this, row, before] {
+        --apps->moving;
         if (apps->failing) {
             Q_EMIT moveDone();
             Q_EMIT result({{u"toast"_s, u"No way there"_s}});
@@ -249,6 +254,8 @@ void Screen::move(const QString &action, const QString &row, const QString &befo
         };
         const Stop s = apps->stops.takeAt(find(row));
         apps->stops.insert(find(before), s);
+        if (apps->moving > 0)
+            return;
         load();
         Q_EMIT moveDone();
     });
@@ -416,6 +423,7 @@ private Q_SLOTS:
 
     void init()
     {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|ReferenceError|[Bb]inding loop|Cannot assign|Unable to assign")));
         m_apps = new Apps;
         m_apps->stops = {{u"aral"_s, u"Aral pulse"_s, u"battery-charging"_s}, {u"home"_s, u"Harbour Street 8"_s, u"mark-location"_s}};
         m_map = new Map;
@@ -624,6 +632,134 @@ private Q_SLOTS:
         frame();
         QCOMPARE(m_apps->paths(), QStringList{u"/"_s});
         QVERIFY(!text(u"17:16"_s));
+    }
+
+    /// It ends with a stop still under the finger, or on the knob.
+    void endsWhileMoving_data()
+    {
+        QTest::addColumn<bool>("knob");
+        QTest::newRow("finger") << false;
+        QTest::newRow("knob") << true;
+    }
+    void endsWhileMoving()
+    {
+        QFETCH(bool, knob);
+        show(1810, 1047, 1);
+        tap(text(u"17:16"_s));
+        QPoint p = rect(handles().last()).center().toPoint();
+        if (knob) {
+            for (int i = 0; i < 40 && m_knob->rect() != rect(handles().last()); ++i)
+                QTest::keyClick(m_window, Qt::Key_Tab);
+            QTest::keyClick(m_window, Qt::Key_Return);
+            QVERIFY(m_knob->zooming());
+        } else {
+            QTest::mousePress(m_window, Qt::LeftButton, {}, p);
+            QTest::mouseMove(m_window, p -= QPoint(0, 60), 5);
+        }
+        m_map->guided = false;
+        Q_EMIT m_map->guidanceChanged();
+        frame();
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, p);
+        QTest::keyClick(m_window, Qt::Key_Tab);
+        QVERIFY(!m_knob->zooming());
+        QTest::qWait(200);
+        QCOMPARE(m_apps->paths(), QStringList{u"/"_s});
+        QVERIFY(m_apps->moves.isEmpty());
+        // The next trip works.
+        m_map->guided = true;
+        Q_EMIT m_map->guidanceChanged();
+        frame();
+        tap(text(u"17:16"_s));
+        p = rect(handles().last()).center().toPoint();
+        QTest::mousePress(m_window, Qt::LeftButton, {}, p);
+        for (int i = 0; i < 10; ++i)
+            QTest::mouseMove(m_window, p -= QPoint(0, 10), 2);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_apps->moves.size(), 1);
+    }
+
+    /// The display changes its size with the card open, to every other one.
+    void otherSizeWhileOpen()
+    {
+        m_apps->stops.prepend({u"park"_s, u"Car park"_s, u"mark-location"_s});
+        show(1810, 1047, 1);
+        tap(text(u"17:16"_s));
+        tap(shortcuts().at(1));
+        struct Size { int w, h; double u; };
+        for (const Size &s : {Size{727, 480, 0.6667}, {1207, 720, 1}, {1207, 480, 0.6667}, {1810, 1047, 1}, {727, 480, 0.6667}, {1810, 1047, 1}}) {
+            m_window->rootObject()->setProperty("scale_", s.u);
+            m_window->resize(s.w, s.h);
+            frame();
+            QVERIFY(QRectF(0, 0, s.w, s.h).contains(rect(shortcuts().last())));
+            QVERIFY(text(u"Restaurant 0"_s));
+            QCOMPARE(m_apps->paths().size(), 3);
+        }
+        tap(shortcuts().at(1));
+        QCOMPARE(handles().size(), 3);
+    }
+
+    /// Taps everywhere, moves and new content between them: the screens
+    /// never pile up, and what is shown is what the application has.
+    void anyTaps_data()
+    {
+        QTest::addColumn<uint>("seed");
+        for (uint seed = 1; seed <= 5; ++seed)
+            QTest::addRow("%u", seed) << seed;
+    }
+    void anyTaps()
+    {
+        QFETCH(uint, seed);
+        QRandomGenerator random(seed);
+        for (int i = 0; i < 2; ++i)
+            m_apps->stops.prepend({u"s%1"_s.arg(i), u"Stop %1"_s.arg(i), u"food"_s});
+        const bool low = seed % 2;
+        show(low ? 727 : 1810, low ? 480 : 1047, low ? 0.6667 : 1);
+        static const QRegularExpression fine(u"^/( /way( (/near/\\w+|/search)( /place/\\d+)?)?)?$"_s);
+        int opened = 0;
+        for (int step = 0; step < 90; ++step) {
+            const auto h = handles(), s = shortcuts();
+            QQuickItem *values = text(u"17:16"_s);
+            const int what = random.bounded(10);
+            if (what < 2 && values) {
+                QTest::mouseClick(m_window, Qt::LeftButton, {}, rect(values).center().toPoint());
+            } else if (what < 5 && !s.isEmpty()) {
+                // Twice in a row now and then.
+                for (int i = random.bounded(1, 3); i > 0; --i)
+                    QTest::mouseClick(m_window, Qt::LeftButton, {}, rect(s[random.bounded(s.size())]).center().toPoint());
+            } else if (what < 7 && !h.isEmpty()) {
+                m_apps->failing = random.bounded(4) == 0;
+                QPoint p = rect(h[random.bounded(h.size())]).center().toPoint();
+                QTest::mousePress(m_window, Qt::LeftButton, {}, p);
+                for (int i = 0, by = random.bounded(-40, 40); i < 5; ++i)
+                    QTest::mouseMove(m_window, p += QPoint(0, by), 2);
+                QTest::mouseRelease(m_window, Qt::LeftButton, {}, p);
+            } else if (what == 7) {
+                if (QQuickItem *r = text(u"Restaurant 1"_s))
+                    QTest::mouseClick(m_window, Qt::LeftButton, {}, rect(r).center().toPoint());
+            } else if (what == 8) {
+                if (QQuickItem *add = text(u"As a stop"_s); add && m_apps->stops.size() < 5 && !m_apps->order().contains(u"new"_s))
+                    QTest::mouseClick(m_window, Qt::LeftButton, {}, rect(add).center().toPoint());
+            } else {
+                m_apps->reload();
+            }
+            QTest::qWait(random.bounded(3) * 30);
+            const QString paths = m_apps->paths().join(u' ');
+            QVERIFY2(fine.match(paths).hasMatch(), qPrintable(paths));
+            opened += m_apps->paths().size() > 1;
+        }
+        QVERIFY(opened > 10);
+        QTest::qWait(400);
+        if (m_apps->paths().size() == 1)
+            tap(text(u"17:16"_s));
+        for (int i = 0; i < 2 && m_apps->paths().size() > 2; ++i)
+            for (QQuickItem *s : shortcuts())
+                if (s->property("on").toBool()) {
+                    tap(s);
+                    break;
+                }
+        QCOMPARE(m_apps->paths(), (QStringList{u"/"_s, u"/way"_s}));
+        const QStringList now = shownRows(), wanted = QStringList{u"here"_s} + m_apps->order();
+        QCOMPARE(now.mid(0, wanted.size()), wanted);
     }
 
     void settingsTakeThePage()

@@ -115,8 +115,10 @@ void Knob::turn(int step)
     }
     if (m_moving && m_item) {
         QMetaObject::invokeMethod(m_item, "knobTurn", Q_ARG(QVariant, step));
+        follow();
         return;
     }
+    m_moving = false;
     const QList<QQuickItem *> all = targets();
     if (all.isEmpty())
         return;

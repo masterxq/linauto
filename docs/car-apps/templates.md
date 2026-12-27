@@ -49,7 +49,10 @@ rows without `movable` stay where they are and cannot be passed. With a rotary c
 pressed again. Then `Activate(path, move, {row, before})` comes: `before` is the id of the row it stands before
 now, empty at the end. The host keeps the new order on the display and fetches the template again after the
 answer; after an error the old order returns and the error is shown. The ids of the rows must stay the same in
-another order.
+another order and must not occur twice.
+
+This works in every `list` in rows, such as the queue of a player, also with `paged`; not in a grid and not
+with an `index`. A row stays in its section: `before` is empty at the end of it, too.
 
 ### Accounts
 

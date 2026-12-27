@@ -1,3 +1,12 @@
+linauto (0.18.1) unstable; urgency=medium
+
+  * Lists of applications keep their place when new content comes, fetched
+    pages included; long lists with letters show changed rows.
+  * Scrolling in them: more rows are fetched before the end is reached, and
+    long lists cost a fraction of the time.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Sun, 27 Dec 2026 04:08:41 +0100
+
 linauto (0.18.0) unstable; urgency=medium
 
   * Text inputs of applications: completions above the keyboard while typing,

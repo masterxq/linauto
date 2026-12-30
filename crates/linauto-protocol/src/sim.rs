@@ -304,7 +304,13 @@ impl HeadUnit {
             (0, control::AUDIO_FOCUS_REQUEST) => {
                 let r: AudioFocusRequest = decode(&m.payload)?;
                 ev.push(SimEvent::AudioFocusRequested(r.request));
-                let state = if self.cfg.audio_refused || r.request == ids::focus_request::RELEASE { ids::focus_state::LOSS } else { ids::focus_state::GAIN };
+                let state = match r.request {
+                    ids::focus_request::RELEASE => ids::focus_state::LOSS,
+                    _ if self.cfg.audio_refused => ids::focus_state::LOSS,
+                    // As cars answer it.
+                    ids::focus_request::GAIN_TRANSIENT_MAY_DUCK => ids::focus_state::GAIN_TRANSIENT_GUIDANCE_ONLY,
+                    _ => ids::focus_state::GAIN,
+                };
                 self.send(0, control::AUDIO_FOCUS_NOTIFICATION, &AudioFocusNotification { state, unsolicited: Some(false) })?;
             }
             (0, control::NAV_FOCUS_REQUEST) => {

@@ -417,6 +417,18 @@ private Q_SLOTS:
         QDBusConnection::disconnectFromBus(QStringLiteral("other"));
     }
 
+    void codesAreNotCalled()
+    {
+        QSignalSpy banners(m_host, &Host::banner);
+        QSignalSpy failed(m_telephony, &Telephony::callFailed);
+        m_host->dial(QStringLiteral("*100#"));
+        QCOMPARE(banners.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        // A number gets as far as the modem, which is missing here.
+        m_host->dial(QStringLiteral("0301234567"));
+        QCOMPARE(failed.count(), 1);
+    }
+
     void callsOnThePhoneAreSaidOnce()
     {
         QSignalSpy banners(m_host, &Host::banner);

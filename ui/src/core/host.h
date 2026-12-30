@@ -158,6 +158,10 @@ Q_SIGNALS:
     void banner(const QVariantMap &banner);
 
 private:
+    /// A short word about calls on the display.
+    void sayOfCalls(const QString &text);
+    /// Codes such as "*100#" are not called; the user is told.
+    bool refuseCode(const QString &number);
     struct Person {
         QString id;
         QString name;

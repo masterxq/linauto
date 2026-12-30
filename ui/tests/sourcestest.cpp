@@ -18,6 +18,18 @@ private Q_SLOTS:
         QCOMPARE(PhoneNumber::key(QStringLiteral("+49 151 12345678")), PhoneNumber::key(QStringLiteral("015112345678")));
         QCOMPARE(PhoneNumber::key(QStringLiteral("22222")), QStringLiteral("22222"));
         QCOMPARE(PhoneNumber::normalized(QStringLiteral("+49 (151) 123-45")), QStringLiteral("+4915112345"));
+        const auto dialled = [](const char16_t *number) { return PhoneNumber::normalized(QString::fromUtf16(number)); };
+        QCOMPARE(dialled(u"+49 (0)151 12345"), QStringLiteral("+4915112345"));
+        QCOMPARE(dialled(u"+49(0) 151/12345"), QStringLiteral("+4915112345"));
+        QCOMPARE(dialled(u"0049 (0) 151 12345"), QStringLiteral("004915112345"));
+        QCOMPARE(dialled(u"+39 (0)6 12345"), QStringLiteral("+390612345"));
+        QCOMPARE(dialled(u"(0) 151 12345"), QStringLiteral("015112345"));
+        QCOMPARE(dialled(u"(030) 1234567"), QStringLiteral("0301234567"));
+        QCOMPARE(dialled(u"030 1234567,,42"), QStringLiteral("0301234567"));
+        QCOMPARE(dialled(u"\u0660\u0661\u0662"), QStringLiteral("012"));
+        QCOMPARE(dialled(u"110"), QStringLiteral("110"));
+        QVERIFY(PhoneNumber::isCode(QStringLiteral("*100#")));
+        QVERIFY(!PhoneNumber::isCode(QStringLiteral("+49 (0)151 12345")));
     }
 
     void spacebarMaps()

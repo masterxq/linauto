@@ -5,8 +5,12 @@
 
 namespace PhoneNumber
 {
-/// Digits of `number`, with a leading + kept.
+/// `number` as it is dialled: its digits, with a leading + kept.
 QString normalized(const QString &number);
+
+/// Whether this is a code for the network or the phone ("*100#"), not a
+/// number to call.
+bool isCode(const QString &number);
 
 /// Key for matching numbers written in national and international form:
 /// the last nine digits (all digits of shorter numbers).

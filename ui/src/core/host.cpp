@@ -40,10 +40,7 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
             m_saidCallsOnPhone = false;
         } else if (m_session->callsOnPhone() && !m_saidCallsOnPhone) {
             m_saidCallsOnPhone = true;
-            Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("info")},
-                           {QStringLiteral("title"), i18nc("@title", "Phone")},
-                           {QStringLiteral("text"), i18nc("@info", "Calls are on the phone, not in the car.")},
-                           {QStringLiteral("icon"), QStringLiteral("call-stop")}});
+            sayOfCalls(i18nc("@info", "Calls are on the phone, not in the car."));
         }
     });
     connect(m_privacy, &CarPrivacy::changed, this, [this] {
@@ -117,10 +114,7 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
     connect(m_telephony, &Telephony::callChanged, this, &Host::rebuildCall);
     connect(m_telephony->sims(), &Sims::changed, this, &Host::rebuildAll);
     connect(m_telephony, &Telephony::callFailed, this, [this] {
-        Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("info")},
-                       {QStringLiteral("title"), i18nc("@title", "Phone")},
-                       {QStringLiteral("text"), i18nc("@info", "The call could not be started.")},
-                       {QStringLiteral("icon"), QStringLiteral("call-stop")}});
+        sayOfCalls(i18nc("@info", "The call could not be started."));
     });
     connect(m_telephony, &Telephony::callEnded, this, [this] {
         // The telephony service writes the record when the call ends.
@@ -794,13 +788,34 @@ QVariantMap Host::defaultSim() const
     return shownSim(m_telephony->sims()->defaultSim());
 }
 
+void Host::sayOfCalls(const QString &text)
+{
+    Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("info")},
+                   {QStringLiteral("title"), i18nc("@title", "Phone")},
+                   {QStringLiteral("text"), text},
+                   {QStringLiteral("icon"), QStringLiteral("call-stop")}});
+}
+
+bool Host::refuseCode(const QString &number)
+{
+    if (!PhoneNumber::isCode(number))
+        return false;
+    // Its digits alone would call somebody else.
+    sayOfCalls(i18nc("@info", "Enter codes with * or # on the phone."));
+    return true;
+}
+
 void Host::dial(const QString &number, const QString &sim)
 {
+    if (refuseCode(number))
+        return;
     m_telephony->dial(PhoneNumber::normalized(number), sim);
 }
 
 void Host::dialOther(const QString &number, const QString &sim)
 {
+    if (refuseCode(number))
+        return;
     if (m_telephony->sims()->several())
         m_telephony->dial(PhoneNumber::normalized(number), m_telephony->sims()->other(sim));
 }

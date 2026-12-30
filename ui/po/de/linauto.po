@@ -1772,6 +1772,12 @@ msgctxt "@info"
 msgid "New message"
 msgstr "Neue Nachricht"
 
+#: src/core/host.cpp:805
+#, kde-format
+msgctxt "@info"
+msgid "Enter codes with * or # on the phone."
+msgstr "Codes mit * oder # bitte am Telefon eingeben."
+
 #: src/core/host.cpp:113
 #, kde-format
 msgctxt "@info"

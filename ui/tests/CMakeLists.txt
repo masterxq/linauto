@@ -1,9 +1,10 @@
 find_program(DBUS_RUN_SESSION dbus-run-session)
-foreach(test settingstest sourcestest hosttest voicetest)
+foreach(test settingstest sourcestest hosttest telephonytest voicetest)
     add_executable(${test} ${test}.cpp)
     target_link_libraries(${test} PRIVATE linauto-host Qt6::Test)
-    # hosttest checks the notification watcher on a private session bus.
-    if(test STREQUAL "hosttest" AND DBUS_RUN_SESSION)
+    # hosttest checks the notification watcher on a private session bus,
+    # telephonytest calls through a ModemManager made up there.
+    if(test MATCHES "^(hosttest|telephonytest)$" AND DBUS_RUN_SESSION)
         add_test(NAME ${test} COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:${test}>)
     else()
         add_test(NAME ${test} COMMAND ${test})

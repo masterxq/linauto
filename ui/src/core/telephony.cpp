@@ -8,7 +8,6 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
-#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -309,11 +308,15 @@ void Telephony::dial(const QString &number, const QString &sim)
         }
         const QString path = reply.value().path();
         addCall(path, modem);
-        // The telephony service of Plasma Mobile starts every new outgoing
-        // call; without it the call is started here.
-        QTimer::singleShot(1500, this, [this, path] {
-            if (m_calls.contains(path) && m_calls.value(path).state == None)
-                QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(MM, path, CallIface, QStringLiteral("Start")), 30000);
+        // Whoever creates a call starts it. Some telephony services start
+        // calls of others as well; ModemManager refuses the second start
+        // before anything is dialled, and it ends a call that fails.
+        auto start = QDBusMessage::createMethodCall(MM, path, CallIface, QStringLiteral("Start"));
+        auto *s = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(start, 30000), this);
+        connect(s, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *started) {
+            started->deleteLater();
+            if (started->isError())
+                qInfo("call not started here: %s", qPrintable(started->error().message()));
         });
     });
 }

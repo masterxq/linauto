@@ -28,6 +28,8 @@ class SessionState : public QObject
     Q_PROPERTY(int range READ range NOTIFY changed)
     /// "Do not disturb" of the phone, as the session reports it.
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY changed)
+    /// Calls do not reach the car over Bluetooth and stay on the phone.
+    Q_PROPERTY(bool callsOnPhone READ callsOnPhone NOTIFY changed)
 
 public:
     explicit SessionState(QObject *parent = nullptr);
@@ -42,6 +44,7 @@ public:
     int charge() const { return m_charge; }
     int range() const { return m_range; }
     bool doNotDisturb() const { return m_doNotDisturb; }
+    bool callsOnPhone() const { return m_callsOnPhone; }
 
     Q_INVOKABLE void disconnectCar();
     /// Switches "do not disturb" of the phone: the switch of the Plasma
@@ -76,6 +79,7 @@ private:
     int m_charge = -1;
     int m_range = -1;
     bool m_doNotDisturb = false;
+    bool m_callsOnPhone = false;
     /// What the session was told last; invalid: nothing yet.
     QVariant m_shownCall;
 };

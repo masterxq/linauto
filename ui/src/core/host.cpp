@@ -36,6 +36,15 @@ Host::Host(CarPrivacy *privacy, SessionState *session, ContactSource *contacts, 
             m_lastDoNotDisturb = m_session->doNotDisturb();
             Q_EMIT visibilityChanged();
         }
+        if (!m_session->connected()) {
+            m_saidCallsOnPhone = false;
+        } else if (m_session->callsOnPhone() && !m_saidCallsOnPhone) {
+            m_saidCallsOnPhone = true;
+            Q_EMIT banner({{QStringLiteral("kind"), QStringLiteral("info")},
+                           {QStringLiteral("title"), i18nc("@title", "Phone")},
+                           {QStringLiteral("text"), i18nc("@info", "Calls are on the phone, not in the car.")},
+                           {QStringLiteral("icon"), QStringLiteral("call-stop")}});
+        }
     });
     connect(m_privacy, &CarPrivacy::changed, this, [this] {
         rebuildAll();

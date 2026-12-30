@@ -27,6 +27,8 @@ pub struct State {
     /// "Do not disturb" of the phone is on: no messages, calls, contacts
     /// or notification sounds in the car.
     pub do_not_disturb: bool,
+    /// Whether calls reach the car over Bluetooth.
+    pub hands_free: crate::bluetooth::HandsFree,
 }
 
 /// FNV-1a: the keys end up in configuration files and must not change.
@@ -126,6 +128,14 @@ impl SessionIface {
     #[zbus(property)]
     fn do_not_disturb(&self) -> bool {
         self.state.do_not_disturb
+    }
+
+    /// Whether calls reach the hands-free unit of the car: `connecting`,
+    /// `connected`, `missing` (not connected for a while, calls stay on the
+    /// phone), or empty if there is nothing to say.
+    #[zbus(property)]
+    fn hands_free(&self) -> String {
+        self.state.hands_free.name().into()
     }
 
     /// The call the car shows on its own displays as well, for the car user
@@ -233,6 +243,9 @@ pub async fn serve(
             }
             if old.do_not_disturb != new.do_not_disturb {
                 let _ = i.do_not_disturb_changed(e).await;
+            }
+            if old.hands_free != new.hands_free {
+                let _ = i.hands_free_changed(e).await;
             }
         }
     });

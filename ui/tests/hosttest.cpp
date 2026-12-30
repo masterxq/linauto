@@ -417,6 +417,27 @@ private Q_SLOTS:
         QDBusConnection::disconnectFromBus(QStringLiteral("other"));
     }
 
+    void callsOnThePhoneAreSaidOnce()
+    {
+        QSignalSpy banners(m_host, &Host::banner);
+        const auto handsFree = [this](const char *state) { m_session->simulate({{QStringLiteral("HandsFree"), QString::fromLatin1(state)}}); };
+        m_session->simulate({{QStringLiteral("Connected"), true}});
+        handsFree("connecting");
+        handsFree("connected");
+        QCOMPARE(banners.count(), 0);
+        handsFree("missing");
+        QCOMPARE(banners.count(), 1);
+        QCOMPARE(banners.first().first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("info"));
+        handsFree("connecting");
+        handsFree("missing");
+        QCOMPARE(banners.count(), 1);
+        m_session->simulate({{QStringLiteral("Connected"), false}, {QStringLiteral("HandsFree"), QString()}});
+        m_session->simulate({{QStringLiteral("Connected"), true}});
+        QCOMPARE(banners.count(), 1);
+        handsFree("missing");
+        QCOMPARE(banners.count(), 2);
+    }
+
     void nothingStaysWithoutACar()
     {
         m_session->simulate({{QStringLiteral("Connected"), false}});

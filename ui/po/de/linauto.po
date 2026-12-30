@@ -1778,6 +1778,12 @@ msgctxt "@info"
 msgid "The call could not be started."
 msgstr "Der Anruf konnte nicht gestartet werden."
 
+#: src/core/host.cpp:46
+#, kde-format
+msgctxt "@info"
+msgid "Calls are on the phone, not in the car."
+msgstr "Anrufe laufen über das Telefon, nicht über das Auto."
+
 #: src/core/host.cpp:257
 #, kde-format
 msgctxt "@info time of a message or call"

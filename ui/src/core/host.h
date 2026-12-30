@@ -202,6 +202,8 @@ private:
     bool builtInSms(const QString &app) const;
     bool m_active = false;
     bool m_lastDoNotDisturb = false;
+    /// Said once for each connection to a car.
+    bool m_saidCallsOnPhone = false;
     QList<Contact> m_contactData;
     QHash<QString, int> m_byNumber;
     QHash<QString, int> m_byId;

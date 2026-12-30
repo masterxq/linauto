@@ -56,15 +56,21 @@ flowchart LR
 - **Bluetooth.** Phone calls do not travel over the car connection: the car takes them as a Bluetooth
   hands-free unit. A car that offers its Bluetooth service gives its address; the session sends the
   address of the phone and asks to pair. If the car does not know the phone, the session starts the
-  pairing through BlueZ and answers its questions with an agent of its own: the pairing is confirmed
-  only for the address of the car and only if its number equals the one the car sends over the car
-  connection (`bluetooth.pairing`). While a pairing may happen, that agent is the default agent of
-  BlueZ, so that it is asked whichever side starts; requests of other devices are refused for that
-  time. Then the car is connected. A pairing the car denies is tested with its key and, if the key is
-  refused, removed and made again. Bluetooth that is switched off is switched on for a car on the cable
-  and off again when the connection ends (`bluetooth.switch_on`); otherwise nothing happens while it is
-  off. An adapter that was switched on does not accept connections by itself on every system, so the
-  session sets that as well.
+  pairing through BlueZ and answers its questions with an agent of its own: the pairing is confirmed only
+  for the address of the car and only if its number equals the one the car sends over the car connection
+  (`bluetooth.pairing`). While a pairing may happen, that agent is the default agent of BlueZ, so that it
+  is asked whichever side starts; requests of other devices are refused for that time. Then the hands-free
+  service of the car is connected. That the car counts as connected is not enough: the link of a pairing
+  does so as well and ends after some seconds if no service uses it. A car that is busy, refuses the link
+  or drops it is tried again with growing pauses until the session ends; a connection the phone itself
+  ends three times within a minute each stays closed. `HandsFree` on the bus tells the state, and after half a minute without
+  it the car user interface says once that calls are on the phone. A pairing the car denies is tested with
+  its key and, if the key is refused, removed and made again. Bluetooth that is switched off is switched
+  on for a car on the cable and off again 20 seconds after the last connection ended
+  (`bluetooth.switch_on`), so that a loose cable does not end a call; a state file makes up for it after a
+  crash or a restart. If the user switches it off with a car connected, it stays off until that car has
+  left. Without the setting nothing happens while it is off. An adapter that was switched on does not accept connections by itself
+  on every system, so the session sets that as well.
 - **Without a cable.** A car that can serve the phone over its own Wi-Fi offers a Bluetooth serial
   service. Whenever such a car is connected over Bluetooth, the session asks it for the channel of that
   service and connects it: the car asks for the version, the phone answers with its version and a name
@@ -422,7 +428,7 @@ flowchart LR
 
 | Interface | Owner | Purpose |
 |---|---|---|
-| `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `Disconnect` |
+| `org.linauto.Session1` (`org.linauto.Session`) | linauto-session | connection state, car name, `CarKeys` (keys to recognise the car by), `Density`, night mode, driving status, `DoNotDisturb`, `HandsFree` (whether calls reach the car), `Disconnect` |
 | `org.linauto.Vehicle1` (`org.linauto.Session`) | linauto-session | `Sensors`, `Subscribe`, `ShowPermission`: what the car measures ([navigation-apps/vehicle.md](navigation-apps/vehicle.md)) |
 | `org.linauto.Navigation1` (`org.linauto.Session`) | linauto-session | `ActiveGuide`, `Cluster`, `Guide`: turns in the instrument cluster ([navigation-apps/guidance.md](navigation-apps/guidance.md)) |
 | `org.linauto.Car1` (`org.linauto.Car`) | linauto-compositor | projected windows (`ShowHome`, `Back`, `Activate`, `ActiveApp`, `Apps`, `BackAvailable`), `PictureMargins`, the map (`MapConnection`, `ShowMap`, `MapReady`), signals `HomeRequested`, `Key` |

@@ -77,6 +77,8 @@ void SessionState::apply(const QVariantMap &p)
         m_range = p.value(QStringLiteral("Range")).toInt();
     if (p.contains(QStringLiteral("DoNotDisturb")))
         m_doNotDisturb = p.value(QStringLiteral("DoNotDisturb")).toBool();
+    if (p.contains(QStringLiteral("HandsFree")))
+        m_callsOnPhone = p.value(QStringLiteral("HandsFree")).toString() == QLatin1String("missing");
     Q_EMIT changed();
 }
 

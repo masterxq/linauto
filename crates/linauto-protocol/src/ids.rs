@@ -238,7 +238,32 @@ pub mod status {
     pub const INVALID_CHANNEL: i32 = -5;
     pub const INTERNAL_ERROR: i32 = -7;
     pub const INVALID_SENSOR: i32 = -9;
+    /// The car is busy; it is asked again later.
+    pub const BLUETOOTH_PAIRING_DELAYED: i32 = -10;
+    pub const BLUETOOTH_UNAVAILABLE: i32 = -11;
+    pub const BLUETOOTH_INVALID_ADDRESS: i32 = -12;
+    pub const BLUETOOTH_INVALID_PAIRING_METHOD: i32 = -13;
+    pub const BLUETOOTH_INVALID_AUTH_DATA: i32 = -14;
+    pub const BLUETOOTH_AUTH_DATA_MISMATCH: i32 = -15;
+    pub const BLUETOOTH_HFP_ANOTHER_CONNECTION: i32 = -16;
+    pub const BLUETOOTH_HFP_CONNECTION_FAILURE: i32 = -17;
     pub const KEYCODE_NOT_BOUND: i32 = -18;
+
+    /// An answer of the Bluetooth service in words, for the log.
+    pub fn bluetooth_name(status: i32) -> String {
+        let name = match status {
+            BLUETOOTH_PAIRING_DELAYED => "pairing delayed",
+            BLUETOOTH_UNAVAILABLE => "Bluetooth is not available",
+            BLUETOOTH_INVALID_ADDRESS => "invalid address",
+            BLUETOOTH_INVALID_PAIRING_METHOD => "invalid pairing method",
+            BLUETOOTH_INVALID_AUTH_DATA => "invalid authentication data",
+            BLUETOOTH_AUTH_DATA_MISMATCH => "authentication data differs",
+            BLUETOOTH_HFP_ANOTHER_CONNECTION => "hands-free is connected to another phone",
+            BLUETOOTH_HFP_CONNECTION_FAILURE => "hands-free connection failed",
+            _ => "unknown reason",
+        };
+        format!("{name} ({status})")
+    }
 }
 
 /// Audio stream types of car audio sinks.

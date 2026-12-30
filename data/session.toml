@@ -81,7 +81,7 @@ touch_area = "auto"
 [bluetooth]
 # Phone calls reach the car over Bluetooth, not over the car connection. A
 # car that offers it is asked to pair, and is connected. Nothing happens
-# while Bluetooth is switched off.
+# while Bluetooth is switched off, unless switch_on is set.
 enabled = true
 # verified: the pairing is confirmed without a question if its number equals
 #           the one the car sends over the car connection
@@ -90,7 +90,7 @@ enabled = true
 pairing = "verified"
 
 # Bluetooth that is switched off is switched on while a car is connected
-# over the cable, and off again afterwards
+# over the cable, and off again shortly afterwards
 switch_on = true
 
 # The values of [wireless] and bluetooth.switch_on are the defaults of the

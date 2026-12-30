@@ -11,6 +11,7 @@ mod audio;
 mod audio_api;
 mod access;
 mod bluetooth;
+mod btpower;
 mod bus;
 mod calls;
 mod capture;
@@ -371,6 +372,8 @@ struct Shared {
     navigation: navigation::Navigation,
     /// The call the user interface shows.
     call: watch::Receiver<Option<calls::Call>>,
+    /// Bluetooth that is on only for the car.
+    bluetooth: btpower::Power,
 }
 
 impl Shared {
@@ -416,22 +419,29 @@ async fn run(cfg: Config, opts: Options) -> Result<ExitCode> {
     if lock.is_none() && cfg.policy.require_unlock {
         log::warn!("lock state unknown; connecting without the unlock condition");
     }
-    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default(), vehicle, sensors_wanted, navigation, call };
+    let mut sh = Shared { state_tx, req_rx, bus_conn, media, unlocked_once: lock.is_none(), lock, dnd, park: Parking::default(), car_spoke: false, car_discovered: false, to_cable: false, settings: settings_rx.clone(), over_wifi: false, cable_failed: false, details, drive: details::Drive::default(), vehicle, sensors_wanted, navigation, call, bluetooth: btpower::Power::new(config::state_dir().join("bluetooth-on")) };
     sh.note_lock_state();
+    let r = serve(&cfg, &opts, &mut sh, settings_rx).await;
+    sh.bluetooth.finish().await;
+    r
+}
+
+/// Serves cars the configured way until the program is to end.
+async fn serve(cfg: &Config, opts: &Options, sh: &mut Shared, settings: watch::Receiver<u64>) -> Result<ExitCode> {
     match &cfg.transport {
         Transport::Tcp { address } => {
-            if !sh.gate_open(&cfg) {
+            if !sh.gate_open(cfg) {
                 log::info!("waiting until the phone is unlocked once");
                 sh.lock.as_mut().unwrap().wait_for(|locked| !*locked).await?;
                 sh.unlocked_once = true;
             }
             let (rd, wr) = transport::tcp(address).await?;
-            session(&cfg, &opts, &mut sh, rd, wr, None, None, false, format!("transport tcp {address}")).await.map(|_| ExitCode::SUCCESS)
+            session(cfg, opts, sh, rd, wr, None, None, false, format!("transport tcp {address}")).await.map(|_| ExitCode::SUCCESS)
         }
-        Transport::TcpListen { address } => listen_service(&cfg, &opts, &mut sh, *address).await,
+        Transport::TcpListen { address } => listen_service(cfg, opts, sh, *address).await,
         Transport::Usb { socket } => {
-            let wireless = Some(wireless::start(cfg.clone(), settings_rx));
-            usb_service(&cfg, &opts, &mut sh, socket, wireless).await
+            let wireless = Some(wireless::start(cfg.clone(), settings));
+            usb_service(cfg, opts, sh, socket, wireless).await
         }
     }
 }
@@ -758,6 +768,7 @@ async fn session(
     let cap = capture::car(&cfg.capture, &origin, cfg);
     sh.car_spoke = false;
     sh.car_discovered = false;
+    let _bluetooth = sh.bluetooth.hold();
     let r = session_inner(cfg, opts, sh, &mut rd, &mut wr, usbd, cable_watch, wait_for_car, cap.as_ref()).await;
     if let Some(c) = cap {
         capture::finish(&c, &r);
@@ -866,6 +877,9 @@ async fn session_inner(
                 match req {
                     bluetooth::Request::Pair { address, method } => phone.bluetooth_pair(&address, method)?,
                     bluetooth::Request::AuthResult { status } => phone.bluetooth_auth_result(status)?,
+                    bluetooth::Request::HandsFree(h) => {
+                        state_tx.send_if_modified(|st| std::mem::replace(&mut st.hands_free, h) != h);
+                    }
                 }
             }
             Some(sensor) = sh.sensors_wanted.recv() => {
@@ -1159,8 +1173,8 @@ async fn session_inner(
                         // Over the cable the car has no other way to the phone
                         // for calls: Bluetooth is switched on if the user
                         // allows it.
-                        let switch_on = usbd.is_some() && config::Choice::load(cfg).bluetooth_on;
-                        bt = Some(bluetooth::Bluetooth::start(b.address.clone(), b.pairing_methods.clone(), cfg.bluetooth.pairing, switch_on, bt_tx.clone()));
+                        let power = (usbd.is_some() && config::Choice::load(cfg).bluetooth_on).then(|| sh.bluetooth.clone());
+                        bt = Some(bluetooth::Bluetooth::start(b.address.clone(), b.pairing_methods.clone(), cfg.bluetooth.pairing, power, bt_tx.clone()));
                     }
                     if let Some(r) = router.as_mut().filter(|r| r.mic_channel() == Some(channel) && status == 0) {
                         r.on_mic_channel_open(&mut phone)?;

@@ -1,3 +1,20 @@
+linauto (0.19.5) unstable; urgency=medium
+
+  * Phone calls: after a pairing the hands-free unit of the car is connected
+    itself; the link of the pairing alone ended after some seconds and calls
+    stayed on the phone.
+  * A car that is busy, refuses the Bluetooth connection or drops it is tried
+    again until it leaves. If calls stay on the phone for half a minute, the
+    car user interface says so once.
+  * Bluetooth that was switched on for the car goes off 20 seconds after the
+    car has left, so that a loose cable no longer leaves it off, and also
+    after a crash or a restart of the phone. Switched off by hand it stays
+    off until the car has left.
+  * org.linauto.Session1: the property HandsFree tells whether calls reach
+    the car.
+
+ -- masterxq <masterxq@users.noreply.github.com>  Wed, 30 Dec 2026 08:11:08 +0100
+
 linauto (0.19.4) unstable; urgency=medium
 
   * Keys of the car for phone, media and navigation bring the projection back
